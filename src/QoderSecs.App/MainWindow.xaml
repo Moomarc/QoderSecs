@@ -244,30 +244,65 @@
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
                     <DockPanel Margin="10,8">
-                        <TextBlock DockPanel.Dock="Left"
-                                   Style="{StaticResource SectionTitleStyle}"
-                                   Text="消息库" />
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                             <Menu Margin="3" Background="Transparent">
                                 <MenuItem Header="文件">
-                                    <MenuItem IsEnabled="False" Header="导入 .sxml…" />
-                                    <MenuItem IsEnabled="False" Header="导出 .sxml…" />
+                                    <MenuItem Command="{Binding ImportLibraryCommand}" Header="导入 .sxml…" />
+                                    <MenuItem Command="{Binding ExportLibraryCommand}" Header="导出 .sxml…" />
                                     <Separator />
-                                    <MenuItem IsEnabled="False" Header="清空消息库…" />
+                                    <MenuItem Command="{Binding ClearLibraryCommand}" Header="清空消息库…" />
                                 </MenuItem>
                             </Menu>
-                            <Button IsEnabled="False" Content="＋ 新消息" />
+                            <Button Command="{Binding NewMessageCommand}" Content="＋ 新消息" />
                         </StackPanel>
+                        <TextBlock Margin="0,0,8,0"
+                                   Style="{StaticResource SectionTitleStyle}"
+                                   Text="{Binding LibraryHeader}"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding LibraryHeader}" />
                     </DockPanel>
                     <TextBox Grid.Row="1"
                              Margin="10,0,10,8"
-                             IsEnabled="False"
-                             Text="搜索名称或 S10F3" />
+                             Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                             ToolTip="按名称过滤，或直接输入 SxFy，例如 S10F3" />
+                    <ListBox Grid.Row="2"
+                             Margin="6,0,6,6"
+                             BorderThickness="0"
+                             ItemsSource="{Binding Messages}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                             SelectedItem="{Binding SelectedMessage, Mode=TwoWay}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Width="60"
+                                               Margin="0,0,6,0"
+                                               FontFamily="Cascadia Mono"
+                                               Foreground="{StaticResource PrimaryBrush}"
+                                               Text="{Binding Signature}" />
+                                    <TextBlock Text="{Binding Name}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
                     <TextBlock Grid.Row="2"
+                               Margin="14"
                                HorizontalAlignment="Center"
                                VerticalAlignment="Center"
                                Foreground="{StaticResource MutedBrush}"
-                               Text="消息库为空" />
+                               Text="{Binding EmptyHint}"
+                               TextAlignment="Center"
+                               TextWrapping="Wrap">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasMessages}" Value="False">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                 </Grid>
             </Border>
 

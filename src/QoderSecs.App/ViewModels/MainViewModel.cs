@@ -2,7 +2,11 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Windows;
+using System.Xml;
+using Microsoft.Win32;
 using QoderSecs.App.Commands;
+using QoderSecs.Core.Messages;
 using QoderSecs.Core.Profiles;
 
 namespace QoderSecs.App.ViewModels;
@@ -14,6 +18,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private CancellationTokenSource? _saveDebounce;
     private ProfileItemViewModel? _selectedProfile;
     private bool _loadingEditor;
+    private MessageLibrary _library = MessageLibrary.Empty;
+    private string _libraryPath = string.Empty;
+    private string _searchText = string.Empty;
+    private MessageEntry? _selectedMessage;
     private string _profileName = string.Empty;
     private EndpointRole _role;
     private ConnectionMode _mode;
@@ -39,9 +47,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             IsConfigPanelOpen = false;
             return Task.CompletedTask;
         });
+        ImportLibraryCommand = new AsyncRelayCommand(ImportLibraryAsync);
+        ExportLibraryCommand = new AsyncRelayCommand(ExportLibraryAsync);
+        ClearLibraryCommand = new AsyncRelayCommand(() =>
+        {
+            ClearLibrary();
+            return Task.CompletedTask;
+        });
+        NewMessageCommand = new AsyncRelayCommand(() =>
+        {
+            NewMessage();
+            return Task.CompletedTask;
+        });
     }
 
     public ObservableCollection<ProfileItemViewModel> Profiles { get; } = [];
+
+    public ObservableCollection<MessageEntry> Messages { get; } = [];
 
     public IReadOnlyList<EndpointRole> EndpointRoles { get; } = Enum.GetValues<EndpointRole>();
 
@@ -50,6 +72,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public AsyncRelayCommand CreateProfileCommand { get; }
 
     public AsyncRelayCommand CloseConfigPanelCommand { get; }
+
+    public AsyncRelayCommand ImportLibraryCommand { get; }
+
+    public AsyncRelayCommand ExportLibraryCommand { get; }
+
+    public AsyncRelayCommand ClearLibraryCommand { get; }
+
+    public AsyncRelayCommand NewMessageCommand { get; }
 
     public bool IsConfigPanelOpen
     {
@@ -165,6 +195,39 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         private set => SetProperty(ref _statusMessage, value);
     }
 
+    public string LibraryHeader
+    {
+        get
+        {
+            var source = _libraryPath.Length == 0 ? "消息库" : $"消息库 · {Path.GetFileName(_libraryPath)}";
+            return $"{source}（{_library.Messages.Count} 条）";
+        }
+    }
+
+    public string SearchText
+    {
+        get => _searchText;
+        set
+        {
+            if (SetProperty(ref _searchText, value))
+            {
+                RefreshMessages();
+            }
+        }
+    }
+
+    public MessageEntry? SelectedMessage
+    {
+        get => _selectedMessage;
+        set => SetProperty(ref _selectedMessage, value);
+    }
+
+    public bool HasMessages => Messages.Count > 0;
+
+    public string EmptyHint => _library.Messages.Count == 0
+        ? "消息库为空，用「文件 → 导入 .sxml…」打开一个"
+        : "没有匹配的消息";
+
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         try
@@ -228,6 +291,132 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             StatusMessage = $"新建配置失败：{exception.Message}";
         }
+    }
+
+    private async Task ImportLibraryAsync()
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "导入消息库",
+            Filter = "SecsExpress 消息库 (*.sxml)|*.sxml|所有文件 (*.*)|*.*",
+            CheckFileExists = true
+        };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        try
+        {
+            var library = await LibraryFile.LoadAsync(dialog.FileName);
+            _library = library;
+            _libraryPath = dialog.FileName;
+            _searchText = string.Empty;
+            OnPropertyChanged(nameof(SearchText));
+            RefreshMessages();
+            StatusMessage = $"已导入 {library.Messages.Count} 条消息：{Path.GetFileName(dialog.FileName)}";
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or XmlException or FormatException)
+        {
+            StatusMessage = $"导入失败：{exception.Message}";
+        }
+    }
+
+    private async Task ExportLibraryAsync()
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "导出消息库",
+            Filter = "SecsExpress 消息库 (*.sxml)|*.sxml",
+            DefaultExt = ".sxml",
+            AddExtension = true,
+            FileName = _libraryPath.Length == 0 ? "消息库.sxml" : Path.GetFileName(_libraryPath)
+        };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        try
+        {
+            await LibraryFile.SaveAsync(_library, dialog.FileName);
+            _libraryPath = dialog.FileName;
+            OnPropertyChanged(nameof(LibraryHeader));
+            StatusMessage = $"已导出 {_library.Messages.Count} 条消息到 {dialog.FileName}";
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            StatusMessage = $"导出失败：{exception.Message}";
+        }
+    }
+
+    private void ClearLibrary()
+    {
+        var count = _library.Messages.Count;
+        if (count == 0)
+        {
+            StatusMessage = "消息库已经是空的。";
+            return;
+        }
+
+        // 防误触：默认焦点落在「否」上，回车不会直接清空。
+        var answer = MessageBox.Show(
+            $"确定要清空消息库里的 {count} 条消息吗？没有导出过的改动会全部丢失。",
+            "清空消息库",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning,
+            MessageBoxResult.No);
+        if (answer != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        _library.Clear();
+        _libraryPath = string.Empty;
+        RefreshMessages();
+        StatusMessage = $"已清空消息库（原有 {count} 条消息）。";
+    }
+
+    private void NewMessage()
+    {
+        try
+        {
+            var entry = _library.NewMessage(1, 1, "新消息");
+            _searchText = string.Empty;
+            OnPropertyChanged(nameof(SearchText));
+            RefreshMessages();
+            SelectedMessage = Messages.FirstOrDefault(message => message.Index == entry.Index);
+            StatusMessage = $"已新建 {entry.Signature}「{entry.Name}」。";
+        }
+        catch (Exception exception) when (exception is FormatException or ArgumentOutOfRangeException)
+        {
+            StatusMessage = $"新建消息失败：{exception.Message}";
+        }
+    }
+
+    /// <summary>
+    /// 搜索框每敲一个字都会走到这里，所以要按 Index 把当前选中的消息找回来，
+    /// 否则过滤一次选中就跳回第一条，中栏正在编辑的内容会莫名其妙换掉。
+    /// </summary>
+    private void RefreshMessages()
+    {
+        var selected = SelectedMessage?.Index;
+        var entries = _library.Query(SearchText);
+
+        Messages.Clear();
+        foreach (var entry in entries)
+        {
+            Messages.Add(entry);
+        }
+
+        SelectedMessage = selected is null
+            ? null
+            : entries.FirstOrDefault(entry => entry.Index == selected);
+
+        OnPropertyChanged(nameof(HasMessages));
+        OnPropertyChanged(nameof(EmptyHint));
+        OnPropertyChanged(nameof(LibraryHeader));
     }
 
     private void LoadEditor(ConnectionProfile? profile)
