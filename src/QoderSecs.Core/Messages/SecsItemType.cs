@@ -63,4 +63,10 @@ public static class SecsItemTypes
         elementName = name;
         return false;
     }
+
+    private static readonly Dictionary<SecsItemType, string> NamesByType =
+        Known.Values.ToDictionary(known => known.Type, known => known.ElementName);
+
+    /// <summary>类型对应的元素名。从 Known 反过来建，两边不会跑偏。</summary>
+    public static string ElementName(SecsItemType type) => NamesByType[type];
 }

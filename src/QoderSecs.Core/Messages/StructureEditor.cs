@@ -11,15 +11,28 @@ namespace QoderSecs.Core.Messages;
 /// </summary>
 public static class StructureEditor
 {
-    /// <summary>添加子项和添加同级新建的都是空 L。</summary>
-    public static XElement NewElement() => new("L");
+    /// <summary>
+    /// 建一个新元素。L 是空的；其余类型带一个 &lt;Value&gt;，填的是这个类型必然合法的默认值，
+    /// 免得刚插进去的节点就是红的。不写 Maps——真实 SXML 里 243 个 L 都没有 Maps，
+    /// SecsExpress 照样打开，所以它是可选的。
+    /// </summary>
+    public static XElement NewElement(SecsItemType type)
+    {
+        var element = new XElement(SecsItemTypes.ElementName(type));
+        if (type != SecsItemType.List)
+        {
+            element.Add(new XElement("Value", DefaultValue(type)));
+        }
+
+        return element;
+    }
 
     /// <summary>
-    /// 给 L 加一个子项。parent 是空的 &lt;Structure&gt; 时，加的是这条消息的根元素——
+    /// 加一个子项。parent 是空的 &lt;Structure&gt; 时，加的是这条消息的根元素——
     /// 新消息的结构是空的，没有这个入口就永远建不出树。
     /// 返回 null 表示这个位置不允许加，界面用同一个判断决定菜单项灰不灰。
     /// </summary>
-    public static XElement? AddChild(XElement parent)
+    public static XElement? AddChild(XElement parent, SecsItemType type)
     {
         if (parent.Name.LocalName == "Structure")
         {
@@ -33,7 +46,7 @@ public static class StructureEditor
             return null;
         }
 
-        var added = NewElement();
+        var added = NewElement(type);
         parent.Add(added);
         return added;
     }
@@ -41,7 +54,7 @@ public static class StructureEditor
     /// <summary>
     /// 在同一个 L 里紧跟 element 之后插一个同级。根元素返回 null，因为一条消息只有一个根。
     /// </summary>
-    public static XElement? AddSibling(XElement element)
+    public static XElement? AddSibling(XElement element, SecsItemType type)
     {
         var parent = element.Parent;
         if (parent is null || !IsList(parent))
@@ -49,7 +62,7 @@ public static class StructureEditor
             return null;
         }
 
-        var added = NewElement();
+        var added = NewElement(type);
         element.AddAfterSelf(added);
         return added;
     }
@@ -65,6 +78,13 @@ public static class StructureEditor
         element.Remove();
         return true;
     }
+
+    private static string DefaultValue(SecsItemType type) => type switch
+    {
+        SecsItemType.Boolean => "False",
+        SecsItemType.A or SecsItemType.J or SecsItemType.B => string.Empty,
+        _ => "0"
+    };
 
     private static bool IsList(XElement element) =>
         SecsItemTypes.TryParse(element.Name.LocalName, out var type) && type == SecsItemType.List;
