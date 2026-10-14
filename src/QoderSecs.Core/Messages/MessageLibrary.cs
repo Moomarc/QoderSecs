@@ -80,6 +80,45 @@ public sealed class MessageLibrary
     }
 
     /// <summary>
+    /// 在 MessageDictionary 末尾新建一条空消息（没有 WBit，Structure 是空的），返回它在 Messages 里的条目。
+    /// 显示顺序由 Query 按 SxFy 排，XML 里的位置不影响。
+    /// </summary>
+    public MessageEntry NewMessage(int stream, int function, string name)
+    {
+        if (stream is < 1 or > 255)
+        {
+            throw new ArgumentOutOfRangeException(nameof(stream), stream, "Stream 必须在 1 到 255 之间。");
+        }
+
+        if (function is < 1 or > 255)
+        {
+            throw new ArgumentOutOfRangeException(nameof(function), function, "Function 必须在 1 到 255 之间。");
+        }
+
+        var message = new XElement("Message",
+            new XAttribute("Name", name),
+            new XElement("Stream", stream.ToString(CultureInfo.InvariantCulture)),
+            new XElement("Function", function.ToString(CultureInfo.InvariantCulture)),
+            new XElement("Structure"));
+
+        var dictionary = _document.Root!.Element("MessageDictionary")!;
+        var last = dictionary.Elements("Message").LastOrDefault();
+        if (last?.PreviousNode is XText separator && dictionary.LastNode is XText tail)
+        {
+            // 沿用文件里已有的换行缩进，否则新消息会和 </MessageDictionary> 挤成一行，
+            // 同事拿文本工具比对 SXML 时会看到结尾整片不同。
+            tail.AddBeforeSelf(new XText(separator.Value), message);
+        }
+        else
+        {
+            dictionary.Add(message);
+        }
+
+        Messages = ParseMessages(_document);
+        return Messages[^1];
+    }
+
+    /// <summary>
     /// 用粘贴进来的 SML 覆盖一条消息的头和结构，其余内容（Name、Description、AutoReply、未知子元素）原样保留。
     /// </summary>
     public MessageEntry ApplySml(MessageEntry entry, ParsedSml parsed)
