@@ -39,6 +39,19 @@ public sealed class StructureNode
 
     public IReadOnlyList<string> Values { get; }
 
+    /// <summary>
+    /// 第一个 &lt;Value&gt; 的文本，没有就是空串；数值类型的空占位按 "0" 返回，
+    /// 和 ValidateNumber 放行空值的规则配套，转换时不用再判一次。
+    /// </summary>
+    public string SingleValue
+    {
+        get
+        {
+            var value = Values.Count == 0 ? string.Empty : Values[0];
+            return string.IsNullOrWhiteSpace(value) && IsNumeric(ItemType) ? "0" : value;
+        }
+    }
+
     public bool IsArray => Values.Count > 1;
 
     public bool IsEditable => HasKnownType && !IsArray;
@@ -68,11 +81,20 @@ public sealed class StructureNode
         };
     }
 
+    /// <summary>刻意和 Validate 里的 default 分支保持同一套判断：除这五种之外的类型都走数值校验。</summary>
+    private static bool IsNumeric(SecsItemType? type) => type switch
+    {
+        null or SecsItemType.List or SecsItemType.A or SecsItemType.J or SecsItemType.B or SecsItemType.Boolean => false,
+        _ => true
+    };
+
     private string? ValidateNumber(string? value)
     {
-        if (string.IsNullOrEmpty(value))
+        // SecsExpress 的模板消息经常把数值留空当占位（s6800.sxml 里 S2F35、S5F3、s5f5 就是这样），
+        // 这种空值按 0 处理，不拦；SmlConverter 发送时同样按 0 转换。
+        if (string.IsNullOrWhiteSpace(value))
         {
-            return $"{ElementName} 的值不能为空。";
+            return null;
         }
 
         var styles = NumberStyles.Float | NumberStyles.AllowThousands;
@@ -95,16 +117,26 @@ public sealed class StructureNode
         return ok ? null : $"「{value}」不是合法的 {ElementName} 值。";
     }
 
+    /// <summary>
+    /// SecsExpress 把长的 B 值写成空格分隔的十六进制字节（s6800.sxml 的 S7F6 就是），
+    /// 所以校验和转换前都先去掉空白，规则只有这一处。
+    /// </summary>
+    public static string NormalizeBinary(string? value)
+    {
+        return value is null ? string.Empty : new string(value.Where(c => !char.IsWhiteSpace(c)).ToArray());
+    }
+
     private static string? ValidateBinary(string? value)
     {
-        if (string.IsNullOrEmpty(value))
+        var hex = NormalizeBinary(value);
+        if (hex.Length == 0)
         {
             return null;
         }
 
-        if (value.Length % 2 != 0 || value.Any(c => !Uri.IsHexDigit(c)))
+        if (hex.Length % 2 != 0 || hex.Any(c => !Uri.IsHexDigit(c)))
         {
-            return "B 的值必须是成对的十六进制字符。";
+            return "B 的值必须是成对的十六进制字符，可以用空格分隔。";
         }
 
         return null;

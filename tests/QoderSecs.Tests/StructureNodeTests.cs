@@ -81,7 +81,29 @@ public sealed class StructureNodeTests
         Assert.IsNull(Node("<U4><Value>4294967295</Value></U4>").ValidationError);
         Assert.IsNull(Node("<F4><Value>1.5</Value></F4>").ValidationError);
         StringAssert.Contains(Node("<F4><Value>abc</Value></F4>").ValidationError!, "F4");
-        StringAssert.Contains(Node("<U2><Value></Value></U2>").ValidationError!, "不能为空");
+    }
+
+    [TestMethod]
+    public void Numeric_EmptyPlaceholderIsValidAndReadsAsZero()
+    {
+        foreach (var xml in new[] { "<U2><Value></Value></U2>", "<U4><Value></Value></U4>", "<F8><Value>  </Value></F8>" })
+        {
+            var node = Node(xml);
+            Assert.IsNull(node.ValidationError, xml);
+            Assert.AreEqual("0", node.SingleValue, xml);
+        }
+    }
+
+    [TestMethod]
+    public void SingleValue_KeepsNonNumericTextAsIs()
+    {
+        Assert.AreEqual("", Node("<A><Value></Value></A>").SingleValue);
+        Assert.AreEqual("42", Node("<U4><Value>42</Value></U4>").SingleValue);
+        Assert.AreEqual("", Node("<L></L>").SingleValue);
+
+        // 纯空白只有 PreserveWhitespace 才留得住，MessageLibrary.Load 用的正是这个选项。
+        var blank = new StructureNode(XElement.Parse("<A><Value> </Value></A>", LoadOptions.PreserveWhitespace));
+        Assert.AreEqual(" ", blank.SingleValue);
     }
 
     [TestMethod]
@@ -91,6 +113,17 @@ public sealed class StructureNodeTests
         Assert.IsNull(Node("<B><Value></Value></B>").ValidationError);
         StringAssert.Contains(Node("<B><Value>0FF</Value></B>").ValidationError!, "十六进制");
         StringAssert.Contains(Node("<B><Value>ZZ</Value></B>").ValidationError!, "十六进制");
+    }
+
+    [TestMethod]
+    public void Binary_AcceptsSecsExpressSpaceSeparatedBytes()
+    {
+        Assert.IsNull(Node("<B><Value>20 20 C3 50 00 00 00 01</Value></B>").ValidationError);
+        Assert.IsNull(Node("<B><Value>00 FF\t01\n</Value></B>").ValidationError);
+        Assert.AreEqual("2020C350", StructureNode.NormalizeBinary("20 20 C3 50"));
+        Assert.AreEqual(string.Empty, StructureNode.NormalizeBinary(null));
+        StringAssert.Contains(Node("<B><Value>0F F</Value></B>").ValidationError!, "十六进制");
+        StringAssert.Contains(Node("<B><Value>ZZ 00</Value></B>").ValidationError!, "十六进制");
     }
 
     [TestMethod]

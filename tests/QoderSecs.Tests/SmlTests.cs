@@ -91,6 +91,37 @@ public sealed class SmlTests
         StringAssert.Contains(error!, "数组");
     }
 
+    [TestMethod]
+    public void TryToSml_AcceptsSecsExpressSpaceSeparatedBinary()
+    {
+        var entry = Entry("<Structure><B><Value>20 20 C3 50 00 00 00 01</Value></B></Structure>");
+
+        Assert.IsTrue(SmlConverter.TryToSml(entry, out var sml, out var error), error);
+        StringAssert.Contains(Nl(sml), "<B [8] 0x20 0x20 0xC3 0x50 0x00 0x00 0x00 0x01>");
+    }
+
+    [TestMethod]
+    public void TryToSml_SendsEmptyNumericPlaceholderAsZero()
+    {
+        var entry = Entry(
+            "<Structure><L><U4><Value></Value></U4><U2><Value> </Value></U2><F4><Value></Value></F4></L></Structure>");
+
+        Assert.IsTrue(SmlConverter.TryToSml(entry, out var sml, out var error), error);
+        var text = Nl(sml);
+        StringAssert.Contains(text, "<U4 [1] 0>");
+        StringAssert.Contains(text, "<U2 [1] 0>");
+        StringAssert.Contains(text, "<F4 [1] 0>");
+    }
+
+    [TestMethod]
+    public void TryToSml_EmptyBinaryDoesNotThrow()
+    {
+        var entry = Entry("<Structure><B><Value></Value></B></Structure>");
+
+        Assert.IsTrue(SmlConverter.TryToSml(entry, out var sml, out var error), error);
+        StringAssert.StartsWith(Nl(sml), "'S1F1'");
+    }
+
     // ---------- 粘贴 ----------
 
     [TestMethod]
@@ -217,9 +248,12 @@ public sealed class SmlTests
     }
 
     [TestMethod]
-    public void TryParse_RejectsElementWithoutValue()
+    public void TryParse_AcceptsElementWithoutValueAsPlaceholder()
     {
-        StringAssert.Contains(ParseError("S1F1 W\n<U4 [1] >\n.")!, "不能为空");
+        var parsed = Parse("S1F1 W\n<U4 [1] >\n.");
+
+        Assert.AreEqual(string.Empty, parsed.Structure.Element("U4")!.Element("Value")!.Value);
+        Assert.AreEqual("0", new StructureNode(parsed.Structure.Element("U4")!).SingleValue);
     }
 
     [TestMethod]

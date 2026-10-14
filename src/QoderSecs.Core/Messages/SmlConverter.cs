@@ -38,7 +38,7 @@ public static class SmlConverter
             return false;
         }
 
-        var value = node.Values.Count == 0 ? string.Empty : node.Values[0];
+        var value = node.SingleValue;
         var culture = CultureInfo.InvariantCulture;
         switch (node.ItemType)
         {
@@ -63,7 +63,7 @@ public static class SmlConverter
                 item = Item.J(value);
                 return true;
             case SecsItemType.B:
-                item = Item.B(Convert.FromHexString(value));
+                item = Item.B(Convert.FromHexString(StructureNode.NormalizeBinary(value)));
                 return true;
             case SecsItemType.Boolean:
                 item = Item.Boolean([bool.Parse(value)]);
