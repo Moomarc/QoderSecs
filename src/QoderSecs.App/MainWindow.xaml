@@ -45,17 +45,26 @@
             <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
             <Setter Property="FontSize" Value="12" />
         </Style>
+        <Style x:Key="TopBarButtonStyle" TargetType="ToggleButton">
+            <Setter Property="MinHeight" Value="32" />
+            <Setter Property="Padding" Value="12,5" />
+            <Setter Property="Margin" Value="3" />
+        </Style>
     </Window.Resources>
+
+    <Window.InputBindings>
+        <KeyBinding Command="{Binding CloseConfigPanelCommand}" Key="Escape" />
+    </Window.InputBindings>
 
     <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0"
+        <Border x:Name="TopBar"
+                Grid.Row="0"
                 Padding="12,9"
                 Background="White"
                 BorderBrush="{StaticResource BorderBrush}"
@@ -65,6 +74,7 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="220" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
@@ -92,7 +102,14 @@
                            Foreground="{StaticResource MutedBrush}"
                            Text="{Binding ConfigurationSummary}" />
 
-                <Border Grid.Column="3"
+                <ToggleButton x:Name="ConfigPanelToggle"
+                              Grid.Column="3"
+                              IsChecked="{Binding IsConfigPanelOpen, Mode=TwoWay}"
+                              IsEnabled="{Binding HasSelectedProfile}"
+                              Style="{StaticResource TopBarButtonStyle}"
+                              Content="连接参数 ▾" />
+
+                <Border Grid.Column="4"
                         Margin="8,0"
                         Padding="10,5"
                         VerticalAlignment="Center"
@@ -101,92 +118,116 @@
                     <TextBlock Foreground="{StaticResource MutedBrush}" Text="● 未连接" />
                 </Border>
 
-                <Button Grid.Column="4"
+                <Button Grid.Column="5"
                         MinWidth="88"
                         IsEnabled="False"
                         Content="连接" />
+
+                <Popup AllowsTransparency="True"
+                       HorizontalOffset="12"
+                       IsOpen="{Binding IsConfigPanelOpen, Mode=TwoWay}"
+                       Placement="Bottom"
+                       PlacementTarget="{Binding ElementName=TopBar}"
+                       StaysOpen="True"
+                       VerticalOffset="8">
+                    <Border MaxWidth="940"
+                            Margin="14,6,14,16"
+                            Padding="14"
+                            Background="{StaticResource PanelBrush}"
+                            BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8">
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="16"
+                                              Opacity="0.22"
+                                              ShadowDepth="2" />
+                        </Border.Effect>
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,10">
+                                <TextBlock Style="{StaticResource SectionTitleStyle}"
+                                           Text="连接参数" />
+                                <Button Width="26"
+                                        Height="26"
+                                        Margin="0"
+                                        Padding="0"
+                                        HorizontalAlignment="Right"
+                                        Command="{Binding CloseConfigPanelCommand}"
+                                        Content="✕"
+                                        ToolTip="关闭 (Esc)" />
+                            </DockPanel>
+                            <WrapPanel>
+                                <StackPanel Width="210">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="配置名称" />
+                                    <TextBox Text="{Binding ProfileName, UpdateSourceTrigger=LostFocus}" />
+                                </StackPanel>
+                                <StackPanel Width="145">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="角色" />
+                                    <ComboBox ItemsSource="{Binding EndpointRoles}"
+                                              SelectedItem="{Binding Role}" />
+                                </StackPanel>
+                                <StackPanel Width="145">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="模式" />
+                                    <ComboBox ItemsSource="{Binding ConnectionModes}"
+                                              SelectedItem="{Binding Mode}" />
+                                </StackPanel>
+                                <StackPanel Width="180">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="IP 地址" />
+                                    <TextBox Text="{Binding IpAddress, UpdateSourceTrigger=LostFocus}" />
+                                </StackPanel>
+                                <StackPanel Width="105">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="Port" />
+                                    <TextBox Text="{Binding Port}" />
+                                </StackPanel>
+                                <StackPanel Width="105">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="Device ID" />
+                                    <TextBox Text="{Binding DeviceId}" />
+                                </StackPanel>
+                            </WrapPanel>
+                            <WrapPanel Margin="0,8,0,0">
+                                <StackPanel Width="90">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="T3 (s)" />
+                                    <TextBox Text="{Binding T3Seconds}" />
+                                </StackPanel>
+                                <StackPanel Width="90">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="T5 (s)" />
+                                    <TextBox Text="{Binding T5Seconds}" />
+                                </StackPanel>
+                                <StackPanel Width="90">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="T6 (s)" />
+                                    <TextBox Text="{Binding T6Seconds}" />
+                                </StackPanel>
+                                <StackPanel Width="90">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="T7 (s)" />
+                                    <TextBox Text="{Binding T7Seconds}" />
+                                </StackPanel>
+                                <StackPanel Width="90">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="T8 (s)" />
+                                    <TextBox Text="{Binding T8Seconds}" />
+                                </StackPanel>
+                                <StackPanel Width="190" Margin="12,0,0,0">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="Linktest" />
+                                    <StackPanel Margin="0,5,0,0" Orientation="Horizontal">
+                                        <CheckBox Margin="0,0,10,0"
+                                                  VerticalAlignment="Center"
+                                                  Content="启用"
+                                                  IsChecked="{Binding LinkTestEnabled}" />
+                                        <TextBox Width="70"
+                                                 IsEnabled="{Binding LinkTestEnabled}"
+                                                 Text="{Binding LinkTestIntervalSeconds}" />
+                                        <TextBlock VerticalAlignment="Center" Text="秒" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <Button Margin="18,17,0,0"
+                                        Command="{Binding CreateProfileCommand}"
+                                        Content="另存为新配置" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+                </Popup>
             </Grid>
         </Border>
 
-        <Expander Grid.Row="1"
-                  Margin="10,8,10,0"
-                  IsEnabled="{Binding HasSelectedProfile}"
-                  Header="编辑连接参数">
-            <Border Margin="0,7,0,0"
-                    Padding="12"
-                    Style="{StaticResource PanelStyle}">
-                <StackPanel>
-                    <WrapPanel>
-                        <StackPanel Width="210">
-                            <TextBlock Style="{StaticResource FieldLabelStyle}" Text="配置名称" />
-                            <TextBox Text="{Binding ProfileName, UpdateSourceTrigger=LostFocus}" />
-                        </StackPanel>
-                        <StackPanel Width="145">
-                            <TextBlock Style="{StaticResource FieldLabelStyle}" Text="角色" />
-                            <ComboBox ItemsSource="{Binding EndpointRoles}"
-                                      SelectedItem="{Binding Role}" />
-                        </StackPanel>
-                        <StackPanel Width="145">
-                            <TextBlock Style="{StaticResource FieldLabelStyle}" Text="模式" />
-                            <ComboBox ItemsSource="{Binding ConnectionModes}"
-                                      SelectedItem="{Binding Mode}" />
-                        </StackPanel>
-                        <StackPanel Width="180">
-                            <TextBlock Style="{StaticResource FieldLabelStyle}" Text="IP 地址" />
-                            <TextBox Text="{Binding IpAddress, UpdateSourceTrigger=LostFocus}" />
-                        </StackPanel>
-                        <StackPanel Width="105">
-                            <TextBlock Style="{StaticResource FieldLabelStyle}" Text="Port" />
-                            <TextBox Text="{Binding Port}" />
-                        </StackPanel>
-                        <StackPanel Width="105">
-                            <TextBlock Style="{StaticResource FieldLabelStyle}" Text="Device ID" />
-                            <TextBox Text="{Binding DeviceId}" />
-                        </StackPanel>
-                    </WrapPanel>
-                    <WrapPanel Margin="0,8,0,0">
-                        <StackPanel Width="90">
-                            <TextBlock Style="{StaticResource FieldLabelStyle}" Text="T3 (s)" />
-                            <TextBox Text="{Binding T3Seconds}" />
-                        </StackPanel>
-                        <StackPanel Width="90">
-                            <TextBlock Style="{StaticResource FieldLabelStyle}" Text="T5 (s)" />
-                            <TextBox Text="{Binding T5Seconds}" />
-                        </StackPanel>
-                        <StackPanel Width="90">
-                            <TextBlock Style="{StaticResource FieldLabelStyle}" Text="T6 (s)" />
-                            <TextBox Text="{Binding T6Seconds}" />
-                        </StackPanel>
-                        <StackPanel Width="90">
-                            <TextBlock Style="{StaticResource FieldLabelStyle}" Text="T7 (s)" />
-                            <TextBox Text="{Binding T7Seconds}" />
-                        </StackPanel>
-                        <StackPanel Width="90">
-                            <TextBlock Style="{StaticResource FieldLabelStyle}" Text="T8 (s)" />
-                            <TextBox Text="{Binding T8Seconds}" />
-                        </StackPanel>
-                        <StackPanel Width="190" Margin="12,0,0,0">
-                            <TextBlock Style="{StaticResource FieldLabelStyle}" Text="Linktest" />
-                            <StackPanel Margin="0,5,0,0" Orientation="Horizontal">
-                                <CheckBox Margin="0,0,10,0"
-                                          VerticalAlignment="Center"
-                                          Content="启用"
-                                          IsChecked="{Binding LinkTestEnabled}" />
-                                <TextBox Width="70"
-                                         IsEnabled="{Binding LinkTestEnabled}"
-                                         Text="{Binding LinkTestIntervalSeconds}" />
-                                <TextBlock VerticalAlignment="Center" Text="秒" />
-                            </StackPanel>
-                        </StackPanel>
-                        <Button Margin="18,17,0,0"
-                                Command="{Binding CreateProfileCommand}"
-                                Content="另存为新配置" />
-                    </WrapPanel>
-                </StackPanel>
-            </Border>
-        </Expander>
-
-        <Grid Grid.Row="2" Margin="10,8,10,8">
+        <Grid Grid.Row="1" Margin="10,8,10,8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="2*" MinWidth="230" />
                 <ColumnDefinition Width="5" />
@@ -324,7 +365,7 @@
             </Grid>
         </Grid>
 
-        <Border Grid.Row="3"
+        <Border Grid.Row="2"
                 Padding="10,5"
                 Background="White"
                 BorderBrush="{StaticResource BorderBrush}"

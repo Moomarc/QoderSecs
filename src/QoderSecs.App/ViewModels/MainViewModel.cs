@@ -27,12 +27,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private int _t8Seconds;
     private bool _linkTestEnabled;
     private int _linkTestIntervalSeconds;
+    private bool _isConfigPanelOpen;
     private string _statusMessage = "正在加载配置…";
 
     public MainViewModel(ProfileStore profileStore)
     {
         _profileStore = profileStore;
         CreateProfileCommand = new AsyncRelayCommand(CreateProfileAsync);
+        CloseConfigPanelCommand = new AsyncRelayCommand(() =>
+        {
+            IsConfigPanelOpen = false;
+            return Task.CompletedTask;
+        });
     }
 
     public ObservableCollection<ProfileItemViewModel> Profiles { get; } = [];
@@ -42,6 +48,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public IReadOnlyList<ConnectionMode> ConnectionModes { get; } = Enum.GetValues<ConnectionMode>();
 
     public AsyncRelayCommand CreateProfileCommand { get; }
+
+    public AsyncRelayCommand CloseConfigPanelCommand { get; }
+
+    public bool IsConfigPanelOpen
+    {
+        get => _isConfigPanelOpen;
+        set => SetProperty(ref _isConfigPanelOpen, value);
+    }
 
     public ProfileItemViewModel? SelectedProfile
     {
