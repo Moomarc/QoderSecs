@@ -85,15 +85,8 @@ public sealed class MessageLibrary
     /// </summary>
     public MessageEntry NewMessage(int stream, int function, string name)
     {
-        if (stream is < 1 or > 255)
-        {
-            throw new ArgumentOutOfRangeException(nameof(stream), stream, "Stream 必须在 1 到 255 之间。");
-        }
-
-        if (function is < 1 or > 255)
-        {
-            throw new ArgumentOutOfRangeException(nameof(function), function, "Function 必须在 1 到 255 之间。");
-        }
+        RequireRange(nameof(stream), "Stream", stream);
+        RequireRange(nameof(function), "Function", function);
 
         var message = new XElement("Message",
             new XAttribute("Name", name),
@@ -127,23 +120,7 @@ public sealed class MessageLibrary
         message.Element("Stream")!.Value = parsed.Stream.ToString(CultureInfo.InvariantCulture);
         var function = message.Element("Function")!;
         function.Value = parsed.Function.ToString(CultureInfo.InvariantCulture);
-
-        var wBit = message.Element("WBit");
-        if (parsed.ReplyExpected)
-        {
-            if (wBit is null)
-            {
-                function.AddAfterSelf(new XElement("WBit", "1"));
-            }
-            else
-            {
-                wBit.Value = "1";
-            }
-        }
-        else
-        {
-            wBit?.Remove();
-        }
+        ApplyWBit(message, parsed.ReplyExpected);
 
         var structure = message.Element("Structure");
         if (structure is null)
@@ -155,8 +132,99 @@ public sealed class MessageLibrary
         structure.RemoveNodes();
         structure.Add(parsed.Structure.Nodes());
 
+        return Reparse(entry);
+    }
+
+    /// <summary>改消息名称。留空就把 Name 属性去掉，读回来是空字符串。</summary>
+    public MessageEntry SetName(MessageEntry entry, string name)
+    {
+        var trimmed = name.Trim();
+        if (trimmed.Length == 0)
+        {
+            entry.Element.Attribute("Name")?.Remove();
+        }
+        else
+        {
+            entry.Element.SetAttributeValue("Name", trimmed);
+        }
+
+        return Reparse(entry);
+    }
+
+    /// <summary>改消息头。Stream、Function、W 位一起改，免得界面上三个框各改一次要重建三遍列表。</summary>
+    public MessageEntry SetHeader(MessageEntry entry, int stream, int function, bool wBit)
+    {
+        RequireRange(nameof(stream), "Stream", stream);
+        RequireRange(nameof(function), "Function", function);
+
+        var message = entry.Element;
+        message.Element("Stream")!.Value = stream.ToString(CultureInfo.InvariantCulture);
+        message.Element("Function")!.Value = function.ToString(CultureInfo.InvariantCulture);
+        ApplyWBit(message, wBit);
+
+        return Reparse(entry);
+    }
+
+    /// <summary>
+    /// 改自动回复目标（库里另一条消息的 Name）。传 null 就把 AutoReply 元素删掉，
+    /// 不留空元素，和 SecsExpress 的写法一致。
+    /// </summary>
+    public MessageEntry SetAutoReply(MessageEntry entry, string? autoReply)
+    {
+        var message = entry.Element;
+        var element = message.Element("AutoReply");
+        if (string.IsNullOrWhiteSpace(autoReply))
+        {
+            element?.Remove();
+            return Reparse(entry);
+        }
+
+        if (element is null)
+        {
+            element = new XElement("AutoReply");
+            (message.Element("WBit") ?? message.Element("Function")!).AddAfterSelf(element);
+        }
+
+        element.Value = autoReply.Trim();
+        return Reparse(entry);
+    }
+
+    /// <summary>SecsExpress 只在要 W 的时候写 &lt;WBit&gt;1&lt;/WBit&gt;，不要 W 就整个元素没有。</summary>
+    private static void ApplyWBit(XElement message, bool replyExpected)
+    {
+        var wBit = message.Element("WBit");
+        if (!replyExpected)
+        {
+            wBit?.Remove();
+            return;
+        }
+
+        if (wBit is null)
+        {
+            message.Element("Function")!.AddAfterSelf(new XElement("WBit", "1"));
+        }
+        else
+        {
+            wBit.Value = "1";
+        }
+    }
+
+    /// <summary>
+    /// MessageEntry 是一次性快照，改完 XML 必须重新解析，界面上拿到的才是新值。
+    /// Index 是消息在 MessageDictionary 里的位置，这几个改法都不动位置。
+    /// </summary>
+    private MessageEntry Reparse(MessageEntry entry)
+    {
         Messages = ParseMessages(_document);
         return Messages[entry.Index];
+    }
+
+    private static void RequireRange(string argumentName, string displayName, int value)
+    {
+        if (value is < 1 or > 255)
+        {
+            throw new ArgumentOutOfRangeException(argumentName, value, $"{displayName} 必须在 1 到 255 之间。");
+        }
     }
 
     private static XDocument CreateEmptyDocument() => new(

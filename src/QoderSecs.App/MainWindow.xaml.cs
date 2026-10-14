@@ -34,6 +34,21 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
+    /// 消息属性框是失焦才提交的，回车本身不会离开输入框。
+    /// 这里把焦点移走，让「敲完按回车」和「敲完点别处」是同一条提交路径。
+    /// </summary>
+    private void CommitOnEnter(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || sender is not UIElement element)
+        {
+            return;
+        }
+
+        element.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
+        e.Handled = true;
+    }
+
+    /// <summary>
     /// 树的快捷键：Delete 直接删选中节点；Insert 打开选中节点的右键菜单，
     /// 键盘用户从那里进「添加子项 / 添加同级」的类型二级菜单。
     /// </summary>

@@ -289,6 +289,7 @@
                     </DockPanel>
                     <TextBox Grid.Row="1"
                              Margin="10,0,10,8"
+                             AutomationProperties.Name="搜索消息"
                              Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
                              ToolTip="按名称过滤，或直接输入 SxFy，例如 S10F3" />
                     <ListBox Grid.Row="2"
@@ -297,6 +298,20 @@
                              ItemsSource="{Binding Messages}"
                              ScrollViewer.HorizontalScrollBarVisibility="Auto"
                              SelectedItem="{Binding SelectedMessage, Mode=TwoWay}">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <!-- 不加这个，行的 UIA 名字就是 MessageEntry 的 ToString()，
+                                     读屏软件会把整段 XML 念一遍，自动化测试也没法精确断言。 -->
+                                <Setter Property="AutomationProperties.Name">
+                                    <Setter.Value>
+                                        <MultiBinding StringFormat="{}{0} {1}">
+                                            <Binding Path="Signature" />
+                                            <Binding Path="Name" />
+                                        </MultiBinding>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
                         <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <StackPanel Orientation="Horizontal">
@@ -340,13 +355,49 @@
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <TextBlock Margin="10,10,10,8"
                                Style="{StaticResource SectionTitleStyle}"
                                Text="消息编辑" />
-                    <TabControl Grid.Row="1" Margin="8,0">
+                    <WrapPanel Grid.Row="1"
+                               Margin="10,0,10,8"
+                               IsEnabled="{Binding HasSelectedMessage}">
+                        <StackPanel Width="170">
+                            <TextBlock Style="{StaticResource FieldLabelStyle}" Text="名称" />
+                            <TextBox AutomationProperties.Name="消息名称"
+                                     KeyDown="CommitOnEnter"
+                                     Text="{Binding MessageName, UpdateSourceTrigger=LostFocus}" />
+                        </StackPanel>
+                        <StackPanel Width="56" Margin="8,0,0,0">
+                            <TextBlock Style="{StaticResource FieldLabelStyle}" Text="S" />
+                            <TextBox AutomationProperties.Name="消息 Stream"
+                                     KeyDown="CommitOnEnter"
+                                     Text="{Binding StreamText, UpdateSourceTrigger=LostFocus}" />
+                        </StackPanel>
+                        <StackPanel Width="56" Margin="8,0,0,0">
+                            <TextBlock Style="{StaticResource FieldLabelStyle}" Text="F" />
+                            <TextBox AutomationProperties.Name="消息 Function"
+                                     KeyDown="CommitOnEnter"
+                                     Text="{Binding FunctionText, UpdateSourceTrigger=LostFocus}" />
+                        </StackPanel>
+                        <CheckBox Margin="10,17,0,0"
+                                  VerticalAlignment="Center"
+                                  AutomationProperties.Name="消息 W 位"
+                                  Content="W"
+                                  IsChecked="{Binding MessageWBit}"
+                                  ToolTip="这条消息要求对方回复（W-Bit）" />
+                        <StackPanel Width="170" Margin="12,0,0,0">
+                            <TextBlock Style="{StaticResource FieldLabelStyle}" Text="自动回复" />
+                            <ComboBox AutomationProperties.Name="自动回复"
+                                      ItemsSource="{Binding AutoReplyOptions}"
+                                      SelectedItem="{Binding MessageAutoReply}"
+                                      ToolTip="收到这条消息时自动回哪一条" />
+                        </StackPanel>
+                    </WrapPanel>
+                    <TabControl Grid.Row="2" Margin="8,0">
                         <TabItem Header="结构">
                             <Grid>
                                 <Grid.RowDefinitions>
@@ -633,7 +684,7 @@
                             </Grid>
                         </TabItem>
                     </TabControl>
-                    <Button Grid.Row="2"
+                    <Button Grid.Row="3"
                             Width="90"
                             Margin="8"
                             HorizontalAlignment="Right"
@@ -703,7 +754,8 @@
                 Background="White"
                 BorderBrush="{StaticResource BorderBrush}"
                 BorderThickness="0,1,0,0">
-            <TextBlock Foreground="{StaticResource MutedBrush}"
+            <TextBlock AutomationProperties.AutomationId="StatusBar"
+                       Foreground="{StaticResource MutedBrush}"
                        Text="{Binding StatusMessage}" />
         </Border>
     </Grid>

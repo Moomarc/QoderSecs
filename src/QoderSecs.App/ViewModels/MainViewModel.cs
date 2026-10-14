@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -14,6 +15,9 @@ namespace QoderSecs.App.ViewModels;
 
 public sealed class MainViewModel : ObservableObject, IDisposable
 {
+    /// <summary>自动回复下拉框里代表「没有」的那一项。XML 里的表示是整个 AutoReply 元素不存在。</summary>
+    private const string NoAutoReply = "（不自动回复）";
+
     private readonly ProfileStore _profileStore;
     private readonly SemaphoreSlim _saveGate = new(1, 1);
     private CancellationTokenSource? _saveDebounce;
@@ -26,6 +30,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly List<StructureNodeViewModel> _structureNodes = [];
     private StructureNodeViewModel? _selectedNode;
     private string _pasteSmlText = string.Empty;
+    private bool _loadingMessageEditor;
+    private bool _refreshingMessages;
+    private string _messageName = string.Empty;
+    private string _streamText = string.Empty;
+    private string _functionText = string.Empty;
+    private bool _messageWBit;
+    private string _messageAutoReply = NoAutoReply;
+    private IReadOnlyList<string> _autoReplyOptions = [NoAutoReply];
     private string _profileName = string.Empty;
     private EndpointRole _role;
     private ConnectionMode _mode;
@@ -318,12 +330,83 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         get => _selectedMessage;
         set
         {
+            if (_refreshingMessages && value is null)
+            {
+                return;
+            }
+
             if (SetProperty(ref _selectedMessage, value))
             {
+                OnPropertyChanged(nameof(HasSelectedMessage));
+                SyncMessageEditor();
                 RefreshStructure();
             }
         }
     }
+
+    public bool HasSelectedMessage => SelectedMessage is not null;
+
+    public string MessageName
+    {
+        get => _messageName;
+        set
+        {
+            if (SetProperty(ref _messageName, value) && !_loadingMessageEditor)
+            {
+                CommitMessageName();
+            }
+        }
+    }
+
+    public string StreamText
+    {
+        get => _streamText;
+        set
+        {
+            if (SetProperty(ref _streamText, value) && !_loadingMessageEditor)
+            {
+                CommitHeader();
+            }
+        }
+    }
+
+    public string FunctionText
+    {
+        get => _functionText;
+        set
+        {
+            if (SetProperty(ref _functionText, value) && !_loadingMessageEditor)
+            {
+                CommitHeader();
+            }
+        }
+    }
+
+    public bool MessageWBit
+    {
+        get => _messageWBit;
+        set
+        {
+            if (SetProperty(ref _messageWBit, value) && !_loadingMessageEditor)
+            {
+                CommitHeader();
+            }
+        }
+    }
+
+    public string MessageAutoReply
+    {
+        get => _messageAutoReply;
+        set
+        {
+            if (SetProperty(ref _messageAutoReply, value) && !_loadingMessageEditor)
+            {
+                CommitAutoReply();
+            }
+        }
+    }
+
+    public IReadOnlyList<string> AutoReplyOptions => _autoReplyOptions;
 
     public bool HasMessages => Messages.Count > 0;
 
@@ -507,15 +590,44 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var selected = SelectedMessage?.Index;
         var entries = _library.Query(SearchText);
 
-        Messages.Clear();
-        foreach (var entry in entries)
+        // Clear 会让 ListBox 反推一个 null 上来，中栏跟着清空一次：
+        // 树重建、编辑条被禁用、正在输入的框失去焦点。改个名字闪一下不值得，
+        // 所以重建期间先把这个 null 挡掉，等列表填好了再决定选中谁。
+        _refreshingMessages = true;
+        try
         {
-            Messages.Add(entry);
+            Messages.Clear();
+            foreach (var entry in entries)
+            {
+                Messages.Add(entry);
+            }
+        }
+        finally
+        {
+            _refreshingMessages = false;
         }
 
-        SelectedMessage = selected is null
+        var next = selected is null
             ? null
             : entries.FirstOrDefault(entry => entry.Index == selected);
+        if (!ReferenceEquals(next, _selectedMessage))
+        {
+            if (Equals(next, _selectedMessage))
+            {
+                // 值一样但快照是新的：说明 XML 改过而消息头没变（例如粘贴同一条 SxFy 的 SML），
+                // 记录相等判断看不出来，得手动重刷一遍，顺便把新实例推回 ListBox
+                // （Clear 已经把它的选中项抹掉了，不推一次列表上就没有高亮）。
+                _selectedMessage = next;
+                OnPropertyChanged(nameof(SelectedMessage));
+                OnPropertyChanged(nameof(HasSelectedMessage));
+                SyncMessageEditor();
+                RefreshStructure();
+            }
+            else
+            {
+                SelectedMessage = next;
+            }
+        }
 
         OnPropertyChanged(nameof(HasMessages));
         OnPropertyChanged(nameof(EmptyHint));
@@ -624,6 +736,155 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(SmlPreviewText));
         OnPropertyChanged(nameof(SmlPreviewHasError));
     }
+
+    /// <summary>把选中消息的属性抄到编辑条上。带 guard，避免加载又反过来触发提交。</summary>
+    private void SyncMessageEditor()
+    {
+        _loadingMessageEditor = true;
+        try
+        {
+            var entry = SelectedMessage;
+            MessageName = entry?.Name ?? string.Empty;
+            StreamText = entry?.Stream.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+            FunctionText = entry?.Function.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+            MessageWBit = entry?.WBit ?? false;
+            _autoReplyOptions = BuildAutoReplyOptions(entry);
+            OnPropertyChanged(nameof(AutoReplyOptions));
+            MessageAutoReply = string.IsNullOrWhiteSpace(entry?.AutoReply) ? NoAutoReply : entry!.AutoReply!;
+        }
+        finally
+        {
+            _loadingMessageEditor = false;
+        }
+    }
+
+    /// <summary>
+    /// 自动回复存的是另一条消息的 Name，所以下拉框列库里所有有名字的消息（不列自己）。
+    /// 指向已经改名或删掉的消息时，也把那个名字列进去，
+    /// 否则界面上显示空白，XML 里的值却被悄悄留着。
+    /// </summary>
+    private IReadOnlyList<string> BuildAutoReplyOptions(MessageEntry? entry)
+    {
+        var options = new List<string> { NoAutoReply };
+        foreach (var message in _library.Query(null))
+        {
+            if (message.Index == entry?.Index || message.Name.Length == 0 || options.Contains(message.Name))
+            {
+                continue;
+            }
+
+            options.Add(message.Name);
+        }
+
+        var current = entry?.AutoReply?.Trim();
+        if (current is { Length: > 0 } && !options.Contains(current))
+        {
+            options.Add(current);
+        }
+
+        return options;
+    }
+
+    private void CommitMessageName()
+    {
+        var entry = SelectedMessage;
+        if (entry is null)
+        {
+            return;
+        }
+
+        var name = MessageName.Trim();
+        if (name == entry.Name)
+        {
+            // 只多敲了空格：把输入框显示回真正存下来的名字。
+            OnPropertyChanged(nameof(MessageName));
+            return;
+        }
+
+        var updated = _library.SetName(entry, name);
+        RefreshAfterMessageEdit(updated.Index);
+        StatusMessage = updated.Name.Length == 0
+            ? $"已清掉 {updated.Signature} 的名称。"
+            : $"已把 {updated.Signature} 的名称改成「{updated.Name}」。";
+    }
+
+    private void CommitHeader()
+    {
+        var entry = SelectedMessage;
+        if (entry is null)
+        {
+            return;
+        }
+
+        if (!TryParseHeaderField(StreamText, out var stream) || !TryParseHeaderField(FunctionText, out var function))
+        {
+            StatusMessage = "S 和 F 必须是 1 到 255 之间的整数，已改回原值。";
+            SyncMessageEditor();
+            return;
+        }
+
+        if (stream == entry.Stream && function == entry.Function && MessageWBit == entry.WBit)
+        {
+            SyncMessageEditor();
+            return;
+        }
+
+        try
+        {
+            var updated = _library.SetHeader(entry, stream, function, MessageWBit);
+            RefreshAfterMessageEdit(updated.Index);
+            StatusMessage = $"已把消息头改成 {updated.Signature}{(updated.WBit ? " W" : string.Empty)}。";
+        }
+        catch (ArgumentOutOfRangeException exception)
+        {
+            StatusMessage = $"改消息头失败：{exception.Message}";
+            SyncMessageEditor();
+        }
+    }
+
+    private void CommitAutoReply()
+    {
+        var entry = SelectedMessage;
+        if (entry is null)
+        {
+            return;
+        }
+
+        var target = MessageAutoReply == NoAutoReply ? null : MessageAutoReply;
+        if (target == entry.AutoReply)
+        {
+            return;
+        }
+
+        var updated = _library.SetAutoReply(entry, target);
+        RefreshAfterMessageEdit(updated.Index);
+        StatusMessage = target is null
+            ? $"已取消 {updated.Signature} 的自动回复。"
+            : $"已把 {updated.Signature} 的自动回复设成「{target}」。";
+    }
+
+    /// <summary>
+    /// MessageEntry 是一次性快照，改完属性必须重建列表，左栏的名字和 SxFy 才会跟着变。
+    /// 改名或改头可能让这条消息不再匹配搜索词——用户正盯着它编辑，
+    /// 让它从列表里消失太莫名，所以清掉搜索词再找回来。
+    /// </summary>
+    private void RefreshAfterMessageEdit(int index)
+    {
+        RefreshMessages();
+        if (SelectedMessage is not null)
+        {
+            return;
+        }
+
+        _searchText = string.Empty;
+        OnPropertyChanged(nameof(SearchText));
+        RefreshMessages();
+        SelectedMessage = Messages.FirstOrDefault(message => message.Index == index);
+    }
+
+    private static bool TryParseHeaderField(string text, out int value) =>
+        int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value)
+        && value is >= 1 and <= 255;
 
     /// <summary>
     /// 树整体重建而不是增量改：StructureNode 构造时就把子节点拍成快照，
