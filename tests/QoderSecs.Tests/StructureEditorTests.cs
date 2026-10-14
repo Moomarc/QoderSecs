@@ -335,4 +335,108 @@ public sealed class StructureEditorTests
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => library.NewMessage(1, 300, "x"));
         Assert.HasCount(3, library.Messages);
     }
+
+    // ---------- 改名字 ----------
+
+    [TestMethod]
+    public void SetName_WritesTheAttributeAndClearsItOnEmpty()
+    {
+        var root = Root(Sample());
+        var ppid = root.Elements().First();
+        Assert.AreEqual("PPID", ppid.Attribute("Name")!.Value);
+
+        StructureEditor.SetName(ppid, "RECIPE_ID");
+        Assert.AreEqual("RECIPE_ID", ppid.Attribute("Name")!.Value);
+
+        StructureEditor.SetName(ppid, "");
+        Assert.IsNull(ppid.Attribute("Name"));
+        StructureEditor.SetName(ppid, "   ");
+        Assert.IsNull(ppid.Attribute("Name"), "全空白也算没名字");
+    }
+
+    // ---------- 改值 ----------
+
+    [TestMethod]
+    public void SetValue_RewritesTheValueElementAndLeavesMapsAlone()
+    {
+        var root = Root(Sample());
+        var mask = root.Elements().ElementAt(2);
+
+        Assert.IsTrue(StructureEditor.SetValue(mask, "1A2B"));
+
+        Assert.AreEqual("1A2B", mask.Element("Value")!.Value);
+        Assert.AreEqual("1024", mask.Element("Maps")!.Attribute("Type")!.Value);
+        Assert.IsNull(new StructureNode(mask).ValidationError);
+    }
+
+    [TestMethod]
+    public void SetValue_KeepsMultiLineTextAsTyped()
+    {
+        var library = Sample();
+        var body = Root(library).Elements().ElementAt(1);
+        Assert.AreEqual("PPBODY", body.Attribute("Name")!.Value);
+
+        Assert.IsTrue(StructureEditor.SetValue(body, "[New]\nA=1\n"));
+
+        Assert.AreEqual("[New]\nA=1\n", body.Element("Value")!.Value.Replace("\r\n", "\n"));
+    }
+
+    [TestMethod]
+    public void SetValue_RefusesListsArraysAndUnknownElements()
+    {
+        var root = Root(Sample());
+        Assert.IsFalse(StructureEditor.SetValue(root, "x"), "L 没有值");
+        Assert.IsFalse(root.Elements().Any(element => element.Name == "Value"));
+
+        var count = root.Elements().ElementAt(4);
+        count.Add(new XElement("Value", "1"));
+        Assert.IsFalse(StructureEditor.SetValue(count, "2"), "数组不可编辑");
+        Assert.HasCount(2, count.Elements("Value"));
+
+        var unknown = new XElement("Weird");
+        Assert.IsFalse(StructureEditor.SetValue(unknown, "3"));
+        Assert.IsFalse(unknown.HasElements);
+    }
+
+    [TestMethod]
+    public void SetValue_AddsTheMissingValueElementInFrontOfMaps()
+    {
+        var element = new XElement("U4", new XElement("Maps", new XAttribute("Type", 64)));
+
+        Assert.IsTrue(StructureEditor.SetValue(element, "7"));
+
+        CollectionAssert.AreEqual(
+            new[] { "Value", "Maps" },
+            element.Elements().Select(child => child.Name.LocalName).ToArray());
+        Assert.AreEqual("7", element.Element("Value")!.Value);
+    }
+
+    [TestMethod]
+    public void IsValueEditable_MatchesWhatTheEditorCanTouch()
+    {
+        var root = Root(Sample());
+        Assert.IsFalse(new StructureNode(root).IsValueEditable, "L 没有值");
+        Assert.IsTrue(new StructureNode(root.Elements().First()).IsValueEditable);
+
+        var count = root.Elements().ElementAt(4);
+        count.Add(new XElement("Value", "1"));
+        Assert.IsFalse(new StructureNode(count).IsValueEditable, "数组不可编辑");
+        Assert.IsFalse(new StructureNode(new XElement("Weird")).IsValueEditable, "未知类型不碰");
+    }
+
+    [TestMethod]
+    public void SetValue_AnOutOfRangeValueIsFlaggedAndBlocksTheSmlPreview()
+    {
+        var library = Sample();
+        var count = Root(library).Elements().ElementAt(4);
+
+        Assert.IsTrue(StructureEditor.SetValue(count, "4294967296"), "U4 的上限是 2^32-1");
+        Assert.IsNotNull(new StructureNode(count).ValidationError);
+        Assert.IsFalse(SmlConverter.TryToSml(library.Messages[2], out _, out var error), "越界值不该能转 SML");
+        StringAssert.Contains(error!, "4294967296");
+
+        Assert.IsTrue(StructureEditor.SetValue(count, "42"));
+        Assert.IsTrue(SmlConverter.TryToSml(library.Messages[2], out var sml, out error), error);
+        StringAssert.Contains(sml, "<U4 [1] 42>");
+    }
 }

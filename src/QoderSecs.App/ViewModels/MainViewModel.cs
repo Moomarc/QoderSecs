@@ -25,6 +25,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private MessageEntry? _selectedMessage;
     private readonly List<StructureNodeViewModel> _structureNodes = [];
     private StructureNodeViewModel? _selectedNode;
+    private string _pasteSmlText = string.Empty;
     private string _profileName = string.Empty;
     private EndpointRole _role;
     private ConnectionMode _mode;
@@ -69,6 +70,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             AddSibling,
             () => SelectedNode is not null && StructureEditor.CanAddSibling(SelectedNode.Element));
         DeleteNodeCommand = new RelayCommand(DeleteNode, () => SelectedNode is not null);
+        ApplySmlCommand = new RelayCommand(
+            ApplyPastedSml,
+            () => SelectedMessage is not null && PasteSmlText.Trim().Length > 0);
     }
 
     public ObservableCollection<ProfileItemViewModel> Profiles { get; } = [];
@@ -96,6 +100,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand<SecsItemType> AddSiblingCommand { get; }
 
     public RelayCommand DeleteNodeCommand { get; }
+
+    public RelayCommand ApplySmlCommand { get; }
 
     public IReadOnlyList<ItemTypeOption> ItemTypeOptions { get; } = ItemTypeOption.All;
 
@@ -137,6 +143,40 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         : StructureRootItems.Count == 0
             ? "这条消息没有消息体，用「＋ 子项」添加根节点"
             : string.Empty;
+
+    /// <summary>
+    /// SML 页签的预览。转不出来时把原因直接写进预览框——
+    /// 值不合法禁止发送这条规则，在发送做出来之前先在这里看得见。
+    /// </summary>
+    public string SmlPreviewText
+    {
+        get
+        {
+            if (SelectedMessage is null)
+            {
+                return string.Empty;
+            }
+
+            return SmlConverter.TryToSml(SelectedMessage, out var sml, out var error)
+                ? sml
+                : $"这条消息现在转不成 SML，发送会被拦下：{error}";
+        }
+    }
+
+    public bool SmlPreviewHasError =>
+        SelectedMessage is not null && !SmlConverter.TryToSml(SelectedMessage, out _, out _);
+
+    public string PasteSmlText
+    {
+        get => _pasteSmlText;
+        set
+        {
+            if (SetProperty(ref _pasteSmlText, value))
+            {
+                ApplySmlCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
 
     public bool IsConfigPanelOpen
     {
@@ -555,6 +595,37 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
+    /// 用粘贴的一条完整 SML 覆盖当前消息的消息头和结构，Name、AutoReply 等其余内容保留。
+    /// 解析失败只报状态不动消息，粘错的文本留在输入框里方便改。
+    /// </summary>
+    private void ApplyPastedSml()
+    {
+        var entry = SelectedMessage;
+        if (entry is null)
+        {
+            return;
+        }
+
+        if (!SmlParser.TryParse(PasteSmlText, out var parsed, out var error) || parsed is null)
+        {
+            StatusMessage = $"SML 解析失败：{error}";
+            return;
+        }
+
+        var updated = _library.ApplySml(entry, parsed);
+        PasteSmlText = string.Empty;
+        RefreshMessages();
+        StatusMessage = $"已用粘贴的 SML 覆盖 {updated.Signature} 的消息头和结构。";
+    }
+
+    /// <summary>节点的名字或值改了：SML 预览要跟着变。</summary>
+    internal void OnStructureEdited()
+    {
+        OnPropertyChanged(nameof(SmlPreviewText));
+        OnPropertyChanged(nameof(SmlPreviewHasError));
+    }
+
+    /// <summary>
     /// 树整体重建而不是增量改：StructureNode 构造时就把子节点拍成快照，
     /// 增量同步要自己维护两套树的对应关系，重建只要按 XElement 身份找回展开和选中状态。
     /// </summary>
@@ -582,6 +653,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         SelectedNode = selected is null ? null : FindStructureNode(selected);
         OnPropertyChanged(nameof(StructureHint));
+        OnPropertyChanged(nameof(SmlPreviewText));
+        OnPropertyChanged(nameof(SmlPreviewHasError));
         RaiseTreeCommandCanExecute();
     }
 

@@ -3,11 +3,11 @@ using System.Xml.Linq;
 namespace QoderSecs.Core.Messages;
 
 /// <summary>
-/// 结构树的增删。直接改 XElement——StructureNode 包的就是 XDocument 里的活节点，
+/// 结构树的增删改。直接改 XElement——StructureNode 包的就是 XDocument 里的活节点，
 /// 改完 Export 立刻生效，不用重新解析消息库。
 ///
 /// 代价是手上的 StructureNode 在构造时就把 Children 和 Values 拍成了快照，
-/// 改完必须重新包一次才看得见新节点。
+/// 改完必须重新包一次才看得见新内容。
 /// </summary>
 public static class StructureEditor
 {
@@ -86,6 +86,49 @@ public static class StructureEditor
         }
 
         element.Remove();
+        return true;
+    }
+
+    /// <summary>改元素的名字。留空就把 Name 属性去掉，和没名字的元素写法一致。</summary>
+    public static void SetName(XElement element, string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            element.Attribute("Name")?.Remove();
+            return;
+        }
+
+        element.SetAttributeValue("Name", name);
+    }
+
+    /// <summary>
+    /// 改单个值。返回 false 表示这个位置没有值可改（L、数组、未知类型），
+    /// 界面输入框显不显示和这里必须是同一条判断，见 StructureNode.IsValueEditable。
+    /// </summary>
+    public static bool SetValue(XElement element, string value)
+    {
+        if (!new StructureNode(element).IsValueEditable)
+        {
+            return false;
+        }
+
+        var valueElement = element.Element("Value");
+        if (valueElement is null)
+        {
+            // 手写 SXML 可能漏了 <Value>；补的时候放在 Maps 前面，和 SecsExpress 的写法一致。
+            var maps = element.Element("Maps");
+            valueElement = new XElement("Value");
+            if (maps is null)
+            {
+                element.Add(valueElement);
+            }
+            else
+            {
+                maps.AddBeforeSelf(valueElement);
+            }
+        }
+
+        valueElement.Value = value;
         return true;
     }
 

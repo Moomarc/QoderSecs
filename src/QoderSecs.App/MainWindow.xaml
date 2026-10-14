@@ -352,6 +352,7 @@
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
                                 <Menu Margin="2,4,0,0" Background="Transparent">
                                     <MenuItem Header="＋ 子项" ItemsSource="{Binding ItemTypeOptions}">
@@ -445,14 +446,191 @@
                                         </Style>
                                     </TextBlock.Style>
                                 </TextBlock>
+                                <Border Grid.Row="2"
+                                        Padding="8,6"
+                                        Background="#F8FAFC"
+                                        BorderBrush="{StaticResource BorderBrush}"
+                                        BorderThickness="0,1,0,0">
+                                    <Grid DataContext="{Binding SelectedNode}">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock VerticalAlignment="Center"
+                                                   Foreground="{StaticResource MutedBrush}"
+                                                   Text="选中一个节点后，在这里改名称和值。">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding}" Value="{x:Null}">
+                                                            <Setter Property="Visibility" Value="Visible" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <StackPanel Orientation="Horizontal">
+                                            <StackPanel.Style>
+                                                <Style TargetType="StackPanel">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding}" Value="{x:Null}">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </StackPanel.Style>
+                                            <Border Margin="0,1,8,1"
+                                                    Padding="5,0"
+                                                    VerticalAlignment="Center"
+                                                    Background="{Binding BadgeBrush}"
+                                                    CornerRadius="3">
+                                                <TextBlock FontFamily="Cascadia Mono"
+                                                           FontSize="11"
+                                                           Foreground="White"
+                                                           Text="{Binding TypeLabel}" />
+                                            </Border>
+                                            <TextBlock Margin="0,0,6,0"
+                                                       VerticalAlignment="Center"
+                                                       Style="{StaticResource FieldLabelStyle}"
+                                                       Text="名称" />
+                                            <TextBox Width="150"
+                                                     Margin="0,0,12,0"
+                                                     VerticalAlignment="Center"
+                                                     AutomationProperties.Name="节点名称"
+                                                     Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}"
+                                                     ToolTip="可选，例如 PPID / COMMACK；留空就是没有名字" />
+                                            <TextBlock Margin="0,0,6,0"
+                                                       VerticalAlignment="Center"
+                                                       Style="{StaticResource FieldLabelStyle}"
+                                                       Text="值" />
+                                            <TextBox Width="240"
+                                                     Margin="0,0,12,0"
+                                                     VerticalAlignment="Center"
+                                                     AutomationProperties.Name="节点值"
+                                                     AcceptsReturn="{Binding IsMultiLineValue}"
+                                                     Text="{Binding EditValue, UpdateSourceTrigger=PropertyChanged}"
+                                                     TextWrapping="Wrap"
+                                                     ToolTip="{Binding ValidationError}">
+                                                <TextBox.Style>
+                                                    <Style TargetType="TextBox">
+                                                        <Setter Property="MinHeight" Value="30" />
+                                                        <Setter Property="Padding" Value="7,4" />
+                                                        <Setter Property="VerticalContentAlignment" Value="Center" />
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding ShowsValueEditor}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding IsMultiLineValue}" Value="True">
+                                                                <Setter Property="Height" Value="64" />
+                                                                <Setter Property="VerticalContentAlignment" Value="Top" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding IsInvalid}" Value="True">
+                                                                <Setter Property="BorderBrush" Value="#DC2626" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBox.Style>
+                                            </TextBox>
+                                            <ComboBox Width="90"
+                                                      Margin="0,0,12,0"
+                                                      VerticalAlignment="Center"
+                                                      AutomationProperties.Name="节点值"
+                                                      ItemsSource="{Binding BooleanOptions}"
+                                                      SelectedItem="{Binding EditValue}">
+                                                <ComboBox.Style>
+                                                    <Style TargetType="ComboBox">
+                                                        <Setter Property="MinHeight" Value="30" />
+                                                        <Setter Property="VerticalContentAlignment" Value="Center" />
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding ShowsBooleanEditor}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </ComboBox.Style>
+                                            </ComboBox>
+                                            <TextBlock VerticalAlignment="Center"
+                                                       Foreground="{StaticResource MutedBrush}"
+                                                       Text="{Binding ValueNote}">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding ShowsValueNote}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
+                                        <TextBlock Grid.Row="1"
+                                                   Margin="0,4,0,0"
+                                                   Foreground="#DC2626"
+                                                   Text="{Binding ValidationError}"
+                                                   TextWrapping="Wrap">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsInvalid}" Value="True">
+                                                            <Setter Property="Visibility" Value="Visible" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+                                </Border>
                             </Grid>
                         </TabItem>
                         <TabItem Header="SML">
-                            <TextBox BorderThickness="0"
-                                     IsReadOnly="True"
-                                     AcceptsReturn="True"
-                                     FontFamily="Cascadia Mono"
-                                     TextWrapping="NoWrap" />
+                            <Grid Margin="4,4,4,4">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="96" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBox BorderThickness="0"
+                                         IsReadOnly="True"
+                                         AcceptsReturn="True"
+                                         AutomationProperties.Name="SML 预览"
+                                         FontFamily="Cascadia Mono"
+                                         TextWrapping="NoWrap"
+                                         Text="{Binding SmlPreviewText, Mode=OneWay}"
+                                         VerticalScrollBarVisibility="Auto">
+                                    <TextBox.Style>
+                                        <Style TargetType="TextBox">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding SmlPreviewHasError}" Value="True">
+                                                    <Setter Property="Foreground" Value="#DC2626" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBox.Style>
+                                </TextBox>
+                                <TextBlock Grid.Row="1"
+                                           Margin="0,6,0,2"
+                                           Foreground="{StaticResource MutedBrush}"
+                                           Text="粘贴一条完整消息的 SML（带 SxFy 消息头），覆盖当前消息的消息头和结构：" />
+                                <TextBox Grid.Row="2"
+                                         AcceptsReturn="True"
+                                         AutomationProperties.Name="粘贴 SML"
+                                         FontFamily="Cascadia Mono"
+                                         TextWrapping="NoWrap"
+                                         Text="{Binding PasteSmlText, UpdateSourceTrigger=PropertyChanged}"
+                                         VerticalScrollBarVisibility="Auto" />
+                                <Button Grid.Row="3"
+                                        Width="120"
+                                        Margin="0,6,0,0"
+                                        HorizontalAlignment="Right"
+                                        Command="{Binding ApplySmlCommand}"
+                                        Content="覆盖当前消息" />
+                            </Grid>
                         </TabItem>
                     </TabControl>
                     <Button Grid.Row="2"

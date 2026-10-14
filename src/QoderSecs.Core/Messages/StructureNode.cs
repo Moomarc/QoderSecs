@@ -56,6 +56,12 @@ public sealed class StructureNode
 
     public bool IsEditable => HasKnownType && !IsArray;
 
+    /// <summary>
+    /// 值输入框能不能编辑。L 本身没有值，数组和未知类型 v1 不碰，
+    /// 界面显不显示输入框和 SetValue 返不返回 false 必须是同一条判断。
+    /// </summary>
+    public bool IsValueEditable => IsEditable && ItemType != SecsItemType.List;
+
     public string? ValidationError => Validate();
 
     private string? Validate()

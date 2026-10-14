@@ -58,7 +58,7 @@ public sealed class StructureNodeViewModel : ObservableObject
         }
     }
 
-    public StructureNode Node { get; }
+    public StructureNode Node { get; private set; }
 
     public XElement Element { get; }
 
@@ -115,6 +115,78 @@ public sealed class StructureNodeViewModel : ObservableObject
     public bool IsInvalid => Node.ValidationError is not null;
 
     public string? ValidationError => Node.ValidationError;
+
+    // ---------- 属性编辑 ----------
+
+    /// <summary>Boolean 的下拉只有两个合法值，从源头就不让填出错的。</summary>
+    public IReadOnlyList<string> BooleanOptions { get; } = ["True", "False"];
+
+    public bool IsBoolean => Node.ItemType == SecsItemType.Boolean;
+
+    public bool IsMultiLineValue => Node.ItemType is SecsItemType.A or SecsItemType.J;
+
+    public bool ShowsValueEditor => Node.IsValueEditable && !IsBoolean;
+
+    public bool ShowsBooleanEditor => Node.IsValueEditable && IsBoolean;
+
+    public bool ShowsValueNote => !Node.IsValueEditable;
+
+    /// <summary>没有值可编辑时，值那一栏显示的说明文字。</summary>
+    public string ValueNote => Node.ItemType switch
+    {
+        SecsItemType.List => $"子项 {Node.Children.Count} 个",
+        _ when Node.IsArray => $"{Node.Values.Count} 个值 · 数组不可编辑",
+        _ => "未知元素类型，v1 不编辑。"
+    };
+
+    public string EditName
+    {
+        get => DisplayName;
+        set
+        {
+            if (value == EditName)
+            {
+                return;
+            }
+
+            StructureEditor.SetName(Element, value);
+            RefreshSnapshot();
+            Owner.OnStructureEdited();
+        }
+    }
+
+    public string EditValue
+    {
+        get => Node.IsValueEditable && Node.Values.Count > 0 ? Node.Values[0] : string.Empty;
+        set
+        {
+            if (!Node.IsValueEditable || value == EditValue)
+            {
+                return;
+            }
+
+            StructureEditor.SetValue(Element, value);
+            RefreshSnapshot();
+            Owner.OnStructureEdited();
+        }
+    }
+
+    /// <summary>
+    /// 名字或值改完后 XElement 变了，但 VM 包的是构造时的快照。只重建自己这一行再通知，
+    /// 比整棵树重建便宜，也不会把属性输入框的光标弄丢。
+    /// </summary>
+    public void RefreshSnapshot()
+    {
+        Node = new StructureNode(Element);
+        OnPropertyChanged(nameof(DisplayName));
+        OnPropertyChanged(nameof(ValuePreview));
+        OnPropertyChanged(nameof(IsInvalid));
+        OnPropertyChanged(nameof(ValidationError));
+        OnPropertyChanged(nameof(EditName));
+        OnPropertyChanged(nameof(EditValue));
+        OnPropertyChanged(nameof(ValueNote));
+        OnPropertyChanged(nameof(AutomationName));
+    }
 
     /// <summary>
     /// 树行的自动化名称。不给的话 UIA 拿到的名字是 VM 的 ToString，
