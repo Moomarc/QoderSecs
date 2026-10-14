@@ -9,6 +9,8 @@
 # QoderSecs local data and reference analysis
 .tmp_analysis/
 data/
+# 会话原始记录含账号个人信息，只保留本地
+docs/session/
 
 # User-specific files
 *.rsuser
