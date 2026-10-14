@@ -19,4 +19,8 @@
     <ProjectReference Include="..\..\src\QoderSecs.Core\QoderSecs.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="TestData\sample-library.sxml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
