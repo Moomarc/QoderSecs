@@ -61,7 +61,7 @@ public sealed class StructureNode
         return ItemType switch
         {
             SecsItemType.List => Values.Count == 0 ? null : "L 不能带 <Value>。",
-            SecsItemType.A => null,
+            SecsItemType.A or SecsItemType.J => null,
             SecsItemType.B => ValidateBinary(value),
             SecsItemType.Boolean => ValidateBoolean(value),
             _ => ValidateNumber(value)

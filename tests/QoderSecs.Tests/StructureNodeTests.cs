@@ -9,14 +9,48 @@ public sealed class StructureNodeTests
     private static StructureNode Node(string xml) => new(XElement.Parse(xml));
 
     [TestMethod]
-    public void TryParse_RecognizesEditableTypesAndRejectsUnknown()
+    public void TryParse_RecognizesEverySecsTwoTypeAndRejectsUnknown()
     {
         Assert.IsTrue(SecsItemTypes.TryParse("U4", out var u4));
         Assert.AreEqual(SecsItemType.U4, u4);
         Assert.IsTrue(SecsItemTypes.TryParse("Boolean", out _));
-        Assert.IsFalse(SecsItemTypes.TryParse("J", out _));
+        Assert.IsTrue(SecsItemTypes.TryParse("J", out var jis8));
+        Assert.AreEqual(SecsItemType.J, jis8);
 
-        var unknown = Node("<J><Value>1</Value></J>");
+        foreach (var name in new[] { "L", "A", "B", "Boolean", "J", "I1", "I2", "I4", "I8", "U1", "U2", "U4", "U8", "F4", "F8" })
+        {
+            Assert.IsTrue(SecsItemTypes.TryParse(name, out _), name);
+        }
+
+        Assert.IsFalse(SecsItemTypes.TryParse("U4AUTO", out _));
+        Assert.IsFalse(SecsItemTypes.TryParse("Value", out _));
+        Assert.IsFalse(SecsItemTypes.TryParse(string.Empty, out _));
+    }
+
+    [TestMethod]
+    public void TryParse_AcceptsAnyCaseAndReportsTheCanonicalElementName()
+    {
+        Assert.IsTrue(SecsItemTypes.TryParse("l", out var list));
+        Assert.AreEqual(SecsItemType.List, list);
+        Assert.IsTrue(SecsItemTypes.TryGetElementName("boolean", out var elementName));
+        Assert.AreEqual("Boolean", elementName);
+    }
+
+    [TestMethod]
+    public void Jis8BehavesLikeAscii()
+    {
+        var node = Node("<J><Value>何でも</Value></J>");
+
+        Assert.IsTrue(node.HasKnownType);
+        Assert.IsTrue(node.IsEditable);
+        Assert.IsNull(node.ValidationError);
+    }
+
+    [TestMethod]
+    public void UnknownElementIsNotEditable()
+    {
+        var unknown = Node("<U4AUTO><Value>1</Value></U4AUTO>");
+
         Assert.IsFalse(unknown.HasKnownType);
         Assert.IsFalse(unknown.IsEditable);
         StringAssert.Contains(unknown.ValidationError!, "未知元素类型");

@@ -11,7 +11,8 @@ public sealed record MessageEntry
         int function,
         bool wBit,
         string? autoReply,
-        XElement? structure)
+        XElement? structure,
+        int index)
     {
         Element = element;
         Name = name;
@@ -20,6 +21,7 @@ public sealed record MessageEntry
         WBit = wBit;
         AutoReply = autoReply;
         Structure = structure;
+        Index = index;
     }
 
     public XElement Element { get; }
@@ -35,6 +37,8 @@ public sealed record MessageEntry
     public string? AutoReply { get; }
 
     public XElement? Structure { get; }
+
+    public int Index { get; }
 
     public string Signature => $"S{Stream}F{Function}";
 }
