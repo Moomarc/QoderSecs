@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Windows;
 using System.Xml;
+using System.Xml.Linq;
 using Microsoft.Win32;
 using QoderSecs.App.Commands;
 using QoderSecs.Core.Messages;
@@ -22,6 +23,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _libraryPath = string.Empty;
     private string _searchText = string.Empty;
     private MessageEntry? _selectedMessage;
+    private readonly List<StructureNodeViewModel> _structureNodes = [];
+    private StructureNodeViewModel? _selectedNode;
     private string _profileName = string.Empty;
     private EndpointRole _role;
     private ConnectionMode _mode;
@@ -59,6 +62,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             NewMessage();
             return Task.CompletedTask;
         });
+        AddChildCommand = new RelayCommand<SecsItemType>(
+            AddChild,
+            () => SelectedNode is not null && StructureEditor.CanAddChild(SelectedNode.Element));
+        AddSiblingCommand = new RelayCommand<SecsItemType>(
+            AddSibling,
+            () => SelectedNode is not null && StructureEditor.CanAddSibling(SelectedNode.Element));
+        DeleteNodeCommand = new RelayCommand(DeleteNode, () => SelectedNode is not null);
     }
 
     public ObservableCollection<ProfileItemViewModel> Profiles { get; } = [];
@@ -80,6 +90,53 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public AsyncRelayCommand ClearLibraryCommand { get; }
 
     public AsyncRelayCommand NewMessageCommand { get; }
+
+    public RelayCommand<SecsItemType> AddChildCommand { get; }
+
+    public RelayCommand<SecsItemType> AddSiblingCommand { get; }
+
+    public RelayCommand DeleteNodeCommand { get; }
+
+    public IReadOnlyList<ItemTypeOption> ItemTypeOptions { get; } = ItemTypeOption.All;
+
+    public ObservableCollection<StructureNodeViewModel> StructureRootItems { get; } = [];
+
+    public StructureNodeViewModel? SelectedNode
+    {
+        get => _selectedNode;
+        set
+        {
+            if (ReferenceEquals(_selectedNode, value))
+            {
+                return;
+            }
+
+            var previous = _selectedNode;
+            _selectedNode = value;
+            if (previous is not null)
+            {
+                previous.IsSelected = false;
+            }
+
+            if (value is not null)
+            {
+                value.IsSelected = true;
+            }
+
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasSelectedNode));
+            RaiseTreeCommandCanExecute();
+        }
+    }
+
+    public bool HasSelectedNode => SelectedNode is not null;
+
+    /// <summary>结构页签没树可显示时的提示语；有树时是空串，XAML 用它把提示隐藏掉。</summary>
+    public string StructureHint => SelectedMessage is null
+        ? "选择或新建消息后编辑结构"
+        : StructureRootItems.Count == 0
+            ? "这条消息没有消息体，用「＋ 子项」添加根节点"
+            : string.Empty;
 
     public bool IsConfigPanelOpen
     {
@@ -219,7 +276,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public MessageEntry? SelectedMessage
     {
         get => _selectedMessage;
-        set => SetProperty(ref _selectedMessage, value);
+        set
+        {
+            if (SetProperty(ref _selectedMessage, value))
+            {
+                RefreshStructure();
+            }
+        }
     }
 
     public bool HasMessages => Messages.Count > 0;
@@ -417,6 +480,121 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(HasMessages));
         OnPropertyChanged(nameof(EmptyHint));
         OnPropertyChanged(nameof(LibraryHeader));
+    }
+
+    private void AddChild(SecsItemType type)
+    {
+        var node = SelectedNode;
+        if (node is null)
+        {
+            return;
+        }
+
+        var added = StructureEditor.AddChild(node.Element, type);
+        if (added is null)
+        {
+            StatusMessage = "这个位置不能加子项。";
+            return;
+        }
+
+        RefreshStructure();
+        var addedNode = FindStructureNode(added);
+        if (addedNode?.Parent is { } parent)
+        {
+            parent.IsExpanded = true;
+        }
+
+        SelectedNode = addedNode;
+        StatusMessage = $"已添加子项 {SecsItemTypes.ElementName(type)}。";
+    }
+
+    private void AddSibling(SecsItemType type)
+    {
+        var node = SelectedNode;
+        if (node is null)
+        {
+            return;
+        }
+
+        var added = StructureEditor.AddSibling(node.Element, type);
+        if (added is null)
+        {
+            StatusMessage = "这个位置不能加同级。";
+            return;
+        }
+
+        RefreshStructure();
+        var addedNode = FindStructureNode(added);
+        if (addedNode?.Parent is { } parent)
+        {
+            parent.IsExpanded = true;
+        }
+
+        SelectedNode = addedNode;
+        StatusMessage = $"已添加同级 {SecsItemTypes.ElementName(type)}。";
+    }
+
+    private void DeleteNode()
+    {
+        var node = SelectedNode;
+        if (node is null)
+        {
+            return;
+        }
+
+        var parentElement = node.Element.Parent;
+        if (!StructureEditor.Delete(node.Element))
+        {
+            StatusMessage = "这个节点删不掉。";
+            return;
+        }
+
+        RefreshStructure();
+        SelectedNode = parentElement is null ? null : FindStructureNode(parentElement);
+        StatusMessage = $"已删除 {node.TypeLabel} 节点。";
+    }
+
+    /// <summary>
+    /// 树整体重建而不是增量改：StructureNode 构造时就把子节点拍成快照，
+    /// 增量同步要自己维护两套树的对应关系，重建只要按 XElement 身份找回展开和选中状态。
+    /// </summary>
+    private void RefreshStructure()
+    {
+        var collapsed = _structureNodes
+            .Where(node => !node.IsExpanded)
+            .Select(node => node.Element)
+            .ToList();
+        var selected = SelectedNode?.Element;
+
+        _structureNodes.Clear();
+        StructureRootItems.Clear();
+
+        var root = SelectedMessage is null ? null : StructureNode.FromStructure(SelectedMessage.Structure);
+        if (root is not null)
+        {
+            StructureRootItems.Add(new StructureNodeViewModel(root, null, this));
+        }
+
+        foreach (var node in _structureNodes)
+        {
+            node.IsExpanded = !collapsed.Contains(node.Element);
+        }
+
+        SelectedNode = selected is null ? null : FindStructureNode(selected);
+        OnPropertyChanged(nameof(StructureHint));
+        RaiseTreeCommandCanExecute();
+    }
+
+    internal void RegisterStructureNode(StructureNodeViewModel node) => _structureNodes.Add(node);
+
+    private StructureNodeViewModel? FindStructureNode(XElement element) =>
+        _structureNodes.FirstOrDefault(node => ReferenceEquals(node.Element, element));
+
+    private void RaiseTreeCommandCanExecute()
+    {
+        AddChildCommand.RaiseCanExecuteChanged();
+        AddSiblingCommand.RaiseCanExecuteChanged();
+        DeleteNodeCommand.RaiseCanExecuteChanged();
     }
 
     private void LoadEditor(ConnectionProfile? profile)

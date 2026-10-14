@@ -50,6 +50,32 @@
             <Setter Property="Padding" Value="12,5" />
             <Setter Property="Margin" Value="3" />
         </Style>
+        <!-- 挂在 TreeViewItem 上而不是行内容上：整行（含展开箭头）右键都能出菜单。
+             共享实例，DataContext 由 PlacementTarget 继承，所以绑定照旧走节点 VM。 -->
+        <ContextMenu x:Key="NodeContextMenu">
+            <MenuItem Header="添加子项" ItemsSource="{Binding Owner.ItemTypeOptions}">
+                <MenuItem.ItemContainerStyle>
+                    <Style TargetType="MenuItem">
+                        <Setter Property="Header" Value="{Binding Header}" />
+                        <Setter Property="Command"
+                                Value="{Binding DataContext.Owner.AddChildCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                        <Setter Property="CommandParameter" Value="{Binding Type}" />
+                    </Style>
+                </MenuItem.ItemContainerStyle>
+            </MenuItem>
+            <MenuItem Header="添加同级" ItemsSource="{Binding Owner.ItemTypeOptions}">
+                <MenuItem.ItemContainerStyle>
+                    <Style TargetType="MenuItem">
+                        <Setter Property="Header" Value="{Binding Header}" />
+                        <Setter Property="Command"
+                                Value="{Binding DataContext.Owner.AddSiblingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                        <Setter Property="CommandParameter" Value="{Binding Type}" />
+                    </Style>
+                </MenuItem.ItemContainerStyle>
+            </MenuItem>
+            <Separator />
+            <MenuItem Header="删除" Command="{Binding Owner.DeleteNodeCommand}" />
+        </ContextMenu>
     </Window.Resources>
 
     <Window.InputBindings>
@@ -322,10 +348,104 @@
                                Text="消息编辑" />
                     <TabControl Grid.Row="1" Margin="8,0">
                         <TabItem Header="结构">
-                            <TextBlock HorizontalAlignment="Center"
-                                       VerticalAlignment="Center"
-                                       Foreground="{StaticResource MutedBrush}"
-                                       Text="选择或新建消息后编辑结构" />
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <Menu Margin="2,4,0,0" Background="Transparent">
+                                    <MenuItem Header="＋ 子项" ItemsSource="{Binding ItemTypeOptions}">
+                                        <MenuItem.ItemContainerStyle>
+                                            <Style TargetType="MenuItem">
+                                                <Setter Property="Header" Value="{Binding Header}" />
+                                                <Setter Property="Command"
+                                                        Value="{Binding DataContext.AddChildCommand, RelativeSource={RelativeSource AncestorType=Menu}}" />
+                                                <Setter Property="CommandParameter" Value="{Binding Type}" />
+                                            </Style>
+                                        </MenuItem.ItemContainerStyle>
+                                    </MenuItem>
+                                    <MenuItem Header="＋ 同级" ItemsSource="{Binding ItemTypeOptions}">
+                                        <MenuItem.ItemContainerStyle>
+                                            <Style TargetType="MenuItem">
+                                                <Setter Property="Header" Value="{Binding Header}" />
+                                                <Setter Property="Command"
+                                                        Value="{Binding DataContext.AddSiblingCommand, RelativeSource={RelativeSource AncestorType=Menu}}" />
+                                                <Setter Property="CommandParameter" Value="{Binding Type}" />
+                                            </Style>
+                                        </MenuItem.ItemContainerStyle>
+                                    </MenuItem>
+                                    <MenuItem Header="删除" Command="{Binding DeleteNodeCommand}" />
+                                </Menu>
+                                <TreeView x:Name="StructureTree"
+                                          Grid.Row="1"
+                                          Margin="4,0,4,4"
+                                          BorderThickness="0"
+                                          ItemsSource="{Binding StructureRootItems}"
+                                          PreviewKeyDown="StructureTreePreviewKeyDown">
+                                    <TreeView.ItemContainerStyle>
+                                        <Style TargetType="TreeViewItem">
+                                            <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                                            <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
+                                            <Setter Property="ContextMenu" Value="{StaticResource NodeContextMenu}" />
+                                            <!-- TreeViewItem 的 UIA 名字默认取数据项的 ToString，
+                                                 走查和读屏都读不出这一行是什么，必须显式给。 -->
+                                            <Setter Property="AutomationProperties.Name" Value="{Binding AutomationName}" />
+                                            <EventSetter Event="PreviewMouseRightButtonDown"
+                                                         Handler="SelectNodeOnRightClick" />
+                                        </Style>
+                                    </TreeView.ItemContainerStyle>
+                                    <TreeView.ItemTemplate>
+                                        <HierarchicalDataTemplate ItemsSource="{Binding Children}">
+                                            <StackPanel Orientation="Horizontal"
+                                                        ToolTip="{Binding ValidationError}">
+                                                <Border Margin="0,1,6,1"
+                                                        Padding="5,0"
+                                                        Background="{Binding BadgeBrush}"
+                                                        CornerRadius="3">
+                                                    <TextBlock FontFamily="Cascadia Mono"
+                                                               FontSize="11"
+                                                               Foreground="White"
+                                                               Text="{Binding TypeLabel}" />
+                                                </Border>
+                                                <TextBlock VerticalAlignment="Center" Text="{Binding DisplayName}" />
+                                                <TextBlock Margin="8,0,0,0"
+                                                           VerticalAlignment="Center"
+                                                           Text="{Binding ValuePreview}">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground"
+                                                                    Value="{StaticResource MutedBrush}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsInvalid}" Value="True">
+                                                                    <Setter Property="Foreground" Value="#DC2626" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </StackPanel>
+                                        </HierarchicalDataTemplate>
+                                    </TreeView.ItemTemplate>
+                                </TreeView>
+                                <TextBlock Grid.Row="1"
+                                           Margin="14"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           Foreground="{StaticResource MutedBrush}"
+                                           Text="{Binding StructureHint}"
+                                           TextAlignment="Center"
+                                           TextWrapping="Wrap">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding StructureHint}" Value="">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
                         </TabItem>
                         <TabItem Header="SML">
                             <TextBox BorderThickness="0"

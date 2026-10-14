@@ -30,18 +30,11 @@ public static class StructureEditor
     /// <summary>
     /// 加一个子项。parent 是空的 &lt;Structure&gt; 时，加的是这条消息的根元素——
     /// 新消息的结构是空的，没有这个入口就永远建不出树。
-    /// 返回 null 表示这个位置不允许加，界面用同一个判断决定菜单项灰不灰。
+    /// 返回 null 表示这个位置不允许加。
     /// </summary>
     public static XElement? AddChild(XElement parent, SecsItemType type)
     {
-        if (parent.Name.LocalName == "Structure")
-        {
-            if (StructureNode.FromStructure(parent) is not null)
-            {
-                return null;
-            }
-        }
-        else if (!IsList(parent))
+        if (!CanAddChild(parent))
         {
             return null;
         }
@@ -52,12 +45,22 @@ public static class StructureEditor
     }
 
     /// <summary>
+    /// 这个位置允不允许加子项。菜单灰不灰和 AddChild 返回 null 与否必须是同一条判断，
+    /// 否则界面显示能点、点下去没反应（或反过来）。
+    /// </summary>
+    public static bool CanAddChild(XElement parent)
+    {
+        return parent.Name.LocalName == "Structure"
+            ? StructureNode.FromStructure(parent) is null
+            : IsList(parent);
+    }
+
+    /// <summary>
     /// 在同一个 L 里紧跟 element 之后插一个同级。根元素返回 null，因为一条消息只有一个根。
     /// </summary>
     public static XElement? AddSibling(XElement element, SecsItemType type)
     {
-        var parent = element.Parent;
-        if (parent is null || !IsList(parent))
+        if (!CanAddSibling(element))
         {
             return null;
         }
@@ -65,6 +68,13 @@ public static class StructureEditor
         var added = NewElement(type);
         element.AddAfterSelf(added);
         return added;
+    }
+
+    /// <summary>允不允许在 element 后面加同级。根元素不行，一条消息只有一个根。</summary>
+    public static bool CanAddSibling(XElement element)
+    {
+        var parent = element.Parent;
+        return parent is not null && IsList(parent);
     }
 
     /// <summary>删掉 element。删根元素就是把这条消息的结构清空。</summary>

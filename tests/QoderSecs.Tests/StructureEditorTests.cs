@@ -149,6 +149,52 @@ public sealed class StructureEditorTests
         Assert.HasCount(1, library.Messages[2].Structure!.Elements());
     }
 
+    // ---------- 菜单可用性判断 ----------
+
+    [TestMethod]
+    public void CanAddChild_AgreesWithAddChildOnEveryPosition()
+    {
+        var library = Sample();
+        var structure = library.Messages[0].Structure!;
+        var root = Root(library);
+        var leaf = root.Elements().ElementAt(4);
+
+        var positions = new[]
+        {
+            structure,                                  // 空 Structure：能加，加的是根
+            library.Messages[1].Structure!,             // 已有根的 Structure：不能加第二个根
+            root,                                       // L：能加
+            leaf,                                       // U4：不能加
+            leaf.Element("Value")!,                     // Value：不能加
+            leaf.Element("Maps")!                       // Maps：不能加
+        };
+
+        foreach (var position in positions)
+        {
+            var allowed = StructureEditor.CanAddChild(position);
+            var added = StructureEditor.AddChild(position, SecsItemType.A);
+            Assert.AreEqual(allowed, added is not null, position.Name.LocalName);
+            added?.Remove();
+        }
+    }
+
+    [TestMethod]
+    public void CanAddSibling_AgreesWithAddSiblingOnRootAndChildren()
+    {
+        var library = Sample();
+        var root = Root(library);
+        var ppid = root.Elements().First();
+
+        Assert.IsFalse(StructureEditor.CanAddSibling(root));
+        Assert.IsNull(StructureEditor.AddSibling(root, SecsItemType.A));
+
+        Assert.IsTrue(StructureEditor.CanAddSibling(ppid));
+        Assert.IsNotNull(StructureEditor.AddSibling(ppid, SecsItemType.A));
+
+        var detached = StructureEditor.NewElement(SecsItemType.U4);
+        Assert.IsFalse(StructureEditor.CanAddSibling(detached), "不在树里的节点没有同级可加");
+    }
+
     // ---------- 删除 ----------
 
     [TestMethod]
