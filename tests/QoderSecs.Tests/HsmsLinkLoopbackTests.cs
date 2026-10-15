@@ -145,6 +145,10 @@ public sealed class HsmsLinkLoopbackTests
         Assert.AreEqual("已发送", outbound.StatusText);
         StringAssert.Contains(outbound.Sml, "<U4 [1] 1>");
 
+        // 名称要出现在记录里，但不能混进 SML，否则这段 SML 粘不回来。
+        Assert.AreEqual("S2F41 远程状态", outbound.MessageText);
+        Assert.IsFalse(outbound.Sml.Contains("远程状态", StringComparison.Ordinal));
+
         var inbound = await TakeAsync(incoming);
         Assert.AreEqual("S2F41", inbound.Signature);
         Assert.AreEqual("已收到", inbound.StatusText);
@@ -178,6 +182,40 @@ public sealed class HsmsLinkLoopbackTests
         var inbound = await TakeAsync(incoming);
         Assert.AreEqual("S1F1W", inbound.Signature);
         Assert.AreEqual("待本端回复", inbound.StatusText);
+    }
+
+    /// <summary>阶段 3 的主路径：本端发 W 请求，对端回复，记录要按 SystemBytes 配对并算出耗时。</summary>
+    [TestMethod]
+    public async Task WPrimaryWithReplyIsPairedWithElapsed()
+    {
+        var port = ReservePort();
+        await using var server = new HsmsLink();
+        server.Connect(Passive(port) with { T3Seconds = 10 });
+
+        await using var peer = await SecsPeer.ConnectAsync("127.0.0.1", PortOf(server));
+        peer.StartReplying();
+        await WaitFor("本端就绪", () => server.Phase == LinkPhase.Online);
+
+        using var request = new SecsMessage(1, 1, replyExpected: true)
+        {
+            Name = "在线确认",
+            SecsItem = Item.A("ping")
+        };
+        var outcome = await server.SendAsync(request);
+
+        StringAssert.Contains(outcome, "已发出 S1F1W");
+        StringAssert.Contains(outcome, "收到 S1F2");
+
+        var outbound = server.Transcript.Records.Single(record => record.Direction == SecsDirection.Out);
+        var inbound = server.Transcript.Records.Single(record => record.Direction == SecsDirection.In);
+
+        Assert.AreEqual(RecordStatus.SecondaryReceived, outbound.Status);
+        Assert.IsNotNull(outbound.ElapsedMilliseconds);
+        Assert.AreEqual("S1F1W 在线确认", outbound.MessageText);
+        Assert.AreEqual("S1F2", inbound.Signature);
+        Assert.AreEqual(RecordStatus.PairedSecondary, inbound.Status);
+        Assert.AreEqual(outbound.SystemBytes, inbound.SystemBytes);
+        Assert.AreEqual(outbound.SystemBytes, inbound.LinkedSystemBytes);
     }
 
     [TestMethod]
@@ -329,7 +367,7 @@ public sealed class HsmsLinkLoopbackTests
         return port;
     }
 
-    /// <summary>用 Secs4Net 原语模拟对端机台，本阶段还没有发送功能。</summary>
+    /// <summary>用 Secs4Net 原语模拟对端机台：能主动发，也能按需回复收到的 Primary。</summary>
     private sealed class SecsPeer : IAsyncDisposable
     {
         private readonly CancellationTokenSource _cts = new();
@@ -390,6 +428,28 @@ public sealed class HsmsLinkLoopbackTests
                 // 本阶段不回复 W 请求，对端 T3 超时是预期结果。
             }
         }
+
+        /// <summary>把收到的每条 Primary 都回一条 Secondary：HsmsLink 到阶段 4 才会自动回复，主路径只能靠这里验证。</summary>
+        public void StartReplying() =>
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await foreach (var request in _gem.GetPrimaryMessageAsync(_cts.Token))
+                    {
+                        var primary = request.PrimaryMessage;
+                        using var reply = new SecsMessage(primary.S, (byte)(primary.F + 1), replyExpected: false)
+                        {
+                            SecsItem = Item.A("pong")
+                        };
+                        await request.TryReplyAsync(reply, _cts.Token);
+                    }
+                }
+                catch (Exception exception) when (exception is OperationCanceledException or ObjectDisposedException)
+                {
+                    // 对端释放时管线结束属于正常路径。
+                }
+            });
 
         public async ValueTask DisposeAsync()
         {

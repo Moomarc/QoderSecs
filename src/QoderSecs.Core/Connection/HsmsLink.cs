@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Options;
+using QoderSecs.Core.Messages;
 using QoderSecs.Core.Profiles;
 using Secs4Net;
-using Secs4Net.Sml;
 
 namespace QoderSecs.Core.Connection;
 
@@ -18,7 +18,8 @@ public sealed class HsmsLink : IAsyncDisposable
     private HsmsConnection? _connection;
     private SecsGem? _gem;
     private Task? _receiveTask;
-    private int? _lastSendSystemBytes;
+    private SecsMessage? _inFlightMessage;
+    private int? _inFlightSystemBytes;
 
     public TranscriptCorrelator Transcript { get; } = new();
 
@@ -157,8 +158,13 @@ public sealed class HsmsLink : IAsyncDisposable
         await _sendGate.WaitAsync(cancellation).ConfigureAwait(false);
         try
         {
-            // 发送是串行的，因此回调节到的 SystemBytes 只可能属于这一条请求。
-            _lastSendSystemBytes = null;
+            // 出站回调对所有消息都会触发（阶段 4 的自动回复也是），只能靠引用相等认领本次请求。
+            lock (_gate)
+            {
+                _inFlightMessage = message;
+                _inFlightSystemBytes = null;
+            }
+
             SecsMessage? reply;
             try
             {
@@ -166,10 +172,15 @@ public sealed class HsmsLink : IAsyncDisposable
             }
             catch (Exception exception) when (exception is SecsException or OperationCanceledException or ObjectDisposedException)
             {
-                var isTimeout = exception.Message.Contains("T3", StringComparison.OrdinalIgnoreCase);
-                if (isTimeout && _lastSendSystemBytes is { } systemBytes)
+                int? systemBytes;
+                lock (_gate)
                 {
-                    Transcript.MarkTimedOut(systemBytes, DateTimeOffset.Now);
+                    systemBytes = _inFlightSystemBytes;
+                }
+
+                if (exception.Message.Contains("T3", StringComparison.OrdinalIgnoreCase) && systemBytes is { } timedOut)
+                {
+                    Transcript.MarkTimedOut(timedOut, DateTimeOffset.Now);
                     return $"{header.Signature} 等待回复超时（T3 {Profile?.T3Seconds ?? 0} 秒）。";
                 }
 
@@ -189,6 +200,11 @@ public sealed class HsmsLink : IAsyncDisposable
         }
         finally
         {
+            lock (_gate)
+            {
+                _inFlightMessage = null;
+            }
+
             _sendGate.Release();
         }
     }
@@ -263,7 +279,7 @@ public sealed class HsmsLink : IAsyncDisposable
         string sml;
         try
         {
-            sml = SmlWriter.ToSml(message);
+            sml = SmlConverter.ToSml(message);
         }
         catch (Exception ex)
         {
@@ -273,7 +289,14 @@ public sealed class HsmsLink : IAsyncDisposable
         var at = DateTimeOffset.Now;
         if (direction == SecsDirection.Out)
         {
-            _lastSendSystemBytes = systemBytes;
+            lock (_gate)
+            {
+                if (ReferenceEquals(message, _inFlightMessage))
+                {
+                    _inFlightSystemBytes = systemBytes;
+                }
+            }
+
             Transcript.RecordOutbound(header, systemBytes, sml, at);
         }
         else

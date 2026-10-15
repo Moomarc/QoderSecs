@@ -17,10 +17,26 @@ public static class SmlConverter
 
         using (message)
         {
-            sml = SmlWriter.ToSml(message);
+            sml = ToSml(message);
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// 生成 SML 时抹掉名称：SmlWriter 会把名称写在首行，那种形式既不像 SML 也粘不回解析器。
+    /// 名称由通信记录的 SecsHeader 承担，SECS-II 头里本来就没有名称字段。
+    /// </summary>
+    public static string ToSml(SecsMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        // 这份副本故意不 Dispose：SecsItem 属于调用方那条消息，Dispose 会把它一起释放掉。
+        var nameless = new SecsMessage(message.S, message.F, message.ReplyExpected)
+        {
+            SecsItem = message.SecsItem
+        };
+        return SmlWriter.ToSml(nameless);
     }
 
     /// <summary>把库里的消息变成一条待发送的 SECS 消息；值不合法时返回 false 并给出原因。</summary>
@@ -39,8 +55,10 @@ public static class SmlConverter
             return false;
         }
 
-        // 名称不写进 SecsMessage：SmlWriter 会把它加在第一行，那种形式既不像 SML 也粘不回来。
-        var built = new SecsMessage((byte)entry.Stream, (byte)entry.Function, entry.WBit);
+        var built = new SecsMessage((byte)entry.Stream, (byte)entry.Function, entry.WBit)
+        {
+            Name = entry.Name
+        };
         if (item is not null)
         {
             built.SecsItem = item;

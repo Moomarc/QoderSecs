@@ -1,6 +1,5 @@
 using System.Xml.Linq;
 using QoderSecs.Core.Messages;
-using Secs4Net.Sml;
 
 namespace QoderSecs.Tests;
 
@@ -139,7 +138,7 @@ public sealed class SmlTests
         }
     }
 
-    /// <summary>发送用的消息和预览用的 SML 必须同源：名称不写进消息头，否则记录里的 SML 粘不回来。</summary>
+    /// <summary>发送用的消息和预览用的 SML 必须同源，否则记录里的 SML 粘不回来。</summary>
     [TestMethod]
     public void TryToMessage_WritesTheSameSmlAsThePreview()
     {
@@ -149,7 +148,24 @@ public sealed class SmlTests
         Assert.IsTrue(SmlConverter.TryToMessage(entry, out var message, out _));
         using (message)
         {
-            Assert.AreEqual(preview, SmlWriter.ToSml(message));
+            Assert.AreEqual(preview, SmlConverter.ToSml(message));
+        }
+    }
+
+    /// <summary>名称要能进通信记录，但不能出现在 SML 里，否则粘不回来。</summary>
+    [TestMethod]
+    public void TryToMessage_CarriesTheNameButKeepsItOutOfTheSml()
+    {
+        var entry = Sample().Messages[2];
+
+        Assert.IsTrue(SmlConverter.TryToMessage(entry, out var message, out var error), error);
+        using (message)
+        {
+            Assert.AreEqual("RecipeBody", message.Name);
+
+            var sml = Nl(SmlConverter.ToSml(message));
+            StringAssert.StartsWith(sml, "'S7F25'W");
+            Assert.IsFalse(sml.Contains("RecipeBody", StringComparison.Ordinal));
         }
     }
 
