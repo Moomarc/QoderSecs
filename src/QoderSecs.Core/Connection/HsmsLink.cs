@@ -22,6 +22,9 @@ public sealed class HsmsLink : IAsyncDisposable
 
     /// <summary>这条连接上过线没有。上过线之后再掉线是对端走了，和"正在连接"是两件事。</summary>
     private bool _wasOnline;
+
+    /// <summary>本端正在主动断开。Secs4Net 会把断开时的取消当错误报上来，靠这个区分措辞。</summary>
+    private bool _closing;
     private CancellationTokenSource? _cts;
     private HsmsConnection? _connection;
     private SecsGem? _gem;
@@ -77,6 +80,7 @@ public sealed class HsmsLink : IAsyncDisposable
             // Passive 模式在 HsmsConnection 构造时就会绑定端口，所以要先占位。
             _slotTaken = true;
             _wasOnline = false;
+            _closing = false;
         }
 
         // 新会话从空记录开始，和界面在连接前清空列表保持一致。
@@ -173,6 +177,7 @@ public sealed class HsmsLink : IAsyncDisposable
             _receiveTask = null;
             _slotTaken = false;
             _wasOnline = false;
+            _closing = true;
             _inboundRequests.Clear();
             Profile = null;
         }
@@ -375,14 +380,24 @@ public sealed class HsmsLink : IAsyncDisposable
             _ => LinkPhase.Offline
         };
 
+        bool closing;
         lock (_gate)
         {
+            closing = _closing;
+
             // 上过线又掉回 Connecting/Retry，是对端走了，不是本端正在发起连接。
             // 这时候显示"连接中"会让人以为还在连，其实这条连接已经废了，槽位还占着。
-            if (_wasOnline && phase is LinkPhase.Connecting or LinkPhase.Retrying)
+            if (!closing && _wasOnline && phase is LinkPhase.Connecting or LinkPhase.Retrying)
             {
                 phase = LinkPhase.PeerLost;
             }
+        }
+
+        // 本端正在断开时，Secs4Net 途中可能报一次 Retry（时序不定）。那不是"正在重连"，
+        // 放上去只会把界面刚写好的「已断开。」盖成「正在按 T5 重试」。
+        if (closing && phase != LinkPhase.Offline)
+        {
+            return;
         }
 
         SetPhase(phase);
@@ -624,7 +639,8 @@ public sealed class HsmsLink : IAsyncDisposable
             $"{record.DirectionText} {record.MessageText} sys={record.SystemBytesText} 状态={record.StatusText}");
         record.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName is nameof(CommunicationRecord.Status) or nameof(CommunicationRecord.ElapsedMilliseconds))
+            // 只跟状态变化：耗时是和状态一起写的，两个都跟会把同一件事在 detail.log 里记两遍。
+            if (e.PropertyName == nameof(CommunicationRecord.Status))
             {
                 Log?.EnqueueDetail(
                     $"{record.DirectionText} {record.MessageText} sys={record.SystemBytesText} " +
@@ -632,6 +648,24 @@ public sealed class HsmsLink : IAsyncDisposable
                     (record.ElapsedMilliseconds is { } ms ? $" 耗时={ms}ms" : string.Empty));
             }
         };
+    }
+
+    /// <summary>
+    /// Secs4Net 把本端主动断开时的取消也当错误报上来，日志里写成「异常 The operation was canceled.」
+    /// 会让人以为出了事。断开窗口里改写成「断开时」，原文一个字不少地保留。
+    /// </summary>
+    internal void ReportLinkError(string message, Exception? exception, SecsMessage? secsMessage)
+    {
+        bool closing;
+        lock (_gate)
+        {
+            closing = _closing;
+        }
+
+        Log?.EnqueueDetail(
+            $"{(closing ? "断开时" : "异常")} {message}" +
+            (secsMessage is null ? string.Empty : $" S{secsMessage.S}F{secsMessage.F}") +
+            (exception is null ? string.Empty : $"：{exception.GetType().Name} {exception.Message}"));
     }
 
     private sealed class TranscriptLogger(HsmsLink link) : ISecsGemLogger
@@ -646,16 +680,12 @@ public sealed class HsmsLink : IAsyncDisposable
 
         public void Warning(string msg) => link.Log?.EnqueueDetail($"警告 {msg}");
 
-        public void Error(string msg) => link.Log?.EnqueueDetail($"异常 {msg}");
+        public void Error(string msg) => link.ReportLinkError(msg, null, null);
 
-        public void Error(string msg, Exception ex) =>
-            link.Log?.EnqueueDetail($"异常 {msg}：{ex.GetType().Name} {ex.Message}");
+        public void Error(string msg, Exception ex) => link.ReportLinkError(msg, ex, null);
 
         public void Error(string msg, SecsMessage? message, Exception? ex) =>
-            link.Log?.EnqueueDetail(
-                $"异常 {msg}" +
-                (message is null ? string.Empty : $" S{message.S}F{message.F}") +
-                (ex is null ? string.Empty : $"：{ex.GetType().Name} {ex.Message}"));
+            link.ReportLinkError(msg, ex, message);
 
         public void MessageIn(SecsMessage msg, int id) => link.Record(SecsDirection.In, id, msg);
 

@@ -662,7 +662,20 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private void OnLinkPhaseChanged(object? sender, LinkPhase phase)
     {
-        OnUiThread(() => Phase = phase);
+        OnUiThread(() =>
+        {
+            Phase = phase;
+
+            // 胶囊变了，旁边那句状态栏也得跟着变，不然连上以后还一直写着「正在连接」。
+            // Offline 不在这里说话：断开是命令发起的，那边已经写了「已断开。」，别盖掉。
+            StatusMessage = phase switch
+            {
+                LinkPhase.Online => $"已连接 {_link.Profile?.Label}。",
+                LinkPhase.PeerLost => "对方已断开，这条连接已经不能用了；点「断开」再重连。",
+                LinkPhase.Retrying => "还没连上，正在按 T5 重试。",
+                _ => StatusMessage
+            };
+        });
     }
 
     private bool CanSend =>

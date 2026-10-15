@@ -107,8 +107,10 @@ public sealed class TranscriptCorrelator
                 return;
             }
 
-            record.Status = RecordStatus.TimedOut;
+            // 耗时先写再改状态：detail.log 只在状态变化时记一行，
+            // 反过来会先记一条没有耗时的，再记一条有耗时的，同一件事写两遍。
             record.ElapsedMilliseconds = (int)Math.Round((timestamp - record.Timestamp).TotalMilliseconds);
+            record.Status = RecordStatus.TimedOut;
             _timedOutRequests[systemBytes] = record;
         }
     }
