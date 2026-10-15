@@ -121,6 +121,81 @@ public sealed class HsmsLinkLoopbackTests
     }
 
     [TestMethod]
+    public async Task SentNonWPrimaryAppearsOnBothEnds()
+    {
+        var port = ReservePort();
+        await using var server = new HsmsLink();
+        await using var client = new HsmsLink();
+        var incoming = Watch(server);
+
+        server.Connect(Passive(port));
+        client.Connect(Active(port));
+        await WaitFor("两端就绪", () => server.Phase == LinkPhase.Online && client.Phase == LinkPhase.Online);
+
+        using var request = new SecsMessage(2, 41, replyExpected: false)
+        {
+            Name = "远程状态",
+            SecsItem = Item.U4(1)
+        };
+        var outcome = await client.SendAsync(request);
+
+        StringAssert.Contains(outcome, "已发出 S2F41");
+        var outbound = client.Transcript.Records.Single();
+        Assert.AreEqual(SecsDirection.Out, outbound.Direction);
+        Assert.AreEqual("已发送", outbound.StatusText);
+        StringAssert.Contains(outbound.Sml, "<U4 [1] 1>");
+
+        var inbound = await TakeAsync(incoming);
+        Assert.AreEqual("S2F41", inbound.Signature);
+        Assert.AreEqual("已收到", inbound.StatusText);
+    }
+
+    /// <summary>对端在阶段 4 之前不会回复，所以带 W 的发送只能走到 T3 超时这条路径。</summary>
+    [TestMethod]
+    public async Task WPrimaryWithoutReplyIsMarkedT3TimedOut()
+    {
+        var port = ReservePort();
+        await using var server = new HsmsLink();
+        await using var client = new HsmsLink();
+        var incoming = Watch(server);
+
+        server.Connect(Passive(port));
+        client.Connect(Active(port));
+        await WaitFor("两端就绪", () => server.Phase == LinkPhase.Online && client.Phase == LinkPhase.Online);
+
+        using var request = new SecsMessage(1, 1, replyExpected: true)
+        {
+            SecsItem = Item.A("ping")
+        };
+        var outcome = await client.SendAsync(request);
+
+        StringAssert.Contains(outcome, "超时");
+        StringAssert.Contains(outcome, "T3");
+        var outbound = client.Transcript.Records.Single();
+        Assert.AreEqual(RecordStatus.TimedOut, outbound.Status);
+        Assert.IsGreaterThanOrEqualTo(800, outbound.ElapsedMilliseconds ?? 0);
+
+        var inbound = await TakeAsync(incoming);
+        Assert.AreEqual("S1F1W", inbound.Signature);
+        Assert.AreEqual("待本端回复", inbound.StatusText);
+    }
+
+    [TestMethod]
+    public async Task SendingBeforeConnectIsRejected()
+    {
+        await using var link = new HsmsLink();
+        using var request = new SecsMessage(2, 41, replyExpected: false)
+        {
+            SecsItem = Item.U4(1)
+        };
+
+        var error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => link.SendAsync(request));
+
+        StringAssert.Contains(error.Message, "尚未连接");
+        Assert.IsEmpty(link.Transcript.Records);
+    }
+
+    [TestMethod]
     public async Task SecondPassiveLinkOnTheSamePortReportsListenFailure()
     {
         var port = ReservePort();

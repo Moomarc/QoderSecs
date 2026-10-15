@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Secs4Net;
 using Secs4Net.Sml;
@@ -9,6 +10,26 @@ public static class SmlConverter
     public static bool TryToSml(MessageEntry entry, out string sml, out string? error)
     {
         sml = string.Empty;
+        if (!TryToMessage(entry, out var message, out error))
+        {
+            return false;
+        }
+
+        using (message)
+        {
+            sml = SmlWriter.ToSml(message);
+        }
+
+        return true;
+    }
+
+    /// <summary>把库里的消息变成一条待发送的 SECS 消息；值不合法时返回 false 并给出原因。</summary>
+    public static bool TryToMessage(
+        MessageEntry entry,
+        [NotNullWhen(true)] out SecsMessage? message,
+        [NotNullWhen(false)] out string? error)
+    {
+        message = null;
         error = null;
 
         Item? item = null;
@@ -18,17 +39,21 @@ public static class SmlConverter
             return false;
         }
 
-        using var message = new SecsMessage((byte)entry.Stream, (byte)entry.Function, entry.WBit);
+        // 名称不写进 SecsMessage：SmlWriter 会把它加在第一行，那种形式既不像 SML 也粘不回来。
+        var built = new SecsMessage((byte)entry.Stream, (byte)entry.Function, entry.WBit);
         if (item is not null)
         {
-            message.SecsItem = item;
+            built.SecsItem = item;
         }
 
-        sml = SmlWriter.ToSml(message);
+        message = built;
         return true;
     }
 
-    private static bool TryToItem(StructureNode node, out Item? item, out string? error)
+    private static bool TryToItem(
+        StructureNode node,
+        out Item? item,
+        [NotNullWhen(false)] out string? error)
     {
         item = null;
         error = null;

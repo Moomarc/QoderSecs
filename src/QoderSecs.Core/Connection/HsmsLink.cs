@@ -12,11 +12,13 @@ namespace QoderSecs.Core.Connection;
 public sealed class HsmsLink : IAsyncDisposable
 {
     private readonly object _gate = new();
+    private readonly SemaphoreSlim _sendGate = new(1, 1);
     private bool _slotTaken;
     private CancellationTokenSource? _cts;
     private HsmsConnection? _connection;
     private SecsGem? _gem;
     private Task? _receiveTask;
+    private int? _lastSendSystemBytes;
 
     public TranscriptCorrelator Transcript { get; } = new();
 
@@ -132,6 +134,65 @@ public sealed class HsmsLink : IAsyncDisposable
 
     public ValueTask DisposeAsync() => DisconnectAsync();
 
+    /// <summary>
+    /// 发送一条消息。带 W 位时等对方回复，T3 到点把记录标成超时。
+    /// 返回值会直接写进界面状态栏，所以成功和失败都要把话说清楚。
+    /// </summary>
+    public async Task<string> SendAsync(SecsMessage message, CancellationToken cancellation = default)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        SecsGem gem;
+        lock (_gate)
+        {
+            if (_gem is null)
+            {
+                throw new InvalidOperationException("尚未连接，不能发送。");
+            }
+
+            gem = _gem;
+        }
+
+        var header = new SecsHeader(message.S, message.F, message.ReplyExpected, message.Name);
+        await _sendGate.WaitAsync(cancellation).ConfigureAwait(false);
+        try
+        {
+            // 发送是串行的，因此回调节到的 SystemBytes 只可能属于这一条请求。
+            _lastSendSystemBytes = null;
+            SecsMessage? reply;
+            try
+            {
+                reply = await gem.SendAsync(message, cancellation).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is SecsException or OperationCanceledException or ObjectDisposedException)
+            {
+                var isTimeout = exception.Message.Contains("T3", StringComparison.OrdinalIgnoreCase);
+                if (isTimeout && _lastSendSystemBytes is { } systemBytes)
+                {
+                    Transcript.MarkTimedOut(systemBytes, DateTimeOffset.Now);
+                    return $"{header.Signature} 等待回复超时（T3 {Profile?.T3Seconds ?? 0} 秒）。";
+                }
+
+                return $"{header.Signature} 发送失败：{exception.Message}";
+            }
+
+            if (reply is null)
+            {
+                return $"已发出 {header.Signature}。";
+            }
+
+            using (reply)
+            {
+                var replyHeader = new SecsHeader(reply.S, reply.F, reply.ReplyExpected);
+                return $"已发出 {header.Signature}，收到 {replyHeader.Signature}。";
+            }
+        }
+        finally
+        {
+            _sendGate.Release();
+        }
+    }
+
     private async Task DisconnectQuietlyAsync()
     {
         try
@@ -212,6 +273,7 @@ public sealed class HsmsLink : IAsyncDisposable
         var at = DateTimeOffset.Now;
         if (direction == SecsDirection.Out)
         {
+            _lastSendSystemBytes = systemBytes;
             Transcript.RecordOutbound(header, systemBytes, sml, at);
         }
         else

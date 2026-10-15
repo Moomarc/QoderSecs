@@ -1,5 +1,6 @@
 using System.Xml.Linq;
 using QoderSecs.Core.Messages;
+using Secs4Net.Sml;
 
 namespace QoderSecs.Tests;
 
@@ -120,6 +121,60 @@ public sealed class SmlTests
 
         Assert.IsTrue(SmlConverter.TryToSml(entry, out var sml, out var error), error);
         StringAssert.StartsWith(Nl(sml), "'S1F1'");
+    }
+
+    // ---------- 发送用消息 ----------
+
+    [TestMethod]
+    public void TryToMessage_CarriesHeaderAndWBit()
+    {
+        var entry = Sample().Messages[0];
+
+        Assert.IsTrue(SmlConverter.TryToMessage(entry, out var message, out var error), error);
+        using (message)
+        {
+            Assert.AreEqual(1, (int)message.S);
+            Assert.AreEqual(1, (int)message.F);
+            Assert.IsTrue(message.ReplyExpected);
+        }
+    }
+
+    /// <summary>发送用的消息和预览用的 SML 必须同源：名称不写进消息头，否则记录里的 SML 粘不回来。</summary>
+    [TestMethod]
+    public void TryToMessage_WritesTheSameSmlAsThePreview()
+    {
+        var entry = Sample().Messages[2];
+
+        Assert.IsTrue(SmlConverter.TryToSml(entry, out var preview, out _));
+        Assert.IsTrue(SmlConverter.TryToMessage(entry, out var message, out _));
+        using (message)
+        {
+            Assert.AreEqual(preview, SmlWriter.ToSml(message));
+        }
+    }
+
+    [TestMethod]
+    public void TryToMessage_KeepsTheStructureAsItem()
+    {
+        var entry = Entry("<Structure><L><A><Value>QODERSECS</Value></A></L></Structure>");
+
+        Assert.IsTrue(SmlConverter.TryToMessage(entry, out var message, out var error), error);
+        using (message)
+        {
+            Assert.IsFalse(message.ReplyExpected);
+            Assert.IsNotNull(message.SecsItem);
+        }
+    }
+
+    [TestMethod]
+    public void TryToMessage_ReportsInvalidValueWithoutAMessage()
+    {
+        var entry = Entry("<Structure><U1><Value>300</Value></U1></Structure>");
+
+        Assert.IsFalse(SmlConverter.TryToMessage(entry, out var message, out var error));
+
+        Assert.IsNull(message);
+        Assert.IsNotNull(error);
     }
 
     // ---------- 粘贴 ----------

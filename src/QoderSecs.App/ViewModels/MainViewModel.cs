@@ -94,6 +94,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             ApplyPastedSml,
             () => SelectedMessage is not null && PasteSmlText.Trim().Length > 0);
         ConnectCommand = new AsyncRelayCommand(ToggleConnectionAsync, () => CanToggleConnection);
+        SendCommand = new AsyncRelayCommand(SendMessageAsync, () => CanSend);
         _link.PhaseChanged += OnLinkPhaseChanged;
         _link.Transcript.RecordAdded += OnRecordAdded;
     }
@@ -127,6 +128,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand ApplySmlCommand { get; }
 
     public AsyncRelayCommand ConnectCommand { get; }
+
+    public AsyncRelayCommand SendCommand { get; }
 
     public IReadOnlyList<ItemTypeOption> ItemTypeOptions { get; } = ItemTypeOption.All;
 
@@ -406,6 +409,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 OnPropertyChanged(nameof(HasSelectedMessage));
                 SyncMessageEditor();
                 RefreshStructure();
+                SendCommand.RaiseCanExecuteChanged();
             }
         }
     }
@@ -612,6 +616,38 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnUiThread(() => Phase = phase);
     }
 
+    private bool CanSend =>
+        Phase == LinkPhase.Online && SelectedMessage is not null && !_isLinkBusy && !SmlPreviewHasError;
+
+    /// <summary>结构里的值转不成 SECS 数据时不发，只把原因写进状态栏。</summary>
+    private async Task SendMessageAsync()
+    {
+        var entry = SelectedMessage;
+        if (entry is null)
+        {
+            return;
+        }
+
+        if (!SmlConverter.TryToMessage(entry, out var message, out var error))
+        {
+            StatusMessage = error;
+            return;
+        }
+
+        try
+        {
+            StatusMessage = await _link.SendAsync(message);
+        }
+        catch (InvalidOperationException exception)
+        {
+            StatusMessage = exception.Message;
+        }
+        finally
+        {
+            message.Dispose();
+        }
+    }
+
     private void OnRecordAdded(CommunicationRecord record)
     {
         OnUiThread(() =>
@@ -651,6 +687,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ConnectButtonText));
         OnPropertyChanged(nameof(AreParametersEditable));
         ConnectCommand.RaiseCanExecuteChanged();
+        SendCommand.RaiseCanExecuteChanged();
     }
 
     private async Task CreateProfileAsync()
@@ -933,6 +970,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(SmlPreviewText));
         OnPropertyChanged(nameof(SmlPreviewHasError));
+        SendCommand.RaiseCanExecuteChanged();
     }
 
     /// <summary>把选中消息的属性抄到编辑条上。带 guard，避免加载又反过来触发提交。</summary>
@@ -1114,6 +1152,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(StructureHint));
         OnPropertyChanged(nameof(SmlPreviewText));
         OnPropertyChanged(nameof(SmlPreviewHasError));
+        SendCommand.RaiseCanExecuteChanged();
         RaiseTreeCommandCanExecute();
     }
 

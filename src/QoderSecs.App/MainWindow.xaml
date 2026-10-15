@@ -298,7 +298,8 @@
                              AutomationProperties.Name="搜索消息"
                              Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
                              ToolTip="按名称过滤，或直接输入 SxFy，例如 S10F3" />
-                    <ListBox Grid.Row="2"
+                    <ListBox x:Name="MessageList"
+                             Grid.Row="2"
                              Margin="6,0,6,6"
                              BorderThickness="0"
                              ItemsSource="{Binding Messages}"
@@ -691,10 +692,11 @@
                         </TabItem>
                     </TabControl>
                     <Button Grid.Row="3"
+                            x:Name="SendButton"
                             Width="90"
                             Margin="8"
                             HorizontalAlignment="Right"
-                            IsEnabled="False"
+                            Command="{Binding SendCommand}"
                             Content="发送" />
                 </Grid>
             </Border>
