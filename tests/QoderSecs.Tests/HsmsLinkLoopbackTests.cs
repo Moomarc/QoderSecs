@@ -573,6 +573,88 @@ public sealed class HsmsLinkLoopbackTests
         Assert.IsEmpty(server.Transcript.Records);
     }
 
+    /// <summary>
+    /// 主动断开是自己 Cancel 接收循环，Secs4Net 把这当成错误报上来（Passive 侧一次能报两回）。
+    /// 这种自找的取消不许进 detail.log，否则每次断开都留两行让人以为出了故障；
+    /// 会话收尾的「会话结束」必须还在，证明日志是正常关掉的。
+    /// </summary>
+    [TestMethod]
+    public async Task DisconnectDoesNotLogSelfInflictedCancellation()
+    {
+        var directory = NewSessionDirectory();
+        try
+        {
+            var port = ReservePort();
+            await using var server = new HsmsLink { SessionDirectoryFactory = _ => directory };
+            server.Connect(Passive(port));
+
+            await using var client = new HsmsLink();
+            client.Connect(Active(port));
+            await WaitFor("两端就绪", () => server.Phase == LinkPhase.Online && client.Phase == LinkPhase.Online);
+
+            await server.DisconnectAsync();
+            await client.DisconnectAsync();
+
+            var detail = await ReadDetailLogAsync(directory);
+            StringAssert.Contains(detail, "会话结束");
+            Assert.DoesNotContain(detail, "The operation was canceled.", "断开不该留下取消噪音");
+            Assert.DoesNotContain(detail, "断开时", "干净断开不该有任何「断开时」报错");
+        }
+        finally
+        {
+            DeleteQuietly(directory);
+        }
+    }
+
+    /// <summary>
+    /// 对方先断开后，Active 侧的 Secs4Net 仍按 T5 在后台等对端回来，重连被拒是正常过程，
+    /// 但日志里不许写成没来由的「异常」：这些行要归到「对方断开后」，和界面对上。
+    /// 还挂在「等待回复」上的记录，在本端点断开时落到「连接已断开」。
+    /// </summary>
+    [TestMethod]
+    public async Task PeerLostLabelsBackgroundRetryErrorsAndFinalizesPendingRecords()
+    {
+        var directory = NewSessionDirectory();
+        try
+        {
+            var port = ReservePort();
+            await using var server = new HsmsLink();
+            server.Connect(Passive(port));
+
+            await using var client = new HsmsLink { SessionDirectoryFactory = _ => directory };
+            client.Connect(Active(port) with { T3Seconds = 30 });
+            await WaitFor("两端就绪", () => server.Phase == LinkPhase.Online && client.Phase == LinkPhase.Online);
+
+            // 对端没有消息库，不会回复；T3 放到 30 秒，让这条记录一直挂在「等待回复」上。
+            using var request = new SecsMessage(1, 1, replyExpected: true);
+            var sendTask = client.SendAsync(request);
+            await WaitFor("请求挂起", () => client.Transcript.Records.Count > 0);
+
+            await server.DisconnectAsync();
+            await WaitFor("判定对方断开", () => client.Phase == LinkPhase.PeerLost);
+
+            // T5 是 1 秒：等两个多周期，后台重连被拒的行必须归到「对方断开后」。
+            await Task.Delay(2500);
+            var beforeClose = await ReadDetailLogAsync(directory);
+            StringAssert.Contains(beforeClose, "连接状态 PeerLost");
+            StringAssert.Contains(beforeClose, "对方断开后");
+            Assert.DoesNotContain(beforeClose, "异常", "对方断开后的报错不许写成没来由的「异常」");
+            Assert.AreEqual(LinkPhase.PeerLost, client.Phase);
+
+            await client.DisconnectAsync();
+            await sendTask.ContinueWith(_ => { }, TaskScheduler.Default);
+
+            var detail = await ReadDetailLogAsync(directory);
+            StringAssert.Contains(detail, "会话结束");
+            Assert.HasCount(1, client.Transcript.Records);
+            Assert.AreEqual(RecordStatus.LinkClosed, client.Transcript.Records[0].Status);
+        }
+        finally
+        {
+            DeleteQuietly(directory);
+        }
+    }
+
     [TestMethod]
     public void OptionsMappingUsesProfileTimersAndMode()
     {
@@ -655,6 +737,21 @@ public sealed class HsmsLinkLoopbackTests
 
     private static string NewSessionDirectory() =>
         Path.Combine(Path.GetTempPath(), "qodersecs-loopback-tests", Guid.NewGuid().ToString("N"));
+
+    /// <summary>
+    /// 会话还没结束时日志仍被写端占着，普通 ReadAllText 会因共享冲突失败；
+    /// 这里显式允许读写共享，中途也能读。
+    /// </summary>
+    private static async Task<string> ReadDetailLogAsync(string directory)
+    {
+        using var stream = new FileStream(
+            Path.Combine(directory, "detail.log"),
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.ReadWrite);
+        using var reader = new StreamReader(stream);
+        return await reader.ReadToEndAsync();
+    }
 
     private static void DeleteQuietly(string directory)
     {

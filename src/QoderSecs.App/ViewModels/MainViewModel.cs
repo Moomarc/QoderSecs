@@ -671,7 +671,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             StatusMessage = phase switch
             {
                 LinkPhase.Online => $"已连接 {_link.Profile?.Label}。",
-                LinkPhase.PeerLost => "对方已断开，这条连接已经不能用了；点「断开」再重连。",
+                LinkPhase.PeerLost => "对方已断开；本端还在等对方回来，等不及就点「断开」再重连。",
                 LinkPhase.Retrying => "还没连上，正在按 T5 重试。",
                 _ => StatusMessage
             };

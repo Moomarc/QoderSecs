@@ -153,7 +153,7 @@ public sealed class HsmsLink : IAsyncDisposable
             }
 
             SetPhase(LinkPhase.Offline);
-            _ = CleanupAfterFailedStartAsync(failedGem, failedConnection, failedCts, failedReceiveTask);
+            _ = CleanupDetachedLinkAsync(failedGem, failedConnection, failedCts, failedReceiveTask);
             throw new InvalidOperationException(DescribeStartFailure(profile, ex), ex);
         }
     }
@@ -184,8 +184,12 @@ public sealed class HsmsLink : IAsyncDisposable
 
         if (connection is null)
         {
-            await CloseLogAsync().ConfigureAwait(false);
+            // 没有活连接（没连过、或已经断过）：只剩收尾。
+            // 顺手把还挂着「等待回复」的记录落到「连接已断开」，
+            // 这几行状态变化要写进本次会话日志，所以日志留到最后关。
+            Transcript.ClearPending();
             SetPhase(LinkPhase.Offline);
+            await CloseLogAsync().ConfigureAwait(false);
             return;
         }
 
@@ -330,9 +334,9 @@ public sealed class HsmsLink : IAsyncDisposable
     }
 
     /// <summary>
-    /// Start 失败后的端口清理。字段已经在抛出前摘掉了，这里只碰局部引用，不会干扰下一次连接。
+    /// Start 失败后的端口清理：字段已经在抛出前摘掉了，这里只碰局部引用，不会干扰下一次连接。
     /// </summary>
-    private static async Task CleanupAfterFailedStartAsync(
+    private static async Task CleanupDetachedLinkAsync(
         SecsGem? gem,
         HsmsConnection? connection,
         CancellationTokenSource? cts,
@@ -651,22 +655,38 @@ public sealed class HsmsLink : IAsyncDisposable
     }
 
     /// <summary>
-    /// Secs4Net 把本端主动断开时的取消也当错误报上来，日志里写成「异常 The operation was canceled.」
-    /// 会让人以为出了事。断开窗口里改写成「断开时」，原文一个字不少地保留。
+    /// Secs4Net 把本端主动断开时的取消也当错误报上来（Passive 侧一次断开能报两回），
+    /// 那是我们自己 Cancel 接收循环的后果，不是故障，断开窗口里直接丢掉。
+    /// 对方断开之后 Secs4Net 仍在按 T5 等对端回来，期间的拆线异常和重连被拒都归到
+    /// 「对方断开后」，和界面上的「对方已断开」对上；其余报错原文一个字不少地保留。
     /// </summary>
     internal void ReportLinkError(string message, Exception? exception, SecsMessage? secsMessage)
     {
         bool closing;
+        bool peerLost;
         lock (_gate)
         {
             closing = _closing;
+            peerLost = Phase == LinkPhase.PeerLost;
         }
 
+        if (closing && IsSelfCancellation(message, exception))
+        {
+            return;
+        }
+
+        var prefix = closing ? "断开时" : peerLost ? "对方断开后" : "异常";
+
         Log?.EnqueueDetail(
-            $"{(closing ? "断开时" : "异常")} {message}" +
+            $"{prefix} {message}" +
             (secsMessage is null ? string.Empty : $" S{secsMessage.S}F{secsMessage.F}") +
             (exception is null ? string.Empty : $"：{exception.GetType().Name} {exception.Message}"));
     }
+
+    /// <summary>取消异常的报文是固定英文，Secs4Net 有时只给字符串不给异常对象，两种都要认。</summary>
+    private static bool IsSelfCancellation(string message, Exception? exception) =>
+        exception is OperationCanceledException ||
+        message.Contains("The operation was canceled.", StringComparison.Ordinal);
 
     private sealed class TranscriptLogger(HsmsLink link) : ISecsGemLogger
     {
