@@ -17,7 +17,14 @@ public partial class MainWindow : Window
     /// <summary>列表停在中途时不再把视图拽回最新一条，回到底部后自动恢复跟随。</summary>
     private bool _followLatest = true;
 
+    /// <summary>详情区同样智能滚动；追加时跟随，换一条记录就回到顶部。</summary>
+    private bool _followDetail = true;
+
+    private string _previousDetail = string.Empty;
+
     private ObservableCollection<CommunicationRecord>? _recordsSource;
+
+    private MainViewModel? _detailSource;
 
     public MainWindow()
     {
@@ -36,7 +43,64 @@ public partial class MainWindow : Window
             new ScrollChangedEventHandler((_, e) =>
                 _followLatest = e.VerticalOffset + e.ViewportHeight >= e.ExtentHeight - 1));
 
-        DataContextChanged += (_, _) => FollowRecords();
+        RecordDetailBox.AddHandler(
+            ScrollViewer.ScrollChangedEvent,
+            new ScrollChangedEventHandler((_, e) =>
+                _followDetail = e.VerticalOffset + e.ViewportHeight >= e.ExtentHeight - 1));
+
+        DataContextChanged += (_, _) =>
+        {
+            FollowRecords();
+            FollowDetail();
+        };
+    }
+
+    private void FollowDetail()
+    {
+        if (_detailSource is { } previous)
+        {
+            previous.PropertyChanged -= OnDetailChanged;
+        }
+
+        _detailSource = DataContext as MainViewModel;
+        if (_detailSource is { } current)
+        {
+            current.PropertyChanged += OnDetailChanged;
+        }
+    }
+
+    private void OnDetailChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(MainViewModel.RecordDetail) || _detailSource is null)
+        {
+            return;
+        }
+
+        var text = _detailSource.RecordDetail;
+        var appended = text.StartsWith(_previousDetail, StringComparison.Ordinal);
+        _previousDetail = text;
+
+        if (!appended)
+        {
+            // 换了一条记录：从头看，而不是停在上一条的底部。
+            _followDetail = true;
+            RecordDetailBox.ScrollToHome();
+            return;
+        }
+
+        if (_followDetail)
+        {
+            _ = Dispatcher.BeginInvoke(new Action(RecordDetailBox.ScrollToEnd));
+        }
+    }
+
+    /// <summary>大消息正文默认折叠，双击详情区展开或收起。</summary>
+    private async void ToggleDetailExpand(object sender, MouseButtonEventArgs e)
+    {
+        if (DataContext is MainViewModel viewModel)
+        {
+            await viewModel.ToggleDetailExpandAsync();
+        }
     }
 
     private void FollowRecords()

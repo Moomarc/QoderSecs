@@ -34,5 +34,8 @@ public enum RecordStatus
     LateSecondary,
 
     /// <summary>没有任何请求在等待的 Secondary。</summary>
-    OrphanSecondary
+    OrphanSecondary,
+
+    /// <summary>连接断开时还挂着等待的记录：等的那条不会再来了。</summary>
+    LinkClosed
 }

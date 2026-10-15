@@ -25,7 +25,7 @@ public sealed class TranscriptCorrelator
 
     public event Action<CommunicationRecord>? RecordAdded;
 
-    public CommunicationRecord RecordOutbound(SecsHeader header, int systemBytes, string sml, DateTimeOffset timestamp)
+    public CommunicationRecord RecordOutbound(SecsHeader header, int systemBytes, string? sml, DateTimeOffset timestamp)
     {
         var status = header.ReplyExpected && !header.IsSecondary
             ? RecordStatus.AwaitingSecondary
@@ -47,7 +47,7 @@ public sealed class TranscriptCorrelator
         return record;
     }
 
-    public CommunicationRecord RecordInbound(SecsHeader header, int systemBytes, string sml, DateTimeOffset timestamp)
+    public CommunicationRecord RecordInbound(SecsHeader header, int systemBytes, string? sml, DateTimeOffset timestamp)
     {
         if (header.IsSecondary)
         {
@@ -58,7 +58,7 @@ public sealed class TranscriptCorrelator
                 {
                     request = pending;
                 }
-                else if (_timedOutRequests.TryGetValue(systemBytes, out var timedOut))
+                else if (_timedOutRequests.Remove(systemBytes, out var timedOut))
                 {
                     request = timedOut;
                 }
@@ -125,14 +125,24 @@ public sealed class TranscriptCorrelator
         }
     }
 
-    /// <summary>断线后没人再等这些请求，避免下一次连接把它们配错。</summary>
+    /// <summary>
+    /// 断线后没人再等这些请求：把还挂着「等待回复」「待本端回复」的记录标成连接已断开，
+    /// 再清空配对表，避免下一次连接把它们配错。
+    /// </summary>
     public void ClearPending()
     {
+        List<CommunicationRecord> stuck;
         lock (_gate)
         {
+            stuck = _outstandingRequests.Values.Concat(_awaitingLocalReply.Values).ToList();
             _outstandingRequests.Clear();
             _timedOutRequests.Clear();
             _awaitingLocalReply.Clear();
+        }
+
+        foreach (var record in stuck)
+        {
+            record.Status = RecordStatus.LinkClosed;
         }
     }
 

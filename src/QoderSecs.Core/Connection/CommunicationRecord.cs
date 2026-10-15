@@ -15,7 +15,7 @@ public sealed class CommunicationRecord : INotifyPropertyChanged
         int systemBytes,
         SecsHeader header,
         DateTimeOffset timestamp,
-        string sml,
+        string? sml,
         RecordStatus status)
     {
         Direction = direction;
@@ -34,7 +34,36 @@ public sealed class CommunicationRecord : INotifyPropertyChanged
 
     public DateTimeOffset Timestamp { get; }
 
-    public string Sml { get; }
+    /// <summary>小消息的完整 SML。大消息为 null，正文只在 sml.log 里，按 SmlSequence 去读。</summary>
+    public string? Sml { get; }
+
+    /// <summary>sml.log 里这条正文的序号；没开日志时为 null。</summary>
+    public long? SmlSequence { get; internal set; }
+
+    private long? _smlByteLength;
+
+    /// <summary>正文的字节数：小消息是 SML 文本的长度，大消息是 sml.log 里那块正文的实际长度。</summary>
+    public long? SmlByteLength
+    {
+        get => _smlByteLength;
+        internal set
+        {
+            if (_smlByteLength == value)
+            {
+                return;
+            }
+
+            _smlByteLength = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(SmlSizeText));
+        }
+    }
+
+    public string SmlSizeText => SmlByteLength is not { } bytes
+        ? string.Empty
+        : bytes < 10240
+            ? $"{bytes} B"
+            : $"{bytes / 1024.0 / 1024.0:F2} MB";
 
     public RecordStatus Status
     {
@@ -98,6 +127,7 @@ public sealed class CommunicationRecord : INotifyPropertyChanged
         RecordStatus.PairedSecondary => "配对回复",
         RecordStatus.LateSecondary => "迟到回复",
         RecordStatus.OrphanSecondary => "无人等待的回复",
+        RecordStatus.LinkClosed => "连接已断开",
         _ => _status.ToString()
     };
 
@@ -116,28 +146,22 @@ public sealed class CommunicationRecord : INotifyPropertyChanged
 
     public string TimeText => Timestamp.ToLocalTime().ToString("HH:mm:ss.fff");
 
-    /// <summary>详情面板的整块文本；状态或耗时变了要重新生成。</summary>
+    /// <summary>
+    /// 详情面板的整块文本。规格只要求时间和 SML 正文：方向、消息、SystemBytes、状态
+    /// 列表那一行都有，不在这里重复。大消息正文在日志里，这里只给折叠行。
+    /// </summary>
     public string DetailText
     {
         get
         {
-            var lines = new List<string>
+            if (Sml is { } sml)
             {
-                $"时间     {TimeText}",
-                $"方向     {DirectionText}",
-                $"消息     {MessageText}",
-                $"系统字节 {SystemBytesText}",
-                $"状态     {StatusText}"
-            };
-            if (ElapsedMilliseconds is { } ms)
-            {
-                lines.Add($"耗时     {ms} ms");
+                return $"时间     {TimeText}{Environment.NewLine}{Environment.NewLine}{sml}";
             }
 
-            lines.Add(string.Empty);
-            lines.Add(Sml);
-
-            return string.Join(Environment.NewLine, lines);
+            var size = SmlSizeText.Length == 0 ? "写入中" : SmlSizeText;
+            return $"时间     {TimeText}{Environment.NewLine}{Environment.NewLine}" +
+                   $"SML 共 {size}，正文在 sml.log 里，双击这里展开。";
         }
     }
 

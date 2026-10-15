@@ -1,10 +1,10 @@
+using System.Text.Json.Serialization;
+
 namespace QoderSecs.Core.Profiles;
 
 public sealed record ConnectionProfile
 {
     public required string Id { get; init; }
-
-    public required string Name { get; init; }
 
     public EndpointRole Role { get; init; }
 
@@ -30,10 +30,16 @@ public sealed record ConnectionProfile
 
     public int LinkTestIntervalSeconds { get; init; }
 
-    public static ConnectionProfile CreateDefault(string name = "HOST-测试") => new()
+    /// <summary>
+    /// 界面上区分配置用的标签。配置没有名字：参数本身就是身份，
+    /// 两个参数完全一样的配置本来也没有区分的必要。
+    /// </summary>
+    [JsonIgnore]
+    public string Label => $"{Role} {Mode} {IpAddress}:{Port}";
+
+    public static ConnectionProfile CreateDefault() => new()
     {
         Id = Guid.NewGuid().ToString("N"),
-        Name = name,
         Role = EndpointRole.Host,
         Mode = ConnectionMode.Active,
         IpAddress = "127.0.0.1",

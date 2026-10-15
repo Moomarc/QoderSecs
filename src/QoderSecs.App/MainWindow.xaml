@@ -196,10 +196,6 @@
                                         ToolTip="关闭 (Esc)" />
                             </DockPanel>
                             <WrapPanel IsEnabled="{Binding AreParametersEditable}">
-                                <StackPanel Width="210">
-                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="配置名称" />
-                                    <TextBox Text="{Binding ProfileName, UpdateSourceTrigger=LostFocus}" />
-                                </StackPanel>
                                 <StackPanel Width="145">
                                     <TextBlock Style="{StaticResource FieldLabelStyle}" Text="角色" />
                                     <ComboBox ItemsSource="{Binding EndpointRoles}"
@@ -371,51 +367,51 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
-                    <DockPanel Margin="10,4,8,4">
+                    <TextBlock Margin="10,4,8,4"
+                               Style="{StaticResource SectionTitleStyle}"
+                               Text="消息编辑" />
+                    <DockPanel Grid.Row="1" Margin="10,0,8,8">
+                        <!-- 发送跟着编辑字段走：填完名称和 SxFy，右手边就是发送。 -->
                         <Button Width="90"
-                                Margin="0"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Bottom"
                                 DockPanel.Dock="Right"
                                 Command="{Binding SendCommand}"
                                 Content="发送" />
-                        <TextBlock Margin="0,0,8,0"
-                                   Style="{StaticResource SectionTitleStyle}"
-                                   Text="消息编辑" />
+                        <WrapPanel IsEnabled="{Binding HasSelectedMessage}">
+                            <StackPanel Width="170">
+                                <TextBlock Style="{StaticResource FieldLabelStyle}" Text="名称" />
+                                <TextBox AutomationProperties.Name="消息名称"
+                                         KeyDown="CommitOnEnter"
+                                         Text="{Binding MessageName, UpdateSourceTrigger=LostFocus}" />
+                            </StackPanel>
+                            <StackPanel Width="56" Margin="8,0,0,0">
+                                <TextBlock Style="{StaticResource FieldLabelStyle}" Text="S" />
+                                <TextBox AutomationProperties.Name="消息 Stream"
+                                         KeyDown="CommitOnEnter"
+                                         Text="{Binding StreamText, UpdateSourceTrigger=LostFocus}" />
+                            </StackPanel>
+                            <StackPanel Width="56" Margin="8,0,0,0">
+                                <TextBlock Style="{StaticResource FieldLabelStyle}" Text="F" />
+                                <TextBox AutomationProperties.Name="消息 Function"
+                                         KeyDown="CommitOnEnter"
+                                         Text="{Binding FunctionText, UpdateSourceTrigger=LostFocus}" />
+                            </StackPanel>
+                            <CheckBox Margin="10,17,0,0"
+                                      VerticalAlignment="Center"
+                                      AutomationProperties.Name="消息 W 位"
+                                      Content="W"
+                                      IsChecked="{Binding MessageWBit}"
+                                      ToolTip="这条消息要求对方回复（W-Bit）" />
+                            <StackPanel Width="170" Margin="12,0,0,0">
+                                <TextBlock Style="{StaticResource FieldLabelStyle}" Text="自动回复" />
+                                <ComboBox AutomationProperties.Name="自动回复"
+                                          ItemsSource="{Binding AutoReplyOptions}"
+                                          SelectedItem="{Binding MessageAutoReply}"
+                                          ToolTip="收到这条消息时自动回哪一条" />
+                            </StackPanel>
+                        </WrapPanel>
                     </DockPanel>
-                    <WrapPanel Grid.Row="1"
-                               Margin="10,0,10,8"
-                               IsEnabled="{Binding HasSelectedMessage}">
-                        <StackPanel Width="170">
-                            <TextBlock Style="{StaticResource FieldLabelStyle}" Text="名称" />
-                            <TextBox AutomationProperties.Name="消息名称"
-                                     KeyDown="CommitOnEnter"
-                                     Text="{Binding MessageName, UpdateSourceTrigger=LostFocus}" />
-                        </StackPanel>
-                        <StackPanel Width="56" Margin="8,0,0,0">
-                            <TextBlock Style="{StaticResource FieldLabelStyle}" Text="S" />
-                            <TextBox AutomationProperties.Name="消息 Stream"
-                                     KeyDown="CommitOnEnter"
-                                     Text="{Binding StreamText, UpdateSourceTrigger=LostFocus}" />
-                        </StackPanel>
-                        <StackPanel Width="56" Margin="8,0,0,0">
-                            <TextBlock Style="{StaticResource FieldLabelStyle}" Text="F" />
-                            <TextBox AutomationProperties.Name="消息 Function"
-                                     KeyDown="CommitOnEnter"
-                                     Text="{Binding FunctionText, UpdateSourceTrigger=LostFocus}" />
-                        </StackPanel>
-                        <CheckBox Margin="10,17,0,0"
-                                  VerticalAlignment="Center"
-                                  AutomationProperties.Name="消息 W 位"
-                                  Content="W"
-                                  IsChecked="{Binding MessageWBit}"
-                                  ToolTip="这条消息要求对方回复（W-Bit）" />
-                        <StackPanel Width="170" Margin="12,0,0,0">
-                            <TextBlock Style="{StaticResource FieldLabelStyle}" Text="自动回复" />
-                            <ComboBox AutomationProperties.Name="自动回复"
-                                      ItemsSource="{Binding AutoReplyOptions}"
-                                      SelectedItem="{Binding MessageAutoReply}"
-                                      ToolTip="收到这条消息时自动回哪一条" />
-                        </StackPanel>
-                    </WrapPanel>
                     <TabControl Grid.Row="2" Margin="8,0">
                         <TabItem Header="结构">
                             <Grid>
@@ -731,7 +727,9 @@
                                       ItemsSource="{Binding Records}"
                                       SelectedItem="{Binding SelectedRecord, Mode=TwoWay}"
                                       ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                                      ScrollViewer.VerticalScrollBarVisibility="Auto">
+                                      ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                      VirtualizingPanel.IsVirtualizing="True"
+                                      VirtualizingPanel.VirtualizationMode="Recycling">
                                 <ListView.View>
                                     <GridView>
                                         <GridViewColumn Header="时间"
@@ -782,8 +780,11 @@
                                  IsReadOnly="True"
                                  AcceptsReturn="True"
                                  FontFamily="Cascadia Mono"
+                                 MouseDoubleClick="ToggleDetailExpand"
                                  Text="{Binding RecordDetail, Mode=OneWay}"
-                                 TextWrapping="NoWrap" />
+                                 TextWrapping="NoWrap"
+                                 VerticalScrollBarVisibility="Auto"
+                                 ToolTip="大消息的正文折叠着，双击展开或收起" />
                     </Grid>
                 </Border>
             </Grid>

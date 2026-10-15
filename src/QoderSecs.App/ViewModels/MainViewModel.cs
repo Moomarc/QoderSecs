@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Xml;
@@ -20,6 +21,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 {
     /// <summary>自动回复下拉框里代表「没有」的那一项。XML 里的表示是整个 AutoReply 元素不存在。</summary>
     private const string NoAutoReply = "（不自动回复）";
+
+    /// <summary>详情区一次最多灌这么多字符，再多 TextBox 就画不动了；剩下的指路到 sml.log。</summary>
+    private const int DetailCharacterCap = 512 * 1024;
+
+    /// <summary>SML 预览的上限，同样是 TextBox 画不动的问题；超过就只显示一句说明。</summary>
+    private const int SmlPreviewCharacterCap = 256 * 1024;
 
     private readonly ProfileStore _profileStore;
     private readonly HsmsLink _link = new();
@@ -46,7 +53,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private bool _messageWBit;
     private string _messageAutoReply = NoAutoReply;
     private IReadOnlyList<string> _autoReplyOptions = [NoAutoReply];
-    private string _profileName = string.Empty;
     private EndpointRole _role;
     private ConnectionMode _mode;
     private string _ipAddress = string.Empty;
@@ -175,6 +181,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>
     /// SML 页签的预览。转不出来时把原因直接写进预览框——
     /// 值不合法禁止发送这条规则，在发送做出来之前先在这里看得见。
+    /// 大 PP body 不生成正文，预览框装不下几十兆文本。
     /// </summary>
     public string SmlPreviewText
     {
@@ -185,14 +192,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 return string.Empty;
             }
 
-            return SmlConverter.TryToSml(SelectedMessage, out var sml, out var error)
+            return SmlConverter.TryToPreviewSml(SelectedMessage, SmlPreviewCharacterCap, out var sml, out var error)
                 ? sml
                 : $"这条消息现在转不成 SML，发送会被拦下：{error}";
         }
     }
 
     public bool SmlPreviewHasError =>
-        SelectedMessage is not null && !SmlConverter.TryToSml(SelectedMessage, out _, out _);
+        SelectedMessage is not null && !SmlConverter.TryValidate(SelectedMessage, out _);
 
     public string PasteSmlText
     {
@@ -251,18 +258,95 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 _selectedRecord.PropertyChanged -= OnSelectedRecordChanged;
             }
 
+            _detailLoad?.Cancel();
+            _detailLoad = null;
             _selectedRecord = value;
+            _detailExpanded = false;
             if (value is not null)
             {
                 value.PropertyChanged += OnSelectedRecordChanged;
             }
 
             OnPropertyChanged();
-            OnPropertyChanged(nameof(RecordDetail));
+            RecordDetail = value is null ? "选中一条记录看详情" : value.DetailText;
         }
     }
 
-    public string RecordDetail => SelectedRecord?.DetailText ?? "选中一条记录看详情";
+    private string _recordDetail = "选中一条记录看详情";
+    private bool _detailExpanded;
+    private CancellationTokenSource? _detailLoad;
+
+    public string RecordDetail
+    {
+        get => _recordDetail;
+        private set => SetProperty(ref _recordDetail, value);
+    }
+
+    /// <summary>
+    /// 大消息正文默认折叠，双击详情区展开或收起。展开时从 sml.log 分段读，
+    /// 每读一页就刷新一次，界面跟着往下滚；正文太大的时候不会一次性塞进内存外的控件。
+    /// </summary>
+    public async Task ToggleDetailExpandAsync()
+    {
+        if (_selectedRecord is not { } record || record.Sml is not null)
+        {
+            return;
+        }
+
+        _detailLoad?.Cancel();
+        _detailLoad = null;
+
+        var header = $"时间     {record.TimeText}{Environment.NewLine}{Environment.NewLine}";
+
+        if (_detailExpanded)
+        {
+            _detailExpanded = false;
+            RecordDetail = record.DetailText;
+            return;
+        }
+
+        if (record.SmlSequence is not { } sequence || _link.Log is not { } log)
+        {
+            RecordDetail = header + "这次会话的日志已经关闭，正文读不出来了。";
+            return;
+        }
+
+        if (!log.TryGetSmlLocation(sequence, out var location))
+        {
+            RecordDetail = header + "正文还在写盘，稍后再展开。";
+            return;
+        }
+
+        _detailExpanded = true;
+        var cancellation = (_detailLoad = new CancellationTokenSource()).Token;
+        RecordDetail = header + "正在读取 sml.log…";
+        try
+        {
+            // 只往界面里灌这么多：10MB 的 B 展开成 SML 有三十兆，TextBox 装不下也画不动。
+            var builder = new StringBuilder(header);
+            await using var reader = await log.OpenBlockReaderAsync(location, cancellation);
+            while (builder.Length < DetailCharacterCap && await reader.ReadPageAsync(cancellation) is { } page)
+            {
+                builder.Append(page);
+                RecordDetail = builder.ToString();
+            }
+
+            if (builder.Length >= DetailCharacterCap)
+            {
+                RecordDetail = builder.Append(
+                    $"{Environment.NewLine}…… 这里只显示前 {DetailCharacterCap / 1024} KB，" +
+                    $"完整正文在 {log.SmlLogPath}").ToString();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // 换了选中或收起：这次读取作废，新的选中会重写详情。
+        }
+        catch (IOException exception)
+        {
+            RecordDetail = header + $"读 sml.log 失败：{exception.Message}";
+        }
+    }
 
     public ProfileItemViewModel? SelectedProfile
     {
@@ -284,12 +368,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     public bool HasSelectedProfile => SelectedProfile is not null;
-
-    public string ProfileName
-    {
-        get => _profileName;
-        set => SetEditorProperty(ref _profileName, value);
-    }
 
     public EndpointRole Role
     {
@@ -496,7 +574,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 profiles = [defaultProfile];
             }
 
-            foreach (var profile in profiles.OrderBy(profile => profile.Name))
+            foreach (var profile in profiles.OrderBy(profile => profile.Label, StringComparer.Ordinal))
             {
                 Profiles.Add(new ProfileItemViewModel(
                     profile,
@@ -569,7 +647,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
             if (!ProfileLease.TryAcquire(profile.Id, out var lease))
             {
-                StatusMessage = $"「{profile.Name}」正被另一个实例使用。";
+                StatusMessage = $"「{profile.Label}」正被另一个实例使用。";
                 return;
             }
 
@@ -659,7 +737,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private void OnSelectedRecordChanged(object? sender, PropertyChangedEventArgs e)
     {
-        OnPropertyChanged(nameof(RecordDetail));
+        if (_detailExpanded || _selectedRecord is not { } record)
+        {
+            return;
+        }
+
+        if (e.PropertyName is nameof(CommunicationRecord.Status) or nameof(CommunicationRecord.SmlByteLength))
+        {
+            RecordDetail = record.DetailText;
+        }
     }
 
     /// <summary>Secs4Net 的收发回调在它自己的线程上，集合和绑定只能回到 UI 线程改。</summary>
@@ -1161,7 +1247,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            ProfileName = profile.Name;
             Role = profile.Role;
             Mode = profile.Mode;
             IpAddress = profile.IpAddress;
@@ -1252,7 +1337,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         profile = item.Profile with
         {
-            Name = ProfileName,
             Role = Role,
             Mode = Mode,
             IpAddress = IpAddress,
@@ -1296,7 +1380,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
 
             item.Update(profile);
-            StatusMessage = $"已保存配置：{profile.Name}";
+            StatusMessage = $"已保存配置：{profile.Label}";
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

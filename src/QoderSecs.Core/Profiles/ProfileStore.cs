@@ -5,7 +5,8 @@ namespace QoderSecs.Core.Profiles;
 
 public sealed class ProfileStore
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    /// <summary>配置文件的读写格式；会话目录里的 effective-profile.json 也用这一份。</summary>
+    internal static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
         Converters = { new JsonStringEnumConverter() }

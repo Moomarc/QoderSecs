@@ -206,7 +206,7 @@ public sealed class TranscriptCorrelatorTests
     }
 
     [TestMethod]
-    public void DetailTextListsEveryFieldAndEndsWithTheSml()
+    public void DetailTextIsTimePlusTheSmlWithoutRepeatingTheListColumns()
     {
         var correlator = new TranscriptCorrelator();
         var request = correlator.RecordOutbound(Header(1, 1, true, "远程命令"), 0x09, "<S1F1W />", T0);
@@ -214,12 +214,24 @@ public sealed class TranscriptCorrelatorTests
 
         var detail = request.DetailText;
 
-        StringAssert.Contains(detail, "方向     发出");
-        StringAssert.Contains(detail, "消息     S1F1W 远程命令");
-        StringAssert.Contains(detail, "系统字节 00000009");
-        StringAssert.Contains(detail, "状态     收到回复");
-        StringAssert.Contains(detail, "耗时     45 ms");
+        StringAssert.StartsWith(detail, $"时间     {request.TimeText}");
         StringAssert.EndsWith(detail, "<S1F1W />");
+        // 方向、消息、SystemBytes、状态列表那一行都有，详情里不重复。
+        StringAssert.DoesNotMatch(detail, new System.Text.RegularExpressions.Regex("方向|系统字节|状态"));
+    }
+
+    [TestMethod]
+    public void DetailTextFoldsTheBodyWhenItOnlyLivesInTheLog()
+    {
+        var correlator = new TranscriptCorrelator();
+        var record = correlator.RecordInbound(Header(6, 11, false), 0x0B, null, T0);
+        record.SmlSequence = 7;
+        record.SmlByteLength = 20 * 1024 * 1024;
+
+        var detail = record.DetailText;
+
+        StringAssert.Contains(detail, "sml.log");
+        StringAssert.Contains(detail, "20.00 MB");
     }
 
     [TestMethod]
@@ -230,6 +242,39 @@ public sealed class TranscriptCorrelatorTests
 
         Assert.AreEqual("S2F41", record.MessageText);
         Assert.AreEqual("收到", record.DirectionText);
+    }
+
+    /// <summary>断线时还挂着的记录要落到终态，不然界面上永远显示「等待回复」。</summary>
+    [TestMethod]
+    public void ClearPendingMarksTheStillWaitingRecordsAsLinkClosed()
+    {
+        var correlator = new TranscriptCorrelator();
+        var outbound = correlator.RecordOutbound(Header(1, 1, true), 0x01, "<S1F1W />", T0);
+        var inbound = correlator.RecordInbound(Header(2, 41, true), 0x02, "<S2F41W />", T0);
+        Assert.AreEqual(RecordStatus.AwaitingSecondary, outbound.Status);
+        Assert.AreEqual(RecordStatus.AwaitingReply, inbound.Status);
+
+        correlator.ClearPending();
+
+        Assert.AreEqual(RecordStatus.LinkClosed, outbound.Status);
+        Assert.AreEqual("连接已断开", outbound.StatusText);
+        Assert.AreEqual(RecordStatus.LinkClosed, inbound.Status);
+    }
+
+    /// <summary>同一条请求只认一次迟到回复，第二条要报成无人等待，配对表也不能一直攒着。</summary>
+    [TestMethod]
+    public void SecondLateSecondaryForTheSameRequestIsAnOrphan()
+    {
+        var correlator = new TranscriptCorrelator();
+        var request = correlator.RecordOutbound(Header(1, 1, true), 0x05, "<S1F1W />", T0);
+        correlator.MarkTimedOut(0x05, T0.AddSeconds(1));
+
+        var first = correlator.RecordInbound(Header(1, 2, false), 0x05, "S1F2", T0.AddSeconds(2));
+        var second = correlator.RecordInbound(Header(1, 2, false), 0x05, "S1F2", T0.AddSeconds(3));
+
+        Assert.AreEqual(RecordStatus.LateSecondary, first.Status);
+        Assert.AreEqual(RecordStatus.OrphanSecondary, second.Status);
+        Assert.AreEqual(RecordStatus.TimedOut, request.Status);
     }
 
     private static SecsHeader Header(int stream, int function, bool replyExpected, string? name = null) =>

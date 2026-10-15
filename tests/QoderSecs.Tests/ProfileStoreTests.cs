@@ -74,4 +74,36 @@ public sealed class ProfileStoreTests
 
         Assert.HasCount(3, errors);
     }
+
+    /// <summary>配置没有名字，界面上靠参数拼出来的标签区分。</summary>
+    [TestMethod]
+    public void LabelIdentifiesAProfileByItsParameters()
+    {
+        var profile = ConnectionProfile.CreateDefault() with
+        {
+            Role = EndpointRole.Equipment,
+            Mode = ConnectionMode.Passive,
+            Port = 5050
+        };
+
+        Assert.AreEqual("Equipment Passive 127.0.0.1:5050", profile.Label);
+    }
+
+    /// <summary>已经存在的配置文件里还带着 Name，读的时候要当没看见，不能因此报错。</summary>
+    [TestMethod]
+    public async Task LoadIgnoresTheNameFieldLeftOverFromOlderFiles()
+    {
+        var store = new ProfileStore(_testDirectory);
+        var profile = ConnectionProfile.CreateDefault();
+        await store.SaveAsync(profile);
+
+        var path = Directory.EnumerateFiles(_testDirectory, "*.json").Single();
+        var json = await File.ReadAllTextAsync(path);
+        await File.WriteAllTextAsync(path, json.Replace("\"Id\":", "\"Name\": \"HOST-测试\",\n  \"Id\":", StringComparison.Ordinal));
+
+        var loaded = await store.LoadAllAsync();
+
+        Assert.HasCount(1, loaded);
+        Assert.AreEqual(profile, loaded[0]);
+    }
 }

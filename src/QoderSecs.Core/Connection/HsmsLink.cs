@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Options;
 using QoderSecs.Core.Messages;
 using QoderSecs.Core.Profiles;
@@ -28,6 +30,15 @@ public sealed class HsmsLink : IAsyncDisposable
 
     /// <summary>当前消息库。界面载入新文件时会整份换掉实例，所以每次要回复时现取。</summary>
     public Func<MessageLibrary?>? LibraryProvider { get; set; }
+
+    /// <summary>本次连接的磁盘日志；连接时创建，断开时关闭。没连接时为 null。</summary>
+    public TranscriptLog? Log { get; private set; }
+
+    /// <summary>
+    /// 会话日志目录怎么来。默认放在 exe 同目录的 data/logs 下按配置和进程区分；
+    /// 测试用它指到临时目录。
+    /// </summary>
+    public Func<ConnectionProfile, string>? SessionDirectoryFactory { get; set; }
 
     public LinkPhase Phase { get; private set; } = LinkPhase.Offline;
 
@@ -67,6 +78,18 @@ public sealed class HsmsLink : IAsyncDisposable
         try
         {
             var holder = Options.Create(options);
+            var sessionDirectory = SessionDirectoryFactory?.Invoke(profile)
+                ?? new AppDataPaths(AppContext.BaseDirectory).CreateSessionDirectory(
+                    profile.Id,
+                    DateTimeOffset.Now,
+                    Environment.ProcessId);
+            var log = TranscriptLog.Open(sessionDirectory);
+            Log = log;
+            WriteEffectiveProfile(sessionDirectory, profile);
+            log.EnqueueDetail(
+                $"会话开始 角色={profile.Role} 模式={profile.Mode} " +
+                $"地址={profile.IpAddress}:{profile.Port} DeviceId={profile.DeviceId} T3={profile.T3Seconds}s");
+
             var logger = new TranscriptLogger(this);
             var connection = new HsmsConnection(holder, logger);
             var gem = new SecsGem(holder, connection, logger);
@@ -86,6 +109,14 @@ public sealed class HsmsLink : IAsyncDisposable
         }
         catch (Exception ex)
         {
+            var failedLog = Log;
+            Log = null;
+            if (failedLog is not null)
+            {
+                failedLog.EnqueueDetail($"会话开始失败：{ex.Message}");
+                failedLog.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            }
+
             _ = DisconnectQuietlyAsync();
             throw new InvalidOperationException(DescribeStartFailure(profile, ex), ex);
         }
@@ -111,6 +142,14 @@ public sealed class HsmsLink : IAsyncDisposable
             _slotTaken = false;
             _inboundRequests.Clear();
             Profile = null;
+        }
+
+        var closingLog = Log;
+        Log = null;
+        if (closingLog is not null)
+        {
+            closingLog.EnqueueDetail("会话结束");
+            await closingLog.DisposeAsync().ConfigureAwait(false);
         }
 
         if (connection is null)
@@ -175,7 +214,9 @@ public sealed class HsmsLink : IAsyncDisposable
             SecsMessage? reply;
             try
             {
-                reply = await gem.SendAsync(message, cancellation).ConfigureAwait(false);
+                // 编码和出站回调都在 gem.SendAsync 的同步段里跑，大消息的 SML 落盘也在那里，
+                // 所以整段扔到线程池上：界面调进来时不能被这条消息的体积卡住。
+                reply = await Task.Run(() => gem.SendAsync(message, cancellation), cancellation).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is SecsException or OperationCanceledException or ObjectDisposedException)
             {
@@ -188,9 +229,12 @@ public sealed class HsmsLink : IAsyncDisposable
                 if (exception.Message.Contains("T3", StringComparison.OrdinalIgnoreCase) && systemBytes is { } timedOut)
                 {
                     Transcript.MarkTimedOut(timedOut, DateTimeOffset.Now);
+                    Log?.EnqueueDetail(
+                        $"T3 超时 {header.Signature} sys={timedOut:X8}：等待回复超过 {Profile?.T3Seconds ?? 0} 秒");
                     return $"{header.Signature} 等待回复超时（T3 {Profile?.T3Seconds ?? 0} 秒）。";
                 }
 
+                Log?.EnqueueDetail($"发送失败 {header.Signature}：{exception.Message}");
                 return $"{header.Signature} 发送失败：{exception.Message}";
             }
 
@@ -233,6 +277,12 @@ public sealed class HsmsLink : IAsyncDisposable
             ? $"无法在 {profile.IpAddress}:{profile.Port} 监听：{ex.Message}"
             : $"无法连接 {profile.IpAddress}:{profile.Port}：{ex.Message}";
 
+    /// <summary>把这次连接真正生效的参数抄进会话目录，事后看日志不用猜当时是怎么配的。</summary>
+    private static void WriteEffectiveProfile(string sessionDirectory, ConnectionProfile profile) =>
+        File.WriteAllText(
+            Path.Combine(sessionDirectory, "effective-profile.json"),
+            JsonSerializer.Serialize(profile, ProfileStore.JsonOptions));
+
     private void OnConnectionChanged(object? sender, ConnectionState state)
     {
         var phase = state switch
@@ -259,6 +309,7 @@ public sealed class HsmsLink : IAsyncDisposable
             Phase = phase;
         }
 
+        Log?.EnqueueDetail($"连接状态 {phase}");
         PhaseChanged?.Invoke(this, phase);
     }
 
@@ -293,10 +344,22 @@ public sealed class HsmsLink : IAsyncDisposable
         }
 
         var systemBytes = TakeInboundSystemBytes(primary);
+        var signature = $"S{primary.S}F{primary.F}W";
         var library = LibraryProvider?.Invoke();
         var target = library is null ? null : AutoReplyResolver.FindTarget(library, primary.S, primary.F);
-        if (target is null || !SmlConverter.TryToMessage(target, replyExpected: false, out var reply, out _))
+        if (target is null)
         {
+            Log?.EnqueueDetail(
+                $"未自动回复 收到 {signature} sys={systemBytes?.ToString("X8") ?? "-"}：库里没给 S{primary.S}F{primary.F} 配 AutoReply");
+            MarkAutoReplySkipped(systemBytes);
+            return;
+        }
+
+        if (!SmlConverter.TryToMessage(target, replyExpected: false, out var reply, out _))
+        {
+            Log?.EnqueueDetail(
+                $"未自动回复 收到 {signature} sys={systemBytes?.ToString("X8") ?? "-"}：" +
+                $"AutoReply 指向的「{target.Name}」转不成可发送的消息");
             MarkAutoReplySkipped(systemBytes);
             return;
         }
@@ -307,12 +370,22 @@ public sealed class HsmsLink : IAsyncDisposable
             {
                 if (!await request.TryReplyAsync(reply, cancellation).ConfigureAwait(false))
                 {
+                    Log?.EnqueueDetail(
+                        $"未自动回复 收到 {signature} sys={systemBytes?.ToString("X8") ?? "-"}：" +
+                        $"回复没发出去（对端已经回过或连接已关闭）");
                     MarkAutoReplySkipped(systemBytes);
+                    return;
                 }
+
+                Log?.EnqueueDetail(
+                    $"自动回复 收到 {signature} sys={systemBytes?.ToString("X8") ?? "-"}：" +
+                    $"按库里 S{primary.S}F{primary.F} 的 AutoReply 配置发出「{target.Name}」（同 sys）");
             }
             catch (Exception exception) when (exception is SecsException or OperationCanceledException or ObjectDisposedException)
             {
                 // 对端已经走了或正在断开：回不出去不是错误，记录标成未自动回复就够了。
+                Log?.EnqueueDetail(
+                    $"未自动回复 收到 {signature} sys={systemBytes?.ToString("X8") ?? "-"}：发送异常 {exception.Message}");
                 MarkAutoReplySkipped(systemBytes);
             }
         }
@@ -337,17 +410,53 @@ public sealed class HsmsLink : IAsyncDisposable
     private void Record(SecsDirection direction, int systemBytes, SecsMessage message)
     {
         var header = new SecsHeader(message.S, message.F, message.ReplyExpected, message.Name);
-        string sml;
+        var at = DateTimeOffset.Now;
+        var log = Log;
+
+        string? inline = null;
+        long? sequence = null;
+        long byteLength;
+
+        // 估算、格式化、落盘全在 Secs4Net 的收发线程上：这里抛出去会把连接一起带崩，
+        // 所以大 PP body 出了任何问题都只降级成一条没有正文的记录。
         try
         {
-            sml = SmlConverter.ToSml(message);
+            var estimate = SmlConverter.EstimateTextBytes(message);
+            if (estimate <= TranscriptLog.InlineLimit)
+            {
+                inline = SafeToSml(header, message);
+                byteLength = Encoding.UTF8.GetByteCount(inline);
+                if (log is not null)
+                {
+                    sequence = log.EnqueueInlineSml(direction, systemBytes, header, inline);
+                }
+            }
+            else if (log is null)
+            {
+                // 没有日志可落盘时也不生成整份正文：几十兆文本进了记录再进详情框，界面照样画不动。
+                byteLength = estimate;
+                inline = $"{header.Signature} 正文约 {SmlConverter.SizeText(estimate)}，这次会话没开日志，正文不留存。";
+            }
+            else if (log.WriteSmlBlocking(direction, systemBytes, header, message) is { } written)
+            {
+                // 大消息不在内存里留正文：在收发线程上流式写进 sml.log，记录只拿序号和精确长度。
+                sequence = written.Sequence;
+                byteLength = written.ByteLength;
+            }
+            else
+            {
+                byteLength = estimate;
+                inline = $"{header.Signature} 正文约 {SmlConverter.SizeText(estimate)}，没能写进 sml.log，原因见 detail.log。";
+            }
         }
-        catch (Exception ex)
+        catch (Exception exception)
         {
-            sml = $"{header.Signature} 无法转成 SML：{ex.Message}";
+            sequence = null;
+            byteLength = 0;
+            inline = $"{header.Signature} 正文没能记下来：{exception.Message}";
+            log?.EnqueueDetail($"{direction} {header.Signature} sys={systemBytes:X8} 正文处理失败：{exception}");
         }
 
-        var at = DateTimeOffset.Now;
         if (direction == SecsDirection.Out)
         {
             lock (_gate)
@@ -358,7 +467,7 @@ public sealed class HsmsLink : IAsyncDisposable
                 }
             }
 
-            Transcript.RecordOutbound(header, systemBytes, sml, at);
+            AttachLogDetails(Transcript.RecordOutbound(header, systemBytes, inline, at), sequence, byteLength);
         }
         else
         {
@@ -370,8 +479,40 @@ public sealed class HsmsLink : IAsyncDisposable
                 }
             }
 
-            Transcript.RecordInbound(header, systemBytes, sml, at);
+            AttachLogDetails(Transcript.RecordInbound(header, systemBytes, inline, at), sequence, byteLength);
         }
+    }
+
+    private static string SafeToSml(SecsHeader header, SecsMessage message)
+    {
+        try
+        {
+            return SmlConverter.ToSml(message);
+        }
+        catch (Exception ex)
+        {
+            return $"{header.Signature} 无法转成 SML：{ex.Message}";
+        }
+    }
+
+    /// <summary>把日志位置和状态变化挂到记录上：位置供详情读盘，状态变化写进 detail.log。</summary>
+    private void AttachLogDetails(CommunicationRecord record, long? sequence, long byteLength)
+    {
+        record.SmlSequence = sequence;
+        record.SmlByteLength = byteLength;
+
+        Log?.EnqueueDetail(
+            $"{record.DirectionText} {record.MessageText} sys={record.SystemBytesText} 状态={record.StatusText}");
+        record.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(CommunicationRecord.Status) or nameof(CommunicationRecord.ElapsedMilliseconds))
+            {
+                Log?.EnqueueDetail(
+                    $"{record.DirectionText} {record.MessageText} sys={record.SystemBytesText} " +
+                    $"状态={record.StatusText}" +
+                    (record.ElapsedMilliseconds is { } ms ? $" 耗时={ms}ms" : string.Empty));
+            }
+        };
     }
 
     private sealed class TranscriptLogger(HsmsLink link) : ISecsGemLogger
@@ -384,21 +525,18 @@ public sealed class HsmsLink : IAsyncDisposable
         {
         }
 
-        public void Warning(string msg)
-        {
-        }
+        public void Warning(string msg) => link.Log?.EnqueueDetail($"警告 {msg}");
 
-        public void Error(string msg)
-        {
-        }
+        public void Error(string msg) => link.Log?.EnqueueDetail($"异常 {msg}");
 
-        public void Error(string msg, Exception ex)
-        {
-        }
+        public void Error(string msg, Exception ex) =>
+            link.Log?.EnqueueDetail($"异常 {msg}：{ex.GetType().Name} {ex.Message}");
 
-        public void Error(string msg, SecsMessage? message, Exception? ex)
-        {
-        }
+        public void Error(string msg, SecsMessage? message, Exception? ex) =>
+            link.Log?.EnqueueDetail(
+                $"异常 {msg}" +
+                (message is null ? string.Empty : $" S{message.S}F{message.F}") +
+                (ex is null ? string.Empty : $"：{ex.GetType().Name} {ex.Message}"));
 
         public void MessageIn(SecsMessage msg, int id) => link.Record(SecsDirection.In, id, msg);
 

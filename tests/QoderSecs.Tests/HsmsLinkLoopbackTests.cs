@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Extensions.Options;
 using QoderSecs.Core.Connection;
 using QoderSecs.Core.Messages;
@@ -359,6 +361,114 @@ public sealed class HsmsLinkLoopbackTests
         Assert.AreEqual(outbound.SystemBytes, inbound.LinkedSystemBytes);
     }
 
+    /// <summary>
+    /// 规格 §8：1MB 的 B 数据双向收发。正文不许留在记录里，只许留在 sml.log，
+    /// 而且读回来要和一次性生成的 SML 一模一样。
+    /// </summary>
+    [TestMethod]
+    public async Task OneMegabyteBinaryTravelsBothDirectionsAndIsLoggedWhole()
+    {
+        var directory = NewSessionDirectory();
+        try
+        {
+            await using var server = new HsmsLink { SessionDirectoryFactory = _ => directory };
+            var records = Watch(server);
+            server.Connect(LargeTransfer(Passive(ReservePort())));
+
+            await using var peer = await SecsPeer.ConnectAsync("127.0.0.1", PortOf(server));
+            peer.StartCollecting();
+            await WaitFor("本端就绪", () => server.Phase == LinkPhase.Online);
+
+            var payload = Pattern(1024 * 1024);
+
+            using (var message = new SecsMessage(6, 11, replyExpected: false) { SecsItem = Item.B(payload) })
+            {
+                await peer.SendAsync(message);
+            }
+
+            var inbound = await TakeAsync(records, 120_000);
+            Assert.AreEqual("S6F11", inbound.Signature);
+            Assert.AreEqual(SecsDirection.In, inbound.Direction);
+            AssertIsFolded(inbound);
+            Assert.AreEqual(HashText(SmlOf(payload)), HashText(await ReadBlockAsync(server.Log!, inbound)));
+
+            using (var message = new SecsMessage(6, 11, replyExpected: false) { Name = "大数据", SecsItem = Item.B(payload) })
+            {
+                StringAssert.Contains(await server.SendAsync(message), "已发出 S6F11");
+            }
+
+            var outbound = await TakeAsync(records, 120_000);
+            Assert.AreEqual(SecsDirection.Out, outbound.Direction);
+            AssertIsFolded(outbound);
+            // 名称不进 SML：发出去的正文和收进来的那份完全相同。
+            Assert.AreEqual(HashText(SmlOf(payload)), HashText(await ReadBlockAsync(server.Log!, outbound)));
+
+            var received = TakeReceived(peer);
+            Assert.AreEqual(payload.Length, received.Length);
+            Assert.AreEqual(Convert.ToHexString(SHA256.HashData(payload)), received.Hash);
+
+            // 大正文不能把连接带崩：收发线程上真抛了异常，这里早就掉回 Retrying 了。
+            Assert.AreEqual(LinkPhase.Online, server.Phase);
+        }
+        finally
+        {
+            DeleteQuietly(directory);
+        }
+    }
+
+    /// <summary>
+    /// 规格 §8：10MB 的 B 数据双向收发。这一档只验证搬得动、正文没留在内存里、
+    /// 两个方向的日志正文一致；文本与 SML 逐字对齐由 1MB 那条测试保证。
+    /// </summary>
+    [TestMethod]
+    public async Task TenMegabyteBinaryTravelsBothDirections()
+    {
+        var directory = NewSessionDirectory();
+        try
+        {
+            await using var server = new HsmsLink { SessionDirectoryFactory = _ => directory };
+            var records = Watch(server);
+            server.Connect(LargeTransfer(Passive(ReservePort())));
+
+            await using var peer = await SecsPeer.ConnectAsync("127.0.0.1", PortOf(server));
+            peer.StartCollecting();
+            await WaitFor("本端就绪", () => server.Phase == LinkPhase.Online);
+
+            var payload = Pattern(10 * 1024 * 1024);
+
+            using (var message = new SecsMessage(6, 11, replyExpected: false) { SecsItem = Item.B(payload) })
+            {
+                await peer.SendAsync(message);
+            }
+
+            var inbound = await TakeAsync(records, 300_000);
+            AssertIsFolded(inbound);
+
+            using (var message = new SecsMessage(6, 11, replyExpected: false) { SecsItem = Item.B(payload) })
+            {
+                StringAssert.Contains(await server.SendAsync(message), "已发出 S6F11");
+            }
+
+            var outbound = await TakeAsync(records, 300_000);
+            AssertIsFolded(outbound);
+
+            var log = server.Log!;
+            Assert.AreEqual(await HashBlockAsync(log, inbound), await HashBlockAsync(log, outbound));
+            Assert.IsGreaterThan(payload.Length * 3L, BlockLength(log, inbound));
+
+            var received = TakeReceived(peer);
+            Assert.AreEqual(payload.Length, received.Length);
+            Assert.AreEqual(Convert.ToHexString(SHA256.HashData(payload)), received.Hash);
+
+            // 大正文不能把连接带崩：收发线程上真抛了异常，这里早就掉回 Retrying 了。
+            Assert.AreEqual(LinkPhase.Online, server.Phase);
+        }
+        finally
+        {
+            DeleteQuietly(directory);
+        }
+    }
+
     [TestMethod]
     public async Task SendingBeforeConnectIsRejected()
     {
@@ -407,7 +517,6 @@ public sealed class HsmsLinkLoopbackTests
         var options = SecsGemOptionsFactory.Create(new ConnectionProfile
         {
             Id = Guid.NewGuid().ToString("N"),
-            Name = "EQP-测试",
             Role = EndpointRole.Equipment,
             Mode = ConnectionMode.Passive,
             IpAddress = "127.0.0.1",
@@ -459,18 +568,117 @@ public sealed class HsmsLinkLoopbackTests
         return sink;
     }
 
-    private static Task<CommunicationRecord> TakeAsync(BlockingCollection<CommunicationRecord> records)
+    private static Task<CommunicationRecord> TakeAsync(BlockingCollection<CommunicationRecord> records) =>
+        TakeAsync(records, 5000);
+
+    private static Task<CommunicationRecord> TakeAsync(BlockingCollection<CommunicationRecord> records, int timeout)
     {
-        if (records.TryTake(out var record, 5000))
+        if (records.TryTake(out var record, timeout))
         {
             return Task.FromResult(record);
         }
 
-        throw new AssertFailedException("5 秒内没有收到通信记录。");
+        throw new AssertFailedException($"{timeout / 1000} 秒内没有收到通信记录。");
     }
 
-    private static async Task WaitFor(string what, Func<bool> condition)
+    /// <summary>大消息跑起来慢，定时器的余量也要跟着放大，不然测的是超时不是收发。</summary>
+    private static ConnectionProfile LargeTransfer(ConnectionProfile profile) => profile with
     {
+        T3Seconds = 60,
+        T5Seconds = 10,
+        T6Seconds = 30,
+        T7Seconds = 10,
+        T8Seconds = 30
+    };
+
+    private static string NewSessionDirectory() =>
+        Path.Combine(Path.GetTempPath(), "qodersecs-loopback-tests", Guid.NewGuid().ToString("N"));
+
+    private static void DeleteQuietly(string directory)
+    {
+        if (Directory.Exists(directory))
+        {
+            Directory.Delete(directory, true);
+        }
+    }
+
+    private static byte[] Pattern(int length)
+    {
+        var bytes = new byte[length];
+        for (var i = 0; i < length; i++)
+        {
+            bytes[i] = (byte)((i * 7) + 3);
+        }
+
+        return bytes;
+    }
+
+    private static string SmlOf(byte[] payload)
+    {
+        using var message = new SecsMessage(6, 11, replyExpected: false) { SecsItem = Item.B(payload) };
+        return SmlConverter.ToSml(message);
+    }
+
+    private static string HashText(string text) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.TrimEnd())));
+
+    /// <summary>大消息的记录只该带元数据：正文在 sml.log 里，展开时才读。</summary>
+    private static void AssertIsFolded(CommunicationRecord record)
+    {
+        Assert.IsNull(record.Sml, "大消息的正文不该留在记录里。");
+        Assert.IsNotNull(record.SmlSequence);
+        Assert.IsGreaterThan((long)TranscriptLog.InlineLimit, record.SmlByteLength ?? 0);
+        StringAssert.Contains(record.DetailText, "sml.log");
+    }
+
+    private static long BlockLength(TranscriptLog log, CommunicationRecord record)
+    {
+        Assert.IsTrue(log.TryGetSmlLocation(record.SmlSequence!.Value, out var location));
+        return location.Length;
+    }
+
+    private static async Task<string> ReadBlockAsync(TranscriptLog log, CommunicationRecord record)
+    {
+        Assert.IsTrue(log.TryGetSmlLocation(record.SmlSequence!.Value, out var location));
+        var text = new StringBuilder();
+        await using var reader = await log.OpenBlockReaderAsync(location);
+        string? page;
+        while ((page = await reader.ReadPageAsync()) is not null)
+        {
+            text.Append(page);
+        }
+
+        return text.ToString();
+    }
+
+    /// <summary>逐页算哈希，不把整段正文读进内存——10MB 的 B 展开成 SML 有三十兆。</summary>
+    private static async Task<string> HashBlockAsync(TranscriptLog log, CommunicationRecord record)
+    {
+        Assert.IsTrue(log.TryGetSmlLocation(record.SmlSequence!.Value, out var location));
+        var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        await using (var reader = await log.OpenBlockReaderAsync(location))
+        {
+            string? page;
+            while ((page = await reader.ReadPageAsync()) is not null)
+            {
+                hash.AppendData(Encoding.UTF8.GetBytes(page));
+            }
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    private static (int Length, string Hash) TakeReceived(SecsPeer peer)
+    {
+        if (peer.Received.TryTake(out var received, 300_000))
+        {
+            return received;
+        }
+
+        throw new AssertFailedException("5 分钟内对端没有收到消息。");
+    }
+
+    private static async Task WaitFor(string what, Func<bool> condition)    {
         for (var i = 0; i < 100 && !condition(); i++)
         {
             await Task.Delay(50);
@@ -485,7 +693,6 @@ public sealed class HsmsLinkLoopbackTests
     private static ConnectionProfile Passive(int port) => new()
     {
         Id = Guid.NewGuid().ToString("N"),
-        Name = "被动",
         Role = EndpointRole.Equipment,
         Mode = ConnectionMode.Passive,
         IpAddress = "127.0.0.1",
@@ -502,7 +709,6 @@ public sealed class HsmsLinkLoopbackTests
 
     private static ConnectionProfile Active(int port) => Passive(port) with
     {
-        Name = "主动",
         Role = EndpointRole.Host,
         Mode = ConnectionMode.Active
     };
@@ -522,6 +728,8 @@ public sealed class HsmsLinkLoopbackTests
         private readonly CancellationTokenSource _cts = new();
         private readonly HsmsConnection _connection;
         private readonly SecsGem _gem;
+
+        public BlockingCollection<(int Length, string Hash)> Received { get; } = new();
 
         private SecsPeer(HsmsConnection connection, SecsGem gem)
         {
@@ -577,6 +785,25 @@ public sealed class HsmsLinkLoopbackTests
                 // 本阶段不回复 W 请求，对端 T3 超时是预期结果。
             }
         }
+
+        /// <summary>把收到的每条 Primary 的正文大小和哈希收下来，用来验证大消息真的完整到了对端。</summary>
+        public void StartCollecting() =>
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await foreach (var request in _gem.GetPrimaryMessageAsync(_cts.Token))
+                    {
+                        using var primary = request.PrimaryMessage;
+                        var bytes = primary.SecsItem!.GetMemory<byte>();
+                        Received.Add((bytes.Length, Convert.ToHexString(SHA256.HashData(bytes.Span))));
+                    }
+                }
+                catch (Exception exception) when (exception is OperationCanceledException or ObjectDisposedException)
+                {
+                    // 对端释放时管线结束属于正常路径。
+                }
+            });
 
         /// <summary>把收到的每条 Primary 都回一条 Secondary，用来验证本端发出的 W 请求。</summary>
         public void StartReplying() =>

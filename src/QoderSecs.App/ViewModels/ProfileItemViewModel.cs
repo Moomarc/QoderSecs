@@ -14,9 +14,9 @@ public sealed class ProfileItemViewModel : ObservableObject
 
     public ConnectionProfile Profile => _profile;
 
-    public string Name => _profile.Name;
+    public string Label => _profile.Label;
 
-    public string DisplayName => IsAvailable ? Name : $"{Name}（另一实例使用中）";
+    public string DisplayName => IsAvailable ? Label : $"{Label}（另一实例使用中）";
 
     public bool IsAvailable { get; }
 
@@ -24,7 +24,7 @@ public sealed class ProfileItemViewModel : ObservableObject
     {
         _profile = profile;
         OnPropertyChanged(nameof(Profile));
-        OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(Label));
         OnPropertyChanged(nameof(DisplayName));
     }
 }

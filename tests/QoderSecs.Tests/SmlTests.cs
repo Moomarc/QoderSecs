@@ -122,6 +122,38 @@ public sealed class SmlTests
         StringAssert.StartsWith(Nl(sml), "'S1F1'");
     }
 
+    /// <summary>大 PP body 不进预览框：正文换成一句说明，界面才不会被几十兆文本拖死。</summary>
+    [TestMethod]
+    public void TryToPreviewSml_SkipsABodyThatIsTooBigForThePreviewBox()
+    {
+        var entry = Entry($"<Structure><B><Value>{string.Concat(Enumerable.Repeat("AB ", 2048))}</Value></B></Structure>");
+        const int cap = 4 * 1024;
+
+        Assert.IsTrue(SmlConverter.TryToPreviewSml(entry, cap, out var preview, out var error), error);
+        StringAssert.Contains(preview, "超过预览上限");
+        Assert.IsLessThan(cap, preview.Length, "说明本身必须比上限短得多，否则等于没截断");
+    }
+
+    /// <summary>没超上限的正文照旧给全文，粘贴、比对都还要靠它。</summary>
+    [TestMethod]
+    public void TryToPreviewSml_KeepsTheWholeBodyWhenItFits()
+    {
+        var entry = Entry("<Structure><B><Value>20 20 C3 50</Value></B></Structure>");
+
+        Assert.IsTrue(SmlConverter.TryToPreviewSml(entry, 4 * 1024, out var preview, out _));
+        Assert.IsTrue(SmlConverter.TryToSml(entry, out var full, out _));
+        Assert.AreEqual(full, preview);
+    }
+
+    /// <summary>发送可用性每敲一下都要判一次，判定不能靠生成正文。</summary>
+    [TestMethod]
+    public void TryValidate_ReportsTheSameProblemWithoutBuildingTheBody()
+    {
+        Assert.IsFalse(SmlConverter.TryValidate(Entry("<Structure><U4><Value>abc</Value></U4></Structure>"), out var error));
+        StringAssert.Contains(error!, "abc");
+        Assert.IsTrue(SmlConverter.TryValidate(Entry("<Structure><B><Value>01 02</Value></B></Structure>"), out _));
+    }
+
     // ---------- 发送用消息 ----------
 
     [TestMethod]

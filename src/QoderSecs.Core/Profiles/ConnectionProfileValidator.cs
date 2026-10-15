@@ -13,15 +13,6 @@ public static class ConnectionProfileValidator
             errors.Add("配置 ID 无效。");
         }
 
-        if (string.IsNullOrWhiteSpace(profile.Name))
-        {
-            errors.Add("配置名称不能为空。");
-        }
-        else if (profile.Name.Length > 100)
-        {
-            errors.Add("配置名称不能超过 100 个字符。");
-        }
-
         if (!IPAddress.TryParse(profile.IpAddress, out _))
         {
             errors.Add("IP 地址无效。");

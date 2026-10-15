@@ -11,4 +11,9 @@
     <PackageReference Include="Secs4Net.Sml" Version="3.1.0" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- 日志序号这类字段只由连接层写，测试要直接摆出折叠态。 -->
+    <InternalsVisibleTo Include="QoderSecs.Tests" />
+  </ItemGroup>
+
 </Project>
