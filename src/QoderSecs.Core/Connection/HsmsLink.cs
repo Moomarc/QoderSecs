@@ -12,6 +12,7 @@ namespace QoderSecs.Core.Connection;
 public sealed class HsmsLink : IAsyncDisposable
 {
     private readonly object _gate = new();
+    private bool _slotTaken;
     private CancellationTokenSource? _cts;
     private HsmsConnection? _connection;
     private SecsGem? _gem;
@@ -31,7 +32,7 @@ public sealed class HsmsLink : IAsyncDisposable
         {
             lock (_gate)
             {
-                return _connection is null;
+                return !_slotTaken;
             }
         }
     }
@@ -40,40 +41,45 @@ public sealed class HsmsLink : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(profile);
 
+        // 参数错误应该在占用连接之前报出来。
         var options = SecsGemOptionsFactory.Create(profile);
-        var holder = Options.Create(options);
-        var logger = new TranscriptLogger(this);
-        var connection = new HsmsConnection(holder, logger);
-        var gem = new SecsGem(holder, connection, logger);
-        var cts = new CancellationTokenSource();
 
         lock (_gate)
         {
-            if (_connection is not null)
+            if (_slotTaken)
             {
-                gem.Dispose();
-                connection.DisposeAsync().AsTask().GetAwaiter().GetResult();
                 throw new InvalidOperationException("当前已经有一条连接，请先断开。");
             }
 
-            connection.ConnectionChanged += OnConnectionChanged;
-            _connection = connection;
-            _gem = gem;
-            _cts = cts;
-            Profile = profile;
+            // Passive 模式在 HsmsConnection 构造时就会绑定端口，所以要先占位。
+            _slotTaken = true;
         }
 
         try
         {
+            var holder = Options.Create(options);
+            var logger = new TranscriptLogger(this);
+            var connection = new HsmsConnection(holder, logger);
+            var gem = new SecsGem(holder, connection, logger);
+            var cts = new CancellationTokenSource();
+
+            connection.ConnectionChanged += OnConnectionChanged;
+            lock (_gate)
+            {
+                _connection = connection;
+                _gem = gem;
+                _cts = cts;
+                Profile = profile;
+            }
+
             connection.Start(cts.Token);
+            _receiveTask = Task.Run(() => PumpAsync(gem, cts.Token), CancellationToken.None);
         }
         catch (Exception ex)
         {
-            _ = DisconnectAsync();
+            _ = DisconnectQuietlyAsync();
             throw new InvalidOperationException(DescribeStartFailure(profile, ex), ex);
         }
-
-        _receiveTask = Task.Run(() => PumpAsync(gem, cts.Token), CancellationToken.None);
     }
 
     public async ValueTask DisconnectAsync()
@@ -93,6 +99,7 @@ public sealed class HsmsLink : IAsyncDisposable
             _gem = null;
             _cts = null;
             _receiveTask = null;
+            _slotTaken = false;
             Profile = null;
         }
 
@@ -124,6 +131,18 @@ public sealed class HsmsLink : IAsyncDisposable
     }
 
     public ValueTask DisposeAsync() => DisconnectAsync();
+
+    private async Task DisconnectQuietlyAsync()
+    {
+        try
+        {
+            await DisconnectAsync().ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Start 已经失败，这里的清理异常不携带额外信息，真正的原因由 Start 的异常给出。
+        }
+    }
 
     private static string DescribeStartFailure(ConnectionProfile profile, Exception ex) =>
         profile.Mode == ConnectionMode.Passive
