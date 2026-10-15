@@ -61,6 +61,31 @@ public sealed class LibraryFileTests
                 original.Messages[i].Structure?.ToString(SaveOptions.None),
                 loaded.Messages[i].Structure?.ToString(SaveOptions.None));
         }
+
+        Assert.AreEqual(0, Directory.EnumerateFiles(_testDirectory, "*.tmp").Count(), "临时文件必须被替换掉");
+    }
+
+    /// <summary>导出默认覆盖回导入的那个文件，替换失败时不能把原来那份也毁掉。</summary>
+    [TestMethod]
+    public async Task FailedOverwriteLeavesThePreviousLibraryIntact()
+    {
+        var path = PathOf("locked.sxml");
+        await LibraryFile.SaveAsync(Fixture(), path);
+        var before = await File.ReadAllTextAsync(path);
+
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+        try
+        {
+            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(
+                () => LibraryFile.SaveAsync(Fixture(), path));
+        }
+        finally
+        {
+            File.SetAttributes(path, FileAttributes.Normal);
+        }
+
+        Assert.AreEqual(before, await File.ReadAllTextAsync(path), "原文件必须原样还在");
+        Assert.AreEqual(0, Directory.EnumerateFiles(_testDirectory, "*.tmp").Count(), "临时文件要清掉");
     }
 
     [TestMethod]

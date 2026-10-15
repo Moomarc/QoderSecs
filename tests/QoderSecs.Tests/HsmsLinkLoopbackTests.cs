@@ -543,6 +543,36 @@ public sealed class HsmsLinkLoopbackTests
         StringAssert.Contains(error.Message, "已经有一条连接");
     }
 
+    /// <summary>
+    /// 重连要从空记录开始：界面在连接前会清空列表，关联器要是还挂着上一次会话的记录，
+    /// 那些行内 SML（每条最多 16KB）就一直回不到内存里。顺带验证断开时端口真的放掉了。
+    /// </summary>
+    [TestMethod]
+    public async Task ReconnectingStartsFromAnEmptyTranscript()
+    {
+        var port = ReservePort();
+        await using var server = new HsmsLink();
+        server.Connect(Passive(port));
+
+        await using var client = new HsmsLink();
+        client.Connect(Active(port));
+        await WaitFor("两端就绪", () => server.Phase == LinkPhase.Online && client.Phase == LinkPhase.Online);
+
+        using (var request = new SecsMessage(2, 41, replyExpected: false) { SecsItem = Item.U4(1) })
+        {
+            await client.SendAsync(request);
+        }
+
+        await WaitFor("第一次会话留下记录", () => server.Transcript.Records.Count > 0);
+
+        await client.DisconnectAsync();
+        await server.DisconnectAsync();
+        Assert.AreEqual(LinkPhase.Offline, server.Phase);
+
+        server.Connect(Passive(port));
+        Assert.IsEmpty(server.Transcript.Records);
+    }
+
     [TestMethod]
     public void OptionsMappingUsesProfileTimersAndMode()
     {

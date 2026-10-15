@@ -165,35 +165,40 @@ public sealed class TranscriptLog : IAsyncDisposable
     {
         await foreach (var job in _queue.Reader.ReadAllAsync().ConfigureAwait(false))
         {
-            if (job.Detail is { } detail)
-            {
-                await _detailWriter.WriteLineAsync(detail).ConfigureAwait(false);
-                await _detailWriter.FlushAsync().ConfigureAwait(false);
-                continue;
-            }
-
-            await _smlGate.WaitAsync().ConfigureAwait(false);
+            // 每一条都要兜住 IOException：漏出去 _pump 就死了，
+            // 无界队列会一直把日志堆在内存里，界面上看着正常，其实早就没在写盘了。
             try
             {
-                var location = await WriteBlockAsync(
-                        job.Sequence,
-                        job.Direction,
-                        job.SystemBytes,
-                        job.Header,
-                        job.Sml!)
-                    .ConfigureAwait(false);
-                lock (_locations)
+                if (job.Detail is { } detail)
                 {
-                    _locations[job.Sequence] = location;
+                    await _detailWriter.WriteLineAsync(detail).ConfigureAwait(false);
+                    await _detailWriter.FlushAsync().ConfigureAwait(false);
+                    continue;
+                }
+
+                await _smlGate.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    var location = await WriteBlockAsync(
+                            job.Sequence,
+                            job.Direction,
+                            job.SystemBytes,
+                            job.Header,
+                            job.Sml!)
+                        .ConfigureAwait(false);
+                    lock (_locations)
+                    {
+                        _locations[job.Sequence] = location;
+                    }
+                }
+                finally
+                {
+                    _smlGate.Release();
                 }
             }
             catch (IOException)
             {
-                // 磁盘写不进去时通信不能跟着停，丢掉这条正文即可。
-            }
-            finally
-            {
-                _smlGate.Release();
+                // 磁盘写不进去时通信不能跟着停，丢掉这一条即可。
             }
         }
     }
@@ -326,7 +331,20 @@ public sealed class SmlBlockReader : IAsyncDisposable
 
         var toRead = (int)Math.Min(_buffer.Length, _remaining);
         var read = await _stream.ReadAsync(_buffer.AsMemory(0, toRead), cancellation).ConfigureAwait(false);
-        _remaining -= read;
+        if (read == 0)
+        {
+            // 文件比记录里写的长度短：日志还在内存里没落盘，或者文件被截断过。
+            // 这种时候必须当成读完，否则每次都返回空页，调用方那个 while 循环永远出不来，CPU 跑满。
+            _remaining = 0;
+            if (_leftover.Length == 0)
+            {
+                return null;
+            }
+        }
+        else
+        {
+            _remaining -= read;
+        }
 
         var combined = _leftover.Length == 0
             ? _buffer.AsMemory(0, read)

@@ -16,11 +16,28 @@ public static class LibraryFile
         return MessageLibrary.Load(xml);
     }
 
+    /// <summary>
+    /// 导出是消息库唯一的持久化手段，而且界面上默认就是覆盖回导入的那个文件：
+    /// 直接往目标上写，写一半崩了或者磁盘满了，原来的库也一起毁了。
+    /// 所以先写临时文件，写成了再替换过去。
+    /// </summary>
     public static async Task SaveAsync(
         MessageLibrary library,
         string path,
         CancellationToken cancellationToken = default)
     {
-        await File.WriteAllTextAsync(path, library.Export(), NoBom, cancellationToken);
+        var temporaryPath = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            await File.WriteAllTextAsync(temporaryPath, library.Export(), NoBom, cancellationToken);
+            File.Move(temporaryPath, path, true);
+        }
+        finally
+        {
+            if (File.Exists(temporaryPath))
+            {
+                File.Delete(temporaryPath);
+            }
+        }
     }
 }

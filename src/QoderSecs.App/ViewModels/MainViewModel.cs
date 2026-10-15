@@ -28,6 +28,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>SML 预览的上限，同样是 TextBox 画不动的问题；超过就只显示一句说明。</summary>
     private const int SmlPreviewCharacterCap = 256 * 1024;
 
+    /// <summary>结构改动到刷新 SML 预览之间的等待。打字期间不断重建大消息，界面会跟不上手。</summary>
+    private const int StructureRefreshDelayMilliseconds = 250;
+
     /// <summary>状态点的颜色。冻结过的画刷可以跨线程给绑定用，不用每次新建。</summary>
     private static readonly Brush OnlineBrush = Frozen("#16A34A");
     private static readonly Brush PeerLostBrush = Frozen("#DC2626");
@@ -49,6 +52,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private MessageEntry? _selectedMessage;
     private readonly List<StructureNodeViewModel> _structureNodes = [];
     private StructureNodeViewModel? _selectedNode;
+    private CancellationTokenSource? _structureRefresh;
     private string _pasteSmlText = string.Empty;
     private bool _loadingMessageEditor;
     private bool _refreshingMessages;
@@ -337,8 +341,17 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             // 只往界面里灌这么多：10MB 的 B 展开成 SML 有三十兆，TextBox 装不下也画不动。
             var builder = new StringBuilder(header);
             await using var reader = await log.OpenBlockReaderAsync(location, cancellation);
-            while (builder.Length < DetailCharacterCap && await reader.ReadPageAsync(cancellation) is { } page)
+            while (builder.Length < DetailCharacterCap)
             {
+                var page = await reader.ReadPageAsync(cancellation);
+                if (page is null)
+                {
+                    break;
+                }
+
+                // 这一页可能是在选中已经换掉之后才读回来的。不先看一眼令牌，
+                // 上一条记录的正文就会盖到新选中的那条头上。
+                cancellation.ThrowIfCancellationRequested();
                 builder.Append(page);
                 RecordDetail = builder.ToString();
             }
@@ -572,7 +585,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         await SaveCurrentProfileAsync(CancellationToken.None);
     }
 
-    public void Dispose() => CancelScheduledSave();
+    public void Dispose()
+    {
+        CancelScheduledSave();
+        CancelStructureRefresh();
+    }
 
     /// <summary>关窗口时先落盘再断开，端口要还给系统。</summary>
     public async Task ShutdownAsync()
@@ -689,20 +706,36 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         });
     }
 
+    /// <summary>
+    /// 记录的状态和正文长度是在收发线程上改的，这个处理器也就在那个线程上跑。
+    /// 详情文本会牵动 MainWindow 里的滚动逻辑（直接碰 TextBox），必须回到 UI 线程再改，
+    /// 否则抛 InvalidOperationException，异常还会顺着收发回调把连接带崩。
+    /// </summary>
     private void OnSelectedRecordChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (_detailExpanded || _selectedRecord is not { } record)
+        if (e.PropertyName is not (nameof(CommunicationRecord.Status) or nameof(CommunicationRecord.SmlByteLength))
+            || sender is not CommunicationRecord record)
         {
             return;
         }
 
-        if (e.PropertyName is nameof(CommunicationRecord.Status) or nameof(CommunicationRecord.SmlByteLength))
+        OnUiThread(() =>
         {
+            // 排队期间选中可能已经换掉或者正文已经展开，别把旧的详情盖上去。
+            if (_detailExpanded || !ReferenceEquals(_selectedRecord, record))
+            {
+                return;
+            }
+
             RecordDetail = record.DetailText;
-        }
+        });
     }
 
-    /// <summary>Secs4Net 的收发回调在它自己的线程上，集合和绑定只能回到 UI 线程改。</summary>
+    /// <summary>
+    /// Secs4Net 的收发回调在它自己的线程上，集合和绑定只能回到 UI 线程改。
+    /// 用 BeginInvoke 不用 Invoke：Invoke 会把 UI 线程里的异常原样抛回收发回调，
+    /// 而回调里冒出去的异常会直接把 HSMS 连接带崩；顺便也不会被卡住的 UI 线程拖住收消息。
+    /// </summary>
     private static void OnUiThread(Action action)
     {
         var dispatcher = Application.Current?.Dispatcher;
@@ -712,7 +745,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        dispatcher.Invoke(action);
+        dispatcher.BeginInvoke(action);
     }
 
     private static Brush Frozen(string hex)
@@ -1008,12 +1041,79 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         StatusMessage = $"已用粘贴的 SML 覆盖 {updated.Signature} 的消息头和结构。";
     }
 
-    /// <summary>节点的名字或值改了：SML 预览要跟着变。</summary>
+    /// <summary>
+    /// 改一个节点的名字或值都要重建整条消息的 SML 预览和校验。
+    /// 实测 1MB 的 B 值一次要 40ms（预览）加 100ms（校验），还分配 17MB；
+    /// 边打字边重建界面就跟不上手了，所以停下来一会儿再刷一次。
+    /// </summary>
     internal void OnStructureEdited()
+    {
+        CancelStructureRefresh();
+        var cancellation = (_structureRefresh = new CancellationTokenSource()).Token;
+        _ = RaiseStructureNotificationsAfterDelayAsync(cancellation);
+    }
+
+    private async Task RaiseStructureNotificationsAfterDelayAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Delay(StructureRefreshDelayMilliseconds, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        RaiseStructureNotifications();
+    }
+
+    private void CancelStructureRefresh()
+    {
+        var cancellation = Interlocked.Exchange(ref _structureRefresh, null);
+        cancellation?.Cancel();
+        cancellation?.Dispose();
+    }
+
+    private void RaiseStructureNotifications()
     {
         OnPropertyChanged(nameof(SmlPreviewText));
         OnPropertyChanged(nameof(SmlPreviewHasError));
         SendCommand.RaiseCanExecuteChanged();
+    }
+
+    /// <summary>
+    /// 树整体重建而不是增量改：StructureNode 构造时就把子节点拍成快照，
+    /// 增量同步要自己维护两套树的对应关系，重建只要按 XElement 身份找回展开和选中状态。
+    /// </summary>
+    private void RefreshStructure()
+    {
+        // 这里马上就会重新算一遍预览，打字时挂着的那次延迟刷新可以撤掉。
+        CancelStructureRefresh();
+
+        var collapsed = _structureNodes
+            .Where(node => !node.IsExpanded)
+            .Select(node => node.Element)
+            .ToHashSet(ReferenceEqualityComparer.Instance);
+        var selected = SelectedNode?.Element;
+
+        _structureNodes.Clear();
+        StructureRootItems.Clear();
+
+        var root = SelectedMessage is null ? null : StructureNode.FromStructure(SelectedMessage.Structure);
+        if (root is not null)
+        {
+            StructureRootItems.Add(new StructureNodeViewModel(root, null, this));
+        }
+
+        foreach (var node in _structureNodes)
+        {
+            node.IsExpanded = !collapsed.Contains(node.Element);
+        }
+
+        SelectedNode = selected is null ? null : FindStructureNode(selected);
+        OnPropertyChanged(nameof(StructureHint));
+        RaiseStructureNotifications();
+        RaiseTreeCommandCanExecute();
     }
 
     /// <summary>把选中消息的属性抄到编辑条上。带 guard，避免加载又反过来触发提交。</summary>
@@ -1164,40 +1264,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private static bool TryParseHeaderField(string text, out int value) =>
         int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value)
         && value is >= 1 and <= 255;
-
-    /// <summary>
-    /// 树整体重建而不是增量改：StructureNode 构造时就把子节点拍成快照，
-    /// 增量同步要自己维护两套树的对应关系，重建只要按 XElement 身份找回展开和选中状态。
-    /// </summary>
-    private void RefreshStructure()
-    {
-        var collapsed = _structureNodes
-            .Where(node => !node.IsExpanded)
-            .Select(node => node.Element)
-            .ToList();
-        var selected = SelectedNode?.Element;
-
-        _structureNodes.Clear();
-        StructureRootItems.Clear();
-
-        var root = SelectedMessage is null ? null : StructureNode.FromStructure(SelectedMessage.Structure);
-        if (root is not null)
-        {
-            StructureRootItems.Add(new StructureNodeViewModel(root, null, this));
-        }
-
-        foreach (var node in _structureNodes)
-        {
-            node.IsExpanded = !collapsed.Contains(node.Element);
-        }
-
-        SelectedNode = selected is null ? null : FindStructureNode(selected);
-        OnPropertyChanged(nameof(StructureHint));
-        OnPropertyChanged(nameof(SmlPreviewText));
-        OnPropertyChanged(nameof(SmlPreviewHasError));
-        SendCommand.RaiseCanExecuteChanged();
-        RaiseTreeCommandCanExecute();
-    }
 
     internal void RegisterStructureNode(StructureNodeViewModel node) => _structureNodes.Add(node);
 

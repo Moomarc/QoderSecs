@@ -1,5 +1,4 @@
-﻿using System.IO;
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Threading;
 using QoderSecs.App.ViewModels;
 using QoderSecs.Core.Profiles;
@@ -28,10 +27,12 @@ public partial class App : Application
             MainWindow = window;
             window.Show();
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception)
         {
+            // 启动路上的异常没有别的出口：async void 里逃出去就是进程直接消失，
+            // 用户只看到一个没有内容的崩溃框，所以这里把原因说出来再退。
             MessageBox.Show(
-                $"初始化失败：{exception.Message}",
+                $"初始化失败（{exception.GetType().Name}）：{exception.Message}",
                 "QoderSecs",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);

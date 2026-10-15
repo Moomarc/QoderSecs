@@ -149,10 +149,49 @@ public sealed class TranscriptLogTests
         }
     }
 
+    /// <summary>
+    /// 记录里写的长度比文件里实际有的多（日志还在缓冲里没落盘，或者文件被截断过）时，
+    /// 分段读取必须在文件尾停下来。当成"还没读完"就会一直返回空页，界面那个循环永远出不来，CPU 跑满。
+    /// </summary>
+    [TestMethod]
+    public async Task PagedReadStopsWhenTheFileIsShorterThanTheRecordedLength()
+    {
+        var directory = NewSessionDirectory();
+        try
+        {
+            await using var log = TranscriptLog.Open(directory);
+            var sequence = log.EnqueueInlineSml(SecsDirection.In, 0x0D, new SecsHeader(6, 11, false), "短正文");
+            var location = await WaitForLocationAsync(log, sequence);
+
+            var overrun = location with { Length = location.Length + (64 * 1024) };
+
+            // 读的时候挂一个到点就取消的令牌：万一又退化成一直返回空页，
+            // 这里是失败退出，而不是把整个测试进程吊死。
+            using var giveUp = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var text = new StringBuilder();
+            await using (var reader = await log.OpenBlockReaderAsync(overrun, giveUp.Token))
+            {
+                string? page;
+                while ((page = await reader.ReadPageAsync(giveUp.Token)) is not null)
+                {
+                    text.Append(page);
+                }
+            }
+
+            Assert.AreEqual("短正文" + Environment.NewLine, text.ToString());
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, true);
+            }
+        }
+    }
+
     /// <summary>ASCII 元素不给原始内存，估算大小不能因此抛异常把连接带崩。</summary>
     [TestMethod]
-    public void EstimateTextBytesSurvivesAsciiItems()
-    {
+    public void EstimateTextBytesSurvivesAsciiItems()    {
         using var message = new SecsMessage(1, 1, replyExpected: true)
         {
             SecsItem = Item.L(Item.A(new string('x', 100)), Item.B([1, 2, 3]), Item.U4(7))

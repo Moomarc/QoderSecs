@@ -79,6 +79,10 @@ public sealed class HsmsLink : IAsyncDisposable
             _wasOnline = false;
         }
 
+        // 新会话从空记录开始，和界面在连接前清空列表保持一致。
+        // 不清的话，关联器会把上一次连接的记录（连同它们的行内 SML）一直挂到进程结束。
+        Transcript.Clear();
+
         try
         {
             var holder = Options.Create(options);
@@ -113,15 +117,39 @@ public sealed class HsmsLink : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            var failedLog = Log;
-            Log = null;
+            // 字段要在抛出之前同步摘干净：端口清理是后台跑的，
+            // 用户改完 IP 马上重点「连接」时，新的连接不能被这次残留的清理碰掉。
+            SecsGem? failedGem;
+            HsmsConnection? failedConnection;
+            CancellationTokenSource? failedCts;
+            Task? failedReceiveTask;
+            TranscriptLog? failedLog;
+            lock (_gate)
+            {
+                failedGem = _gem;
+                failedConnection = _connection;
+                failedCts = _cts;
+                failedReceiveTask = _receiveTask;
+                failedLog = Log;
+                _gem = null;
+                _connection = null;
+                _cts = null;
+                _receiveTask = null;
+                Log = null;
+                _slotTaken = false;
+                _wasOnline = false;
+                _inboundRequests.Clear();
+                Profile = null;
+            }
+
             if (failedLog is not null)
             {
                 failedLog.EnqueueDetail($"会话开始失败：{ex.Message}");
                 failedLog.DisposeAsync().AsTask().GetAwaiter().GetResult();
             }
 
-            _ = DisconnectQuietlyAsync();
+            SetPhase(LinkPhase.Offline);
+            _ = CleanupAfterFailedStartAsync(failedGem, failedConnection, failedCts, failedReceiveTask);
             throw new InvalidOperationException(DescribeStartFailure(profile, ex), ex);
         }
     }
@@ -149,39 +177,70 @@ public sealed class HsmsLink : IAsyncDisposable
             Profile = null;
         }
 
-        var closingLog = Log;
-        Log = null;
-        if (closingLog is not null)
-        {
-            closingLog.EnqueueDetail("会话结束");
-            await closingLog.DisposeAsync().ConfigureAwait(false);
-        }
-
         if (connection is null)
         {
+            await CloseLogAsync().ConfigureAwait(false);
             SetPhase(LinkPhase.Offline);
             return;
         }
 
-        SetPhase(LinkPhase.Disconnecting);
-        cts?.Cancel();
-
-        if (receiveTask is not null)
+        try
         {
-            try
+            SetPhase(LinkPhase.Disconnecting);
+            cts?.Cancel();
+
+            if (receiveTask is not null)
             {
-                await receiveTask.ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                // 接收管线因断开而结束属于正常路径。
+                try
+                {
+                    await receiveTask.ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // 接收管线因断开而结束属于正常路径。
+                }
             }
         }
+        finally
+        {
+            // 清理必须跑完：漏掉 connection.DisposeAsync()，Passive 模式下端口会一直被占着，
+            // 再点连接只会得到「地址已在使用」，用户看不出来是上一次没清干净。
+            try
+            {
+                gem?.Dispose();
+                await connection.DisposeAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                // 把还挂着的记录落到「连接已断开」，这几条状态变化要写进本次会话的 detail.log，
+                // 所以日志留到最后再关。
+                Transcript.ClearPending();
+                SetPhase(LinkPhase.Offline);
+                await CloseLogAsync().ConfigureAwait(false);
+            }
+        }
+    }
 
-        gem?.Dispose();
-        await connection.DisposeAsync().ConfigureAwait(false);
-        Transcript.ClearPending();
-        SetPhase(LinkPhase.Offline);
+    /// <summary>
+    /// 关掉本次会话的日志。取引用和置空要在同一把锁里做：
+    /// 两个线程同时断开时（连接失败后的清理和界面点断开）不能把同一个日志关两遍。
+    /// </summary>
+    private async ValueTask CloseLogAsync()
+    {
+        TranscriptLog? closingLog;
+        lock (_gate)
+        {
+            closingLog = Log;
+            Log = null;
+        }
+
+        if (closingLog is null)
+        {
+            return;
+        }
+
+        closingLog.EnqueueDetail("会话结束");
+        await closingLog.DisposeAsync().ConfigureAwait(false);
     }
 
     public ValueTask DisposeAsync() => DisconnectAsync();
@@ -265,15 +324,32 @@ public sealed class HsmsLink : IAsyncDisposable
         }
     }
 
-    private async Task DisconnectQuietlyAsync()
+    /// <summary>
+    /// Start 失败后的端口清理。字段已经在抛出前摘掉了，这里只碰局部引用，不会干扰下一次连接。
+    /// </summary>
+    private static async Task CleanupAfterFailedStartAsync(
+        SecsGem? gem,
+        HsmsConnection? connection,
+        CancellationTokenSource? cts,
+        Task? receiveTask)
     {
         try
         {
-            await DisconnectAsync().ConfigureAwait(false);
+            cts?.Cancel();
+            if (receiveTask is not null)
+            {
+                await receiveTask.ConfigureAwait(false);
+            }
+
+            gem?.Dispose();
+            if (connection is not null)
+            {
+                await connection.DisposeAsync().ConfigureAwait(false);
+            }
         }
         catch (Exception)
         {
-            // Start 已经失败，这里的清理异常不携带额外信息，真正的原因由 Start 的异常给出。
+            // Start 已经失败，清理时的异常不携带额外信息，真正的原因由 Start 的异常给出。
         }
     }
 
@@ -352,6 +428,12 @@ public sealed class HsmsLink : IAsyncDisposable
         catch (ObjectDisposedException)
         {
         }
+        catch (Exception exception)
+        {
+            // 管线自己断了也不能把异常抛回 Task.Run：断开时 await receiveTask 只认 OperationCanceledException，
+            // 别的异常会从 DisconnectAsync 冒到界面上，用户看到的是一句莫名其妙的错误。
+            Log?.EnqueueDetail($"接收管线异常结束：{exception.GetType().Name} {exception.Message}");
+        }
     }
 
     /// <summary>
@@ -368,49 +450,63 @@ public sealed class HsmsLink : IAsyncDisposable
 
         var systemBytes = TakeInboundSystemBytes(primary);
         var signature = $"S{primary.S}F{primary.F}W";
-        var library = LibraryProvider?.Invoke();
-        var target = library is null ? null : AutoReplyResolver.FindTarget(library, primary.S, primary.F);
-        if (target is null)
-        {
-            Log?.EnqueueDetail(
-                $"未自动回复 收到 {signature} sys={systemBytes?.ToString("X8") ?? "-"}：库里没给 S{primary.S}F{primary.F} 配 AutoReply");
-            MarkAutoReplySkipped(systemBytes);
-            return;
-        }
+        var systemText = systemBytes?.ToString("X8") ?? "-";
 
-        if (!SmlConverter.TryToMessage(target, replyExpected: false, out var reply, out _))
+        try
         {
-            Log?.EnqueueDetail(
-                $"未自动回复 收到 {signature} sys={systemBytes?.ToString("X8") ?? "-"}：" +
-                $"AutoReply 指向的「{target.Name}」转不成可发送的消息");
-            MarkAutoReplySkipped(systemBytes);
-            return;
-        }
-
-        using (reply)
-        {
-            try
+            var library = LibraryProvider?.Invoke();
+            var target = library is null ? null : AutoReplyResolver.FindTarget(library, primary.S, primary.F);
+            if (target is null)
             {
-                if (!await request.TryReplyAsync(reply, cancellation).ConfigureAwait(false))
-                {
-                    Log?.EnqueueDetail(
-                        $"未自动回复 收到 {signature} sys={systemBytes?.ToString("X8") ?? "-"}：" +
-                        $"回复没发出去（对端已经回过或连接已关闭）");
-                    MarkAutoReplySkipped(systemBytes);
-                    return;
-                }
-
                 Log?.EnqueueDetail(
-                    $"自动回复 收到 {signature} sys={systemBytes?.ToString("X8") ?? "-"}：" +
-                    $"按库里 S{primary.S}F{primary.F} 的 AutoReply 配置发出「{target.Name}」（同 sys）");
-            }
-            catch (Exception exception) when (exception is SecsException or OperationCanceledException or ObjectDisposedException)
-            {
-                // 对端已经走了或正在断开：回不出去不是错误，记录标成未自动回复就够了。
-                Log?.EnqueueDetail(
-                    $"未自动回复 收到 {signature} sys={systemBytes?.ToString("X8") ?? "-"}：发送异常 {exception.Message}");
+                    $"未自动回复 收到 {signature} sys={systemText}：库里没给 S{primary.S}F{primary.F} 配 AutoReply");
                 MarkAutoReplySkipped(systemBytes);
+                return;
             }
+
+            if (!SmlConverter.TryToMessage(target, replyExpected: false, out var reply, out _))
+            {
+                Log?.EnqueueDetail(
+                    $"未自动回复 收到 {signature} sys={systemText}：" +
+                    $"AutoReply 指向的「{target.Name}」转不成可发送的消息");
+                MarkAutoReplySkipped(systemBytes);
+                return;
+            }
+
+            using (reply)
+            {
+                try
+                {
+                    if (!await request.TryReplyAsync(reply, cancellation).ConfigureAwait(false))
+                    {
+                        Log?.EnqueueDetail(
+                            $"未自动回复 收到 {signature} sys={systemText}：" +
+                            $"回复没发出去（对端已经回过或连接已关闭）");
+                        MarkAutoReplySkipped(systemBytes);
+                        return;
+                    }
+
+                    Log?.EnqueueDetail(
+                        $"自动回复 收到 {signature} sys={systemText}：" +
+                        $"按库里 S{primary.S}F{primary.F} 的 AutoReply 配置发出「{target.Name}」（同 sys）");
+                }
+                catch (Exception exception) when (exception is SecsException or OperationCanceledException or ObjectDisposedException)
+                {
+                    // 对端已经走了或正在断开：回不出去不是错误，记录标成未自动回复就够了。
+                    Log?.EnqueueDetail(
+                        $"未自动回复 收到 {signature} sys={systemText}：发送异常 {exception.Message}");
+                    MarkAutoReplySkipped(systemBytes);
+                }
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // 接收管线不能因为一条消息就停掉：消息库正被界面编辑时读它会抛 LINQ-to-XML 异常，
+            // 这种情况下这条不回复就够了，后面的消息还得继续处理。
+            Log?.EnqueueDetail(
+                $"未自动回复 收到 {signature} sys={systemText}：" +
+                $"出错 {exception.GetType().Name} {exception.Message}");
+            MarkAutoReplySkipped(systemBytes);
         }
     }
 
