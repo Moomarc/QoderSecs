@@ -6,12 +6,14 @@ public sealed class AsyncRelayCommand : ICommand
 {
     private readonly Func<Task> _execute;
     private readonly Func<bool>? _canExecute;
+    private readonly Action<Exception>? _onFailure;
     private bool _isRunning;
 
-    public AsyncRelayCommand(Func<Task> execute, Func<bool>? canExecute = null)
+    public AsyncRelayCommand(Func<Task> execute, Func<bool>? canExecute = null, Action<Exception>? onFailure = null)
     {
         _execute = execute;
         _canExecute = canExecute;
+        _onFailure = onFailure;
     }
 
     public event EventHandler? CanExecuteChanged;
@@ -31,6 +33,11 @@ public sealed class AsyncRelayCommand : ICommand
         try
         {
             await _execute();
+        }
+        catch (Exception exception) when (_onFailure is not null)
+        {
+            // async void 里逃出去的异常会结束进程，未编辑完的消息库会一起丢。
+            _onFailure(exception);
         }
         finally
         {

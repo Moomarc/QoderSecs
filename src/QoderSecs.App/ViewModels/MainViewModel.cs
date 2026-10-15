@@ -65,20 +65,20 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public MainViewModel(ProfileStore profileStore)
     {
         _profileStore = profileStore;
-        CreateProfileCommand = new AsyncRelayCommand(CreateProfileAsync);
-        CloseConfigPanelCommand = new AsyncRelayCommand(() =>
+        CreateProfileCommand = AsyncCommand(CreateProfileAsync);
+        CloseConfigPanelCommand = AsyncCommand(() =>
         {
             IsConfigPanelOpen = false;
             return Task.CompletedTask;
         });
-        ImportLibraryCommand = new AsyncRelayCommand(ImportLibraryAsync);
-        ExportLibraryCommand = new AsyncRelayCommand(ExportLibraryAsync);
-        ClearLibraryCommand = new AsyncRelayCommand(() =>
+        ImportLibraryCommand = AsyncCommand(ImportLibraryAsync);
+        ExportLibraryCommand = AsyncCommand(ExportLibraryAsync);
+        ClearLibraryCommand = AsyncCommand(() =>
         {
             ClearLibrary();
             return Task.CompletedTask;
         });
-        NewMessageCommand = new AsyncRelayCommand(() =>
+        NewMessageCommand = AsyncCommand(() =>
         {
             NewMessage();
             return Task.CompletedTask;
@@ -93,8 +93,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ApplySmlCommand = new RelayCommand(
             ApplyPastedSml,
             () => SelectedMessage is not null && PasteSmlText.Trim().Length > 0);
-        ConnectCommand = new AsyncRelayCommand(ToggleConnectionAsync, () => CanToggleConnection);
-        SendCommand = new AsyncRelayCommand(SendMessageAsync, () => CanSend);
+        ConnectCommand = AsyncCommand(ToggleConnectionAsync, () => CanToggleConnection);
+        SendCommand = AsyncCommand(SendMessageAsync, () => CanSend);
         _link.PhaseChanged += OnLinkPhaseChanged;
         _link.Transcript.RecordAdded += OnRecordAdded;
     }
@@ -674,6 +674,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         dispatcher.Invoke(action);
     }
+
+    /// <summary>所有异步命令共用一个异常出口：写状态栏，不要让进程消失。</summary>
+    private AsyncRelayCommand AsyncCommand(Func<Task> execute, Func<bool>? canExecute = null) =>
+        new(execute, canExecute, OnCommandFailed);
+
+    private void OnCommandFailed(Exception exception) =>
+        StatusMessage = $"操作失败（{exception.GetType().Name}）：{exception.Message}";
 
     private void SetLinkBusy(bool value)
     {

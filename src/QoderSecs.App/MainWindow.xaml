@@ -717,14 +717,9 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
-                        <DockPanel Margin="10,8">
-                            <TextBlock Style="{StaticResource SectionTitleStyle}"
-                                       Text="通信记录" />
-                            <CheckBox DockPanel.Dock="Right"
-                                      VerticalAlignment="Center"
-                                      IsEnabled="False"
-                                      Content="显示控制消息" />
-                        </DockPanel>
+                        <TextBlock Margin="10,8"
+                                   Style="{StaticResource SectionTitleStyle}"
+                                   Text="通信记录" />
                         <Grid Grid.Row="1"
                               Margin="8,0,8,8">
                             <ListView x:Name="RecordList"
