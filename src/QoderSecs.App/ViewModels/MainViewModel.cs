@@ -5,7 +5,6 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text;
-using System.Text.Json;
 using System.Windows;
 using System.Windows.Media;
 using System.Xml;
@@ -35,15 +34,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private static readonly Brush BusyBrush = Frozen("#D97706");
     private static readonly Brush OfflineBrush = Frozen("#9CA3AF");
 
-    private readonly ProfileStore _profileStore;
+    private readonly ConnectionSettingsStore _settingsStore;
     private readonly HsmsLink _link = new();
-    private ProfileLease? _lease;
     private bool _isLinkBusy;
     private LinkPhase _phase = LinkPhase.Offline;
     private CommunicationRecord? _selectedRecord;
     private readonly SemaphoreSlim _saveGate = new(1, 1);
     private CancellationTokenSource? _saveDebounce;
-    private ProfileItemViewModel? _selectedProfile;
+    private ConnectionProfile _profile = ConnectionProfile.CreateDefault();
     private bool _loadingEditor;
     private MessageLibrary _library = MessageLibrary.Empty;
     private string _libraryPath = string.Empty;
@@ -73,11 +71,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private bool _linkTestEnabled;
     private int _linkTestIntervalSeconds;
     private bool _isConfigPanelOpen;
-    private string _statusMessage = "正在加载配置…";
+    private string _statusMessage = "正在读取连接参数…";
 
-    public MainViewModel(ProfileStore profileStore)
+    public MainViewModel(ConnectionSettingsStore settingsStore)
     {
-        _profileStore = profileStore;
+        _settingsStore = settingsStore;
         CloseConfigPanelCommand = AsyncCommand(() =>
         {
             IsConfigPanelOpen = false;
@@ -113,8 +111,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         // 载入文件时整份换掉库实例，所以给取值委托而不是存引用。
         _link.LibraryProvider = () => _library;
     }
-
-    public ObservableCollection<ProfileItemViewModel> Profiles { get; } = [];
 
     public ObservableCollection<MessageEntry> Messages { get; } = [];
 
@@ -364,27 +360,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    public ProfileItemViewModel? SelectedProfile
-    {
-        get => _selectedProfile;
-        set
-        {
-            if (value is not null && !value.IsAvailable)
-            {
-                return;
-            }
-
-            if (SetProperty(ref _selectedProfile, value))
-            {
-                LoadEditor(value?.Profile);
-                OnPropertyChanged(nameof(HasSelectedProfile));
-                ConnectCommand.RaiseCanExecuteChanged();
-            }
-        }
-    }
-
-    public bool HasSelectedProfile => SelectedProfile is not null;
-
     public EndpointRole Role
     {
         get => _role;
@@ -457,9 +432,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         set => SetEditorProperty(ref _linkTestIntervalSeconds, value);
     }
 
-    public string ConfigurationSummary => SelectedProfile is null
-        ? "没有可用配置"
-        : $"{Role} · {Mode} · {IpAddress}:{Port} · Dev {DeviceId} · T3 {T3Seconds}s";
+    /// <summary>顶栏上一眼能看到当前要连哪儿；详细参数在「连接参数」面板里改。</summary>
+    public string ConfigurationSummary =>
+        $"{Role} · {Mode} · {IpAddress}:{Port} · Dev {DeviceId} · T3 {T3Seconds}s";
 
     public string StatusMessage
     {
@@ -578,34 +553,17 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ? "消息库为空，用「文件 → 导入 .sxml…」打开一个"
         : "没有匹配的消息";
 
+    /// <summary>
+    /// 读那份唯一的连接参数。文件不存在或内容不可用时退回默认值，原因写在状态栏里，
+    /// 程序照常能用：用户直接在面板上改 IP 和端口就行，不需要先有一个"配置"。
+    /// </summary>
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
-        try
-        {
-            var profiles = await _profileStore.LoadAllAsync(cancellationToken);
-            if (profiles.Count == 0)
-            {
-                var defaultProfile = ConnectionProfile.CreateDefault();
-                await _profileStore.SaveAsync(defaultProfile, cancellationToken);
-                profiles = [defaultProfile];
-            }
+        var loaded = await _settingsStore.LoadAsync(cancellationToken);
 
-            foreach (var profile in profiles.OrderBy(profile => profile.Label, StringComparer.Ordinal))
-            {
-                Profiles.Add(new ProfileItemViewModel(
-                    profile,
-                    ProfileLease.IsAvailable(profile.Id)));
-            }
-
-            SelectedProfile = Profiles.FirstOrDefault(profile => profile.IsAvailable);
-            StatusMessage = SelectedProfile is null
-                ? "所有配置都已被其他实例使用。"
-                : $"已加载 {Profiles.Count} 个配置。";
-        }
-        catch (Exception exception) when (exception is IOException or JsonException or UnauthorizedAccessException)
-        {
-            StatusMessage = $"加载配置失败：{exception.Message}";
-        }
+        _profile = loaded.Profile;
+        LoadEditor(_profile);
+        StatusMessage = loaded.Problem ?? "连接参数已就绪，点「连接」开始。";
     }
 
     public async Task FlushAsync()
@@ -614,21 +572,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         await SaveCurrentProfileAsync(CancellationToken.None);
     }
 
-    public void Dispose()
-    {
-        CancelScheduledSave();
-        _lease?.Dispose();
-        _lease = null;
-    }
+    public void Dispose() => CancelScheduledSave();
 
-    /// <summary>关窗口时先落盘再断开，端口和配置占用要还给系统。</summary>
+    /// <summary>关窗口时先落盘再断开，端口要还给系统。</summary>
     public async Task ShutdownAsync()
     {
         await FlushAsync();
         await DisconnectAsync();
     }
 
-    private bool CanToggleConnection => !_isLinkBusy && SelectedProfile is not null;
+    private bool CanToggleConnection => !_isLinkBusy;
 
     private async Task ToggleConnectionAsync()
     {
@@ -643,29 +596,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private async Task ConnectAsync()
     {
-        var item = SelectedProfile;
-        if (item is null)
-        {
-            return;
-        }
-
         SetLinkBusy(true);
         try
         {
             CancelScheduledSave();
-            if (!TryBuildProfile(item, out var profile, out var error))
+            if (!TryBuildProfile(out var profile, out var error))
             {
                 StatusMessage = error;
                 return;
             }
 
-            await SaveProfileAsync(profile, item);
-
-            if (!ProfileLease.TryAcquire(profile.Id, out var lease))
-            {
-                StatusMessage = $"「{profile.Label}」正被另一个实例使用。";
-                return;
-            }
+            // 存不下也要连：数据目录只读不该拦住用户测机台，参数照样抄进会话目录。
+            await SaveProfileAsync(profile);
 
             Records.Clear();
             OnPropertyChanged(nameof(RecordsHint));
@@ -675,12 +617,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
             catch (InvalidOperationException exception)
             {
-                lease.Dispose();
                 StatusMessage = exception.Message;
                 return;
             }
 
-            _lease = lease;
             StatusMessage = $"正在连接 {profile.IpAddress}:{profile.Port}（{profile.Mode}）。";
         }
         finally
@@ -698,8 +638,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
         finally
         {
-            var lease = Interlocked.Exchange(ref _lease, null);
-            lease?.Dispose();
             SetLinkBusy(false);
             StatusMessage = "已断开。";
         }
@@ -1261,16 +1199,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         DeleteNodeCommand.RaiseCanExecuteChanged();
     }
 
-    private void LoadEditor(ConnectionProfile? profile)
+    private void LoadEditor(ConnectionProfile profile)
     {
         _loadingEditor = true;
         try
         {
-            if (profile is null)
-            {
-                return;
-            }
-
             Role = profile.Role;
             Mode = profile.Mode;
             IpAddress = profile.IpAddress;
@@ -1338,28 +1271,21 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private async Task SaveCurrentProfileAsync(CancellationToken cancellationToken)
     {
-        var item = SelectedProfile;
-        if (item is null)
-        {
-            return;
-        }
-
-        if (!TryBuildProfile(item, out var profile, out var error))
+        if (!TryBuildProfile(out var profile, out var error))
         {
             StatusMessage = error;
             return;
         }
 
-        await SaveProfileAsync(profile, item, cancellationToken);
+        await SaveProfileAsync(profile, cancellationToken);
     }
 
-    /// <summary>把面板上的编辑值合成一份配置并验一遍；连接和保存共用这一份口径。</summary>
+    /// <summary>把面板上的编辑值合成一份参数并验一遍；连接和保存共用这一份口径。</summary>
     private bool TryBuildProfile(
-        ProfileItemViewModel item,
         [NotNullWhen(true)] out ConnectionProfile? profile,
         out string error)
     {
-        profile = item.Profile with
+        profile = _profile with
         {
             Role = Role,
             Mode = Mode,
@@ -1388,7 +1314,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private async Task SaveProfileAsync(
         ConnectionProfile profile,
-        ProfileItemViewModel item,
         CancellationToken cancellationToken = default)
     {
         try
@@ -1396,19 +1321,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             await _saveGate.WaitAsync(cancellationToken);
             try
             {
-                await _profileStore.SaveAsync(profile, cancellationToken);
+                await _settingsStore.SaveAsync(profile, cancellationToken);
             }
             finally
             {
                 _saveGate.Release();
             }
 
-            item.Update(profile);
-            StatusMessage = $"已保存配置：{profile.Label}";
+            _profile = profile;
+            StatusMessage = $"连接参数已保存：{profile.Label}";
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            StatusMessage = $"保存配置失败：{exception.Message}";
+            StatusMessage = $"连接参数没能存下来：{exception.Message}";
         }
     }
 }

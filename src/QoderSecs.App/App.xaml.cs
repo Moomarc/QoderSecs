@@ -18,7 +18,7 @@ public partial class App : Application
         {
             var paths = new AppDataPaths(AppContext.BaseDirectory);
             paths.EnsureCreated();
-            var viewModel = new MainViewModel(new ProfileStore(paths.ProfilesDirectory));
+            var viewModel = new MainViewModel(new ConnectionSettingsStore(paths.SettingsPath));
             await viewModel.InitializeAsync();
 
             var window = new MainWindow

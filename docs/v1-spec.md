@@ -48,21 +48,20 @@ Core 不引用 WPF。Host 和 Equipment 使用同一套代码。
 
 - 一个进程只运行一条连接；多连接通过启动多个程序实例实现。
 - Role（Host/Equipment）和连接模式（Active/Passive）是独立配置。
-- profile 参数包括 Device ID、IP、Port、Role、Active/Passive、T3、T5、T6、T7、T8 和 Linktest 间隔。
-- profile 没有名字：下拉框显示 `Role Mode IP:Port`，参数本身就是身份，不校验唯一性。
-- profile 使用 JSON 文件保存，参数修改自动写入当前 profile。
+- 连接参数只有一份，没有下拉选择。常改的是 IP、Port 和 Active/Passive；T3、T5、T6、T7、T8 和 Linktest 间隔在同一个面板里预设好，要改也能改。
+- 参数改动自动落盘。文件不存在、内容损坏或参数越界时退回默认值，原因写在状态栏，不拦住使用。
+- 顶栏摘要显示 `Role · Mode · IP:Port · Dev n · T3 ns`。
 - 连接期间锁定连接参数。
-- profile 使用命名内核对象做跨进程占用检测；已被其他实例使用的 profile 显示为不可选择。
-- 程序只提供 `127.0.0.1` 的默认配置，不写入真实设备信息。
+- 多个实例共用这一份参数文件，谁后存谁生效；日志目录带进程号，不会互相覆盖。要同时跑两条参数不同的连接，就在两个实例里各自改好 IP/Port 再连。
+- 程序只提供 `127.0.0.1` 的默认参数，不写入真实设备信息。
 
 运行数据位于 exe 旁：
 
 ```text
 data/
-├─ profiles/
-│  └─ <profile-id>.json
+├─ settings.json
 └─ logs/
-   └─ <profile-id>/
+   └─ <配置 Id>/
       └─ <yyyyMMdd_HHmmss_pid>/
          ├─ effective-profile.json
          ├─ sml.log
@@ -163,7 +162,7 @@ v1 的自动回复只有一种来源：消息库里那条 SxFy 上配的 AutoRep
 
 采用“左边选、中间改、右边看”的三栏布局：
 
-- 顶部：profile 下拉框、配置摘要、可展开参数面板、连接状态、连接/断开。
+- 顶部：参数摘要、可展开参数面板、连接状态、连接/断开。
 - 左栏：消息库、搜索、新消息和文件菜单。
 - 中栏：消息属性、图形结构树、属性编辑、SML 页签和发送。
 - 右栏：通信记录和 SML 详情。
@@ -188,9 +187,9 @@ v1 的自动回复只有一种来源：消息库里那条 SxFy 上配的 AutoRep
 
 建立 solution、Core、App、Tests、Git 忽略规则和规格文件。
 
-### 阶段 1：Profile 与 WPF 空壳
+### 阶段 1：连接参数与 WPF 空壳
 
-实现 profile JSON、实例锁、运行目录、三栏窗口和连接参数面板。
+实现连接参数文件、运行目录、三栏窗口和连接参数面板。
 
 ### 阶段 2：消息库
 

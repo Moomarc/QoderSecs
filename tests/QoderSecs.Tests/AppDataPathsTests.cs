@@ -37,10 +37,11 @@ public sealed class AppDataPathsTests
             new DateTimeOffset(2026, 10, 15, 9, 30, 0, TimeSpan.Zero),
             42);
 
-        Assert.IsTrue(Directory.Exists(paths.ProfilesDirectory));
+        Assert.IsTrue(Directory.Exists(paths.DataDirectory));
         Assert.IsTrue(Directory.Exists(paths.LogsDirectory));
         Assert.IsTrue(Directory.Exists(sessionDirectory));
         StringAssert.Contains(sessionDirectory, profileId);
         StringAssert.EndsWith(sessionDirectory, "20261015_093000_42");
+        StringAssert.EndsWith(paths.SettingsPath, Path.Combine("data", "settings.json"));
     }
 }

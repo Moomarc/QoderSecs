@@ -1,23 +1,27 @@
 namespace QoderSecs.Core.Profiles;
 
+/// <summary>
+/// 所有数据都放在 exe 旁边的 data 目录里，拷到别的机器上就能用。
+/// 连接参数只有一份文件；日志按配置 ID 和进程号分目录，多个实例不会互相盖。
+/// </summary>
 public sealed class AppDataPaths
 {
     public AppDataPaths(string executableDirectory)
     {
         DataDirectory = Path.Combine(Path.GetFullPath(executableDirectory), "data");
-        ProfilesDirectory = Path.Combine(DataDirectory, "profiles");
+        SettingsPath = Path.Combine(DataDirectory, "settings.json");
         LogsDirectory = Path.Combine(DataDirectory, "logs");
     }
 
     public string DataDirectory { get; }
 
-    public string ProfilesDirectory { get; }
+    public string SettingsPath { get; }
 
     public string LogsDirectory { get; }
 
     public void EnsureCreated()
     {
-        Directory.CreateDirectory(ProfilesDirectory);
+        Directory.CreateDirectory(DataDirectory);
         Directory.CreateDirectory(LogsDirectory);
     }
 

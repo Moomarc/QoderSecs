@@ -286,7 +286,7 @@ public sealed class HsmsLink : IAsyncDisposable
     private static void WriteEffectiveProfile(string sessionDirectory, ConnectionProfile profile) =>
         File.WriteAllText(
             Path.Combine(sessionDirectory, "effective-profile.json"),
-            JsonSerializer.Serialize(profile, ProfileStore.JsonOptions));
+            JsonSerializer.Serialize(profile, ConnectionSettingsStore.JsonOptions));
 
     private void OnConnectionChanged(object? sender, ConnectionState state)
     {
