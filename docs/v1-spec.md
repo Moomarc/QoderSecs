@@ -51,7 +51,7 @@ Core 不引用 WPF。Host 和 Equipment 使用同一套代码。
 - profile 参数包括 Device ID、IP、Port、Role、Active/Passive、T3、T5、T6、T7、T8 和 Linktest 间隔。
 - profile 使用 JSON 文件保存，参数修改自动写入当前 profile。
 - 连接期间锁定连接参数。
-- profile 使用命名 Mutex 做跨进程占用检测；已被其他实例使用的 profile 显示为不可选择。
+- profile 使用命名内核对象做跨进程占用检测；已被其他实例使用的 profile 显示为不可选择。
 - 程序只提供 `127.0.0.1` 的默认配置，不写入真实设备信息。
 
 运行数据位于 exe 旁：

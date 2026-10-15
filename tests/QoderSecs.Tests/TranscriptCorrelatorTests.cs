@@ -1,0 +1,175 @@
+using QoderSecs.Core.Connection;
+
+namespace QoderSecs.Tests;
+
+[TestClass]
+public sealed class TranscriptCorrelatorTests
+{
+    private static readonly DateTimeOffset T0 = new(2026, 10, 15, 9, 0, 0, TimeSpan.Zero);
+
+    [TestMethod]
+    public void OutboundRequestWithWBitAwaitsSecondary()
+    {
+        var correlator = new TranscriptCorrelator();
+        var record = correlator.RecordOutbound(Header(1, 1, true), 0x11223344, "S1F1", T0);
+
+        Assert.AreEqual(SecsDirection.Out, record.Direction);
+        Assert.AreEqual(RecordStatus.AwaitingSecondary, record.Status);
+        Assert.AreEqual("等待回复", record.StatusText);
+        Assert.IsNull(record.ElapsedMilliseconds);
+    }
+
+    [TestMethod]
+    public void OutboundMessageWithoutWBitIsJustSent()
+    {
+        var correlator = new TranscriptCorrelator();
+        var record = correlator.RecordOutbound(Header(2, 41, false), 0x1, "S2F41", T0);
+
+        Assert.AreEqual(RecordStatus.Sent, record.Status);
+        Assert.AreEqual("已发送", record.StatusText);
+    }
+
+    [TestMethod]
+    public void SecondaryMatchesRequestBySystemBytesAndRecordsElapsed()
+    {
+        var correlator = new TranscriptCorrelator();
+        var request = correlator.RecordOutbound(Header(1, 1, true), 0xAA, "S1F1", T0);
+        var reply = correlator.RecordInbound(Header(1, 2, false, "S1F2"), 0xAA, "S1F2", T0.AddMilliseconds(123));
+
+        Assert.AreEqual(RecordStatus.SecondaryReceived, request.Status);
+        Assert.AreEqual(123, request.ElapsedMilliseconds);
+        Assert.AreEqual(RecordStatus.PairedSecondary, reply.Status);
+        Assert.AreEqual(0xAA, reply.LinkedSystemBytes);
+        Assert.HasCount(2, correlator.Records);
+    }
+
+    [TestMethod]
+    public void SecondaryWithOtherSystemBytesNeverMatchesTheWaitingRequest()
+    {
+        var correlator = new TranscriptCorrelator();
+        var request = correlator.RecordOutbound(Header(1, 1, true), 0xAA, "S1F1", T0);
+        var orphan = correlator.RecordInbound(Header(1, 2, false), 0xBB, "S1F2", T0.AddSeconds(1));
+
+        Assert.AreEqual(RecordStatus.AwaitingSecondary, request.Status);
+        Assert.AreEqual(RecordStatus.OrphanSecondary, orphan.Status);
+        Assert.AreEqual("无人等待的回复", orphan.StatusText);
+    }
+
+    [TestMethod]
+    public void TimeoutKeepsTheRequestAndLateSecondaryIsMarked()
+    {
+        var correlator = new TranscriptCorrelator();
+        var request = correlator.RecordOutbound(Header(1, 1, true), 0xCC, "S1F1", T0);
+        correlator.MarkTimedOut(0xCC, T0.AddSeconds(45));
+
+        Assert.AreEqual(RecordStatus.TimedOut, request.Status);
+        Assert.AreEqual("T3 超时", request.StatusText);
+        Assert.AreEqual(45000, request.ElapsedMilliseconds);
+
+        var late = correlator.RecordInbound(Header(1, 2, false), 0xCC, "S1F2", T0.AddSeconds(50));
+
+        Assert.AreEqual(RecordStatus.LateSecondary, late.Status);
+        Assert.AreEqual("迟到回复", late.StatusText);
+        Assert.AreEqual(RecordStatus.TimedOut, request.Status);
+    }
+
+    [TestMethod]
+    public void MarkTimedOutIgnoresUnknownSystemBytes()
+    {
+        var correlator = new TranscriptCorrelator();
+        correlator.RecordOutbound(Header(1, 1, true), 0xAA, "S1F1", T0);
+        correlator.MarkTimedOut(0xBB, T0.AddSeconds(1));
+
+        Assert.AreEqual(RecordStatus.AwaitingSecondary, correlator.Records[0].Status);
+    }
+
+    [TestMethod]
+    public void InboundRequestWithWBitAwaitsLocalReply()
+    {
+        var correlator = new TranscriptCorrelator();
+        var request = correlator.RecordInbound(Header(1, 1, true), 0x01, "S1F1", T0);
+
+        Assert.AreEqual(SecsDirection.In, request.Direction);
+        Assert.AreEqual(RecordStatus.AwaitingReply, request.Status);
+        Assert.AreEqual("待本端回复", request.StatusText);
+    }
+
+    [TestMethod]
+    public void InboundMessageWithoutWBitIsReceived()
+    {
+        var correlator = new TranscriptCorrelator();
+        var record = correlator.RecordInbound(Header(6, 11, false), 0x02, "S6F11", T0);
+
+        Assert.AreEqual(RecordStatus.Received, record.Status);
+        Assert.AreEqual("已收到", record.StatusText);
+    }
+
+    [TestMethod]
+    public void LocalReplyMarksTheInboundRequestAsAnswered()
+    {
+        var correlator = new TranscriptCorrelator();
+        var request = correlator.RecordInbound(Header(1, 1, true), 0x03, "S1F1", T0);
+        var reply = correlator.RecordOutbound(Header(1, 2, false, "S1F2"), 0x03, "S1F2", T0.AddMilliseconds(5));
+
+        Assert.AreEqual(RecordStatus.Answered, request.Status);
+        Assert.AreEqual("已回复", request.StatusText);
+        Assert.AreEqual(RecordStatus.Sent, reply.Status);
+    }
+
+    [TestMethod]
+    public void RecordAddedFiresForEveryMessage()
+    {
+        var correlator = new TranscriptCorrelator();
+        var added = new List<CommunicationRecord>();
+        correlator.RecordAdded += record => added.Add(record);
+
+        correlator.RecordOutbound(Header(1, 1, true), 0x04, "S1F1", T0);
+        correlator.RecordInbound(Header(1, 2, false), 0x04, "S1F2", T0);
+
+        Assert.HasCount(2, added);
+        Assert.AreEqual(0x04, added[1].SystemBytes);
+        Assert.AreEqual("00000004", added[1].SystemBytesText);
+    }
+
+    [TestMethod]
+    public void StatusChangesRaisePropertyChangedForTheBoundRow()
+    {
+        var correlator = new TranscriptCorrelator();
+        var request = correlator.RecordOutbound(Header(1, 1, true), 0x05, "S1F1", T0);
+        var changes = new List<string?>();
+        request.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+
+        correlator.RecordInbound(Header(1, 2, false), 0x05, "S1F2", T0.AddMilliseconds(10));
+
+        CollectionAssert.Contains(changes, nameof(CommunicationRecord.Status));
+        CollectionAssert.Contains(changes, nameof(CommunicationRecord.StatusText));
+        CollectionAssert.Contains(changes, nameof(CommunicationRecord.ElapsedText));
+    }
+
+    [TestMethod]
+    public void ClearPendingForgetsWaitingRequestsButKeepsTheHistory()
+    {
+        var correlator = new TranscriptCorrelator();
+        correlator.RecordOutbound(Header(1, 1, true), 0x06, "S1F1", T0);
+        correlator.RecordInbound(Header(1, 1, true), 0x07, "S1F1", T0);
+        correlator.ClearPending();
+
+        Assert.HasCount(2, correlator.Records);
+        var orphan = correlator.RecordInbound(Header(1, 2, false), 0x06, "S1F2", T0.AddSeconds(1));
+
+        Assert.AreEqual(RecordStatus.OrphanSecondary, orphan.Status);
+    }
+
+    [TestMethod]
+    public void ClearRemovesEverything()
+    {
+        var correlator = new TranscriptCorrelator();
+        correlator.RecordOutbound(Header(1, 1, true), 0x08, "S1F1", T0);
+        correlator.Clear();
+
+        Assert.IsEmpty(correlator.Records);
+    }
+
+    private static SecsHeader Header(int stream, int function, bool replyExpected, string? name = null) =>
+        new(stream, function, replyExpected, name);
+}
