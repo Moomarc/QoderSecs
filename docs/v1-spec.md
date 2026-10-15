@@ -62,7 +62,7 @@ data/
 ├─ settings.json
 └─ logs/
    └─ <配置 Id>/
-      └─ <yyyyMMdd_HHmmss_pid>/
+      └─ <yyyyMMdd_HHmmssfff_pid>/
          ├─ effective-profile.json
          ├─ sml.log
          └─ detail.log

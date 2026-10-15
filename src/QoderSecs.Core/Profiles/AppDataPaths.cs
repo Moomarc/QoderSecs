@@ -25,6 +25,10 @@ public sealed class AppDataPaths
         Directory.CreateDirectory(LogsDirectory);
     }
 
+    /// <summary>
+    /// 目录名带毫秒：同一个进程里断开马上重连可能落在同一秒内，
+    /// 只到秒的话两次会话会写进同一个目录，日志互相搅在一起。
+    /// </summary>
     public string CreateSessionDirectory(string profileId, DateTimeOffset startedAt, int processId)
     {
         if (!Guid.TryParseExact(profileId, "N", out _))
@@ -35,7 +39,7 @@ public sealed class AppDataPaths
         var directory = Path.Combine(
             LogsDirectory,
             profileId,
-            $"{startedAt:yyyyMMdd_HHmmss}_{processId}");
+            $"{startedAt:yyyyMMdd_HHmmssfff}_{processId}");
         Directory.CreateDirectory(directory);
         return directory;
     }

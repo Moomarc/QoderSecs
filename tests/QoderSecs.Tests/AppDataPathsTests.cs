@@ -41,7 +41,20 @@ public sealed class AppDataPathsTests
         Assert.IsTrue(Directory.Exists(paths.LogsDirectory));
         Assert.IsTrue(Directory.Exists(sessionDirectory));
         StringAssert.Contains(sessionDirectory, profileId);
-        StringAssert.EndsWith(sessionDirectory, "20261015_093000_42");
+        StringAssert.EndsWith(sessionDirectory, "20261015_093000000_42");
         StringAssert.EndsWith(paths.SettingsPath, Path.Combine("data", "settings.json"));
+    }
+
+    [TestMethod]
+    public void TwoSessionsInTheSameSecondGetDifferentDirectories()
+    {
+        var paths = new AppDataPaths(_testDirectory);
+        var profileId = Guid.NewGuid().ToString("N");
+        var first = new DateTimeOffset(2026, 10, 15, 9, 30, 0, TimeSpan.Zero);
+
+        var early = paths.CreateSessionDirectory(profileId, first, 42);
+        var late = paths.CreateSessionDirectory(profileId, first.AddMilliseconds(500), 42);
+
+        Assert.AreNotEqual(early, late, "同一秒内断开重连不能写进同一个会话目录");
     }
 }
