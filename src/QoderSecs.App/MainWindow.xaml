@@ -152,9 +152,17 @@
                         VerticalAlignment="Center"
                         Background="#F2F4F7"
                         CornerRadius="12">
-                    <TextBlock x:Name="PhasePill"
-                               Foreground="{StaticResource MutedBrush}"
-                               Text="{Binding PhaseText}" />
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse Width="8"
+                                 Height="8"
+                                 VerticalAlignment="Center"
+                                 Fill="{Binding PhaseBrush}" />
+                        <TextBlock x:Name="PhasePill"
+                                   Margin="6,0,0,0"
+                                   VerticalAlignment="Center"
+                                   Foreground="{StaticResource MutedBrush}"
+                                   Text="{Binding PhaseText}" />
+                    </StackPanel>
                 </Border>
 
                 <Button x:Name="ConnectButton"

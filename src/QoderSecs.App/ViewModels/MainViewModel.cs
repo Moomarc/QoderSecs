@@ -7,6 +7,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Media;
 using System.Xml;
 using System.Xml.Linq;
 using Microsoft.Win32;
@@ -27,6 +28,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     /// <summary>SML 预览的上限，同样是 TextBox 画不动的问题；超过就只显示一句说明。</summary>
     private const int SmlPreviewCharacterCap = 256 * 1024;
+
+    /// <summary>状态点的颜色。冻结过的画刷可以跨线程给绑定用，不用每次新建。</summary>
+    private static readonly Brush OnlineBrush = Frozen("#16A34A");
+    private static readonly Brush PeerLostBrush = Frozen("#DC2626");
+    private static readonly Brush BusyBrush = Frozen("#D97706");
+    private static readonly Brush OfflineBrush = Frozen("#9CA3AF");
 
     private readonly ProfileStore _profileStore;
     private readonly HsmsLink _link = new();
@@ -236,7 +243,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    public string PhaseText => $"● {Phase.Text()}";
+    public string PhaseText => Phase.Text();
+
+    /// <summary>状态点：绿=已连接，红=对方断了，橙=正在连或重连，灰=没连。</summary>
+    public Brush PhaseBrush => Phase switch
+    {
+        LinkPhase.Online => OnlineBrush,
+        LinkPhase.PeerLost => PeerLostBrush,
+        LinkPhase.Offline or LinkPhase.Disconnecting => OfflineBrush,
+        _ => BusyBrush
+    };
 
     public string ConnectButtonText => Phase.IsLocked() ? "断开" : "连接";
 
@@ -761,6 +777,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         dispatcher.Invoke(action);
     }
 
+    private static Brush Frozen(string hex)
+    {
+        var brush = new SolidColorBrush((Color?)ColorConverter.ConvertFromString(hex) ?? Colors.Gray);
+        brush.Freeze();
+        return brush;
+    }
+
     /// <summary>所有异步命令共用一个异常出口：写状态栏，不要让进程消失。</summary>
     private AsyncRelayCommand AsyncCommand(Func<Task> execute, Func<bool>? canExecute = null) =>
         new(execute, canExecute, OnCommandFailed);
@@ -777,6 +800,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private void RaiseLinkStateNotifications()
     {
         OnPropertyChanged(nameof(PhaseText));
+        OnPropertyChanged(nameof(PhaseBrush));
         OnPropertyChanged(nameof(ConnectButtonText));
         OnPropertyChanged(nameof(AreParametersEditable));
         ConnectCommand.RaiseCanExecuteChanged();

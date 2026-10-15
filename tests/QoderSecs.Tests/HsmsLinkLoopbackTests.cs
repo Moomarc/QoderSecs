@@ -36,6 +36,38 @@ public sealed class HsmsLinkLoopbackTests
         await WaitFor("服务端离开 Online", () => server.Phase != LinkPhase.Online);
     }
 
+    /// <summary>
+    /// 对端消失后不能停在"连接中"：这条连接其实已经废了，槽位还占着，界面要说清楚。
+    /// 对端回来以后还要能自己恢复成已连接。
+    /// </summary>
+    [TestMethod]
+    public async Task PeerDisappearingIsReportedAsPeerLostAndRecovers()
+    {
+        var port = ReservePort();
+        await using var server = new HsmsLink();
+        await using var client = new HsmsLink();
+
+        server.Connect(Passive(port));
+        client.Connect(Active(port));
+        await WaitFor("两端就绪", () => server.Phase == LinkPhase.Online && client.Phase == LinkPhase.Online);
+
+        await client.DisconnectAsync();
+
+        await WaitFor("服务端认出对端已断开", () => server.Phase == LinkPhase.PeerLost);
+        Assert.AreEqual("对方已断开", server.Phase.Text());
+        Assert.IsTrue(server.Phase.IsLocked(), "槽位还占着，按钮必须还是「断开」");
+        Assert.IsFalse(server.CanConnect);
+
+        client.Connect(Active(port));
+
+        await WaitFor("对端回来后重新就绪", () => server.Phase == LinkPhase.Online && client.Phase == LinkPhase.Online);
+
+        await server.DisconnectAsync();
+
+        await WaitFor("客户端认出对端已断开", () => client.Phase == LinkPhase.PeerLost);
+        Assert.AreEqual(LinkPhase.Offline, server.Phase);
+    }
+
     /// <summary>界面复用同一个 HsmsLink 实例，断开后必须能再次连接。</summary>
     [TestMethod]
     public async Task TheSameLinkCanBeConnectedAgainAfterDisconnect()

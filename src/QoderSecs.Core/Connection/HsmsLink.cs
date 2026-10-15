@@ -19,6 +19,9 @@ public sealed class HsmsLink : IAsyncDisposable
     // SecsMessage 不公开 SystemBytes，只能靠对象引用把收发回调看到的 id 交给接收管线。
     private readonly Dictionary<SecsMessage, int> _inboundRequests = new(ReferenceEqualityComparer.Instance);
     private bool _slotTaken;
+
+    /// <summary>这条连接上过线没有。上过线之后再掉线是对端走了，和"正在连接"是两件事。</summary>
+    private bool _wasOnline;
     private CancellationTokenSource? _cts;
     private HsmsConnection? _connection;
     private SecsGem? _gem;
@@ -73,6 +76,7 @@ public sealed class HsmsLink : IAsyncDisposable
 
             // Passive 模式在 HsmsConnection 构造时就会绑定端口，所以要先占位。
             _slotTaken = true;
+            _wasOnline = false;
         }
 
         try
@@ -140,6 +144,7 @@ public sealed class HsmsLink : IAsyncDisposable
             _cts = null;
             _receiveTask = null;
             _slotTaken = false;
+            _wasOnline = false;
             _inboundRequests.Clear();
             Profile = null;
         }
@@ -294,6 +299,16 @@ public sealed class HsmsLink : IAsyncDisposable
             _ => LinkPhase.Offline
         };
 
+        lock (_gate)
+        {
+            // 上过线又掉回 Connecting/Retry，是对端走了，不是本端正在发起连接。
+            // 这时候显示"连接中"会让人以为还在连，其实这条连接已经废了，槽位还占着。
+            if (_wasOnline && phase is LinkPhase.Connecting or LinkPhase.Retrying)
+            {
+                phase = LinkPhase.PeerLost;
+            }
+        }
+
         SetPhase(phase);
     }
 
@@ -307,6 +322,14 @@ public sealed class HsmsLink : IAsyncDisposable
             }
 
             Phase = phase;
+            if (phase == LinkPhase.Online)
+            {
+                _wasOnline = true;
+            }
+            else if (phase == LinkPhase.Offline)
+            {
+                _wasOnline = false;
+            }
         }
 
         Log?.EnqueueDetail($"连接状态 {phase}");
