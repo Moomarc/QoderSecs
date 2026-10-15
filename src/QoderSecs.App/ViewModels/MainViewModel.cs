@@ -65,7 +65,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public MainViewModel(ProfileStore profileStore)
     {
         _profileStore = profileStore;
-        CreateProfileCommand = AsyncCommand(CreateProfileAsync);
         CloseConfigPanelCommand = AsyncCommand(() =>
         {
             IsConfigPanelOpen = false;
@@ -97,6 +96,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         SendCommand = AsyncCommand(SendMessageAsync, () => CanSend);
         _link.PhaseChanged += OnLinkPhaseChanged;
         _link.Transcript.RecordAdded += OnRecordAdded;
+
+        // 载入文件时整份换掉库实例，所以给取值委托而不是存引用。
+        _link.LibraryProvider = () => _library;
     }
 
     public ObservableCollection<ProfileItemViewModel> Profiles { get; } = [];
@@ -106,8 +108,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public IReadOnlyList<EndpointRole> EndpointRoles { get; } = Enum.GetValues<EndpointRole>();
 
     public IReadOnlyList<ConnectionMode> ConnectionModes { get; } = Enum.GetValues<ConnectionMode>();
-
-    public AsyncRelayCommand CreateProfileCommand { get; }
 
     public AsyncRelayCommand CloseConfigPanelCommand { get; }
 
@@ -695,30 +695,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(AreParametersEditable));
         ConnectCommand.RaiseCanExecuteChanged();
         SendCommand.RaiseCanExecuteChanged();
-    }
-
-    private async Task CreateProfileAsync()
-    {
-        try
-        {
-            await FlushAsync();
-            var source = SelectedProfile?.Profile ?? ConnectionProfile.CreateDefault();
-            var profile = source with
-            {
-                Id = Guid.NewGuid().ToString("N"),
-                Name = $"{source.Name}-副本"
-            };
-            await _profileStore.SaveAsync(profile);
-
-            var item = new ProfileItemViewModel(profile, true);
-            Profiles.Add(item);
-            SelectedProfile = item;
-            StatusMessage = $"已新建配置：{profile.Name}";
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            StatusMessage = $"新建配置失败：{exception.Message}";
-        }
     }
 
     private async Task ImportLibraryAsync()

@@ -13,6 +13,9 @@ public sealed class HsmsLink : IAsyncDisposable
 {
     private readonly object _gate = new();
     private readonly SemaphoreSlim _sendGate = new(1, 1);
+
+    // SecsMessage 不公开 SystemBytes，只能靠对象引用把收发回调看到的 id 交给接收管线。
+    private readonly Dictionary<SecsMessage, int> _inboundRequests = new(ReferenceEqualityComparer.Instance);
     private bool _slotTaken;
     private CancellationTokenSource? _cts;
     private HsmsConnection? _connection;
@@ -22,6 +25,9 @@ public sealed class HsmsLink : IAsyncDisposable
     private int? _inFlightSystemBytes;
 
     public TranscriptCorrelator Transcript { get; } = new();
+
+    /// <summary>当前消息库。界面载入新文件时会整份换掉实例，所以每次要回复时现取。</summary>
+    public Func<MessageLibrary?>? LibraryProvider { get; set; }
 
     public LinkPhase Phase { get; private set; } = LinkPhase.Offline;
 
@@ -103,6 +109,7 @@ public sealed class HsmsLink : IAsyncDisposable
             _cts = null;
             _receiveTask = null;
             _slotTaken = false;
+            _inboundRequests.Clear();
             Profile = null;
         }
 
@@ -261,8 +268,8 @@ public sealed class HsmsLink : IAsyncDisposable
         {
             await foreach (var request in gem.GetPrimaryMessageAsync(cancellation).ConfigureAwait(false))
             {
-                // v1 到阶段 4 才回复；这里只释放解码出来的数组。
-                request.PrimaryMessage.Dispose();
+                // 串行：一条回完再收下一条。模拟器不需要并发回复。
+                await ReplyAsync(request, cancellation).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)
@@ -270,6 +277,60 @@ public sealed class HsmsLink : IAsyncDisposable
         }
         catch (ObjectDisposedException)
         {
+        }
+    }
+
+    /// <summary>
+    /// 只有库里给这条 SxFy 配了 AutoReply 才回，回不出去就把记录标成未自动回复，
+    /// 不然界面上会一直挂着「待本端回复」。
+    /// </summary>
+    private async Task ReplyAsync(PrimaryMessageWrapper request, CancellationToken cancellation)
+    {
+        using var primary = request.PrimaryMessage;
+        if (!primary.ReplyExpected)
+        {
+            return;
+        }
+
+        var systemBytes = TakeInboundSystemBytes(primary);
+        var library = LibraryProvider?.Invoke();
+        var target = library is null ? null : AutoReplyResolver.FindTarget(library, primary.S, primary.F);
+        if (target is null || !SmlConverter.TryToMessage(target, replyExpected: false, out var reply, out _))
+        {
+            MarkAutoReplySkipped(systemBytes);
+            return;
+        }
+
+        using (reply)
+        {
+            try
+            {
+                if (!await request.TryReplyAsync(reply, cancellation).ConfigureAwait(false))
+                {
+                    MarkAutoReplySkipped(systemBytes);
+                }
+            }
+            catch (Exception exception) when (exception is SecsException or OperationCanceledException or ObjectDisposedException)
+            {
+                // 对端已经走了或正在断开：回不出去不是错误，记录标成未自动回复就够了。
+                MarkAutoReplySkipped(systemBytes);
+            }
+        }
+    }
+
+    private int? TakeInboundSystemBytes(SecsMessage message)
+    {
+        lock (_gate)
+        {
+            return _inboundRequests.Remove(message, out var systemBytes) ? systemBytes : null;
+        }
+    }
+
+    private void MarkAutoReplySkipped(int? systemBytes)
+    {
+        if (systemBytes is { } bytes)
+        {
+            Transcript.MarkAutoReplySkipped(bytes);
         }
     }
 
@@ -301,6 +362,14 @@ public sealed class HsmsLink : IAsyncDisposable
         }
         else
         {
+            if (header.ReplyExpected && !header.IsSecondary)
+            {
+                lock (_gate)
+                {
+                    _inboundRequests[message] = systemBytes;
+                }
+            }
+
             Transcript.RecordInbound(header, systemBytes, sml, at);
         }
     }

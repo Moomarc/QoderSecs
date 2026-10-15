@@ -18,11 +18,14 @@ public enum RecordStatus
     /// <summary>收到但不需要本端回复的消息。</summary>
     Received,
 
-    /// <summary>收到且本端还未回复的 Primary。</summary>
+    /// <summary>收到且本端还未回复的 Primary；自动回复判定完就会变成下面两种之一。</summary>
     AwaitingReply,
 
-    /// <summary>本端已回复的 Primary。</summary>
+    /// <summary>本端已回复的 Primary。v1 只有自动回复一条路径。</summary>
     Answered,
+
+    /// <summary>收到带 W 的 Primary，但库里没给这条 SxFy 配 AutoReply，或配的目标发不出去。</summary>
+    AutoReplySkipped,
 
     /// <summary>作为某个发出请求的 Secondary 收到。</summary>
     PairedSecondary,

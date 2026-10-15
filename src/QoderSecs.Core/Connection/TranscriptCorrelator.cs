@@ -113,6 +113,18 @@ public sealed class TranscriptCorrelator
         }
     }
 
+    /// <summary>这条 Primary 不回复了。已经回过的（不在待回复表里）不动，免得把「已自动回复」盖掉。</summary>
+    public void MarkAutoReplySkipped(int systemBytes)
+    {
+        lock (_gate)
+        {
+            if (_awaitingLocalReply.Remove(systemBytes, out var request))
+            {
+                request.Status = RecordStatus.AutoReplySkipped;
+            }
+        }
+    }
+
     /// <summary>断线后没人再等这些请求，避免下一次连接把它们配错。</summary>
     public void ClearPending()
     {

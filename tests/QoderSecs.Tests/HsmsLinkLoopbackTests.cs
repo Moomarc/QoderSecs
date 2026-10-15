@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using Microsoft.Extensions.Options;
 using QoderSecs.Core.Connection;
+using QoderSecs.Core.Messages;
 using QoderSecs.Core.Profiles;
 using Secs4Net;
 
@@ -78,8 +79,9 @@ public sealed class HsmsLinkLoopbackTests
         StringAssert.Contains(record.Sml, "S2F41");
     }
 
+    /// <summary>自动回复默认不开启：没挂消息库就不回，记录要落到未自动回复，不能一直挂着待本端回复。</summary>
     [TestMethod]
-    public async Task PeerPrimaryWithWBitAwaitsLocalReply()
+    public async Task PeerPrimaryWithoutALibraryIsNotAutoReplied()
     {
         await using var server = new HsmsLink();
         var records = Watch(server);
@@ -94,8 +96,147 @@ public sealed class HsmsLinkLoopbackTests
 
         var record = await TakeAsync(records);
         Assert.AreEqual("S1F1W", record.Signature);
-        Assert.AreEqual(RecordStatus.AwaitingReply, record.Status);
         Assert.IsTrue(record.Header.ReplyExpected);
+        await WaitFor("未自动回复", () => record.Status == RecordStatus.AutoReplySkipped);
+        Assert.AreEqual("未自动回复", record.StatusText);
+        Assert.IsEmpty(server.Transcript.Records.Where(entry => entry.Direction == SecsDirection.Out));
+    }
+
+    /// <summary>阶段 4 主路径：库里给 S1F1 配了 AutoReply，收到 S1F1W 就回 S1F2，SystemBytes 保持不变。</summary>
+    [TestMethod]
+    public async Task ConfiguredAutoReplyIsSentAndRecorded()
+    {
+        await using var server = new HsmsLink { LibraryProvider = SampleLibrary };
+        var records = Watch(server);
+        server.Connect(Passive(ReservePort()));
+
+        await using var peer = await SecsPeer.ConnectAsync("127.0.0.1", PortOf(server));
+        using var request = new SecsMessage(1, 1, replyExpected: true)
+        {
+            SecsItem = Item.A("ping")
+        };
+        using var reply = await peer.SendAsync(request);
+
+        Assert.AreEqual((byte)2, reply.F);
+        Assert.IsFalse(reply.ReplyExpected);
+        StringAssert.Contains(SmlConverter.ToSml(reply), "QODERSECS");
+
+        var inbound = await TakeAsync(records);
+        var outbound = await TakeAsync(records);
+
+        Assert.AreEqual("S1F1W", inbound.Signature);
+        Assert.AreEqual(SecsDirection.Out, outbound.Direction);
+        Assert.AreEqual("S1F2 S1F2_OnlineData", outbound.MessageText);
+        Assert.AreEqual(RecordStatus.Sent, outbound.Status);
+        Assert.AreEqual(inbound.SystemBytes, outbound.SystemBytes);
+        StringAssert.Contains(outbound.Sml, "QODERSECS");
+        Assert.IsFalse(outbound.Sml.Contains("S1F2_OnlineData", StringComparison.Ordinal));
+
+        await WaitFor("已自动回复", () => inbound.Status == RecordStatus.Answered);
+        Assert.AreEqual("已自动回复", inbound.StatusText);
+    }
+
+    /// <summary>库里没有这条 SxFy 时同样不回，记录落到未自动回复。</summary>
+    [TestMethod]
+    public async Task PrimaryWithoutConfiguredAutoReplyIsMarkedSkipped()
+    {
+        await using var server = new HsmsLink { LibraryProvider = SampleLibrary };
+        var records = Watch(server);
+        server.Connect(Passive(ReservePort()));
+
+        await using var peer = await SecsPeer.ConnectAsync("127.0.0.1", PortOf(server));
+        await peer.SendExpectingNoReplyAsync(new SecsMessage(7, 25, replyExpected: true)
+        {
+            SecsItem = Item.A("TEST-RECIPE")
+        });
+
+        var inbound = await TakeAsync(records);
+        Assert.AreEqual("S7F25W", inbound.Signature);
+        await WaitFor("未自动回复", () => inbound.Status == RecordStatus.AutoReplySkipped);
+        Assert.IsEmpty(server.Transcript.Records.Where(entry => entry.Direction == SecsDirection.Out));
+    }
+
+    /// <summary>
+    /// 手工验收走的就是这两条。S1F1 和 S1F13 都没有正文，要确认空正文既能发出去，
+    /// 也能按样本库里的配置回出带正文的 Secondary。
+    /// </summary>
+    [TestMethod]
+    public async Task CommonCommandLibraryRepliesToAreYouThereAndEstablishComms()
+    {
+        await using var server = new HsmsLink { LibraryProvider = CommonCommands };
+        server.Connect(Passive(ReservePort()));
+
+        await using var peer = await SecsPeer.ConnectAsync("127.0.0.1", PortOf(server));
+
+        using var areYouThere = new SecsMessage(1, 1, replyExpected: true);
+        using var onlineData = await peer.SendAsync(areYouThere);
+        Assert.IsFalse(onlineData.ReplyExpected);
+        var onlineSml = SmlConverter.ToSml(onlineData);
+        StringAssert.Contains(onlineSml, "'S1F2'");
+        StringAssert.Contains(onlineSml, "QODERSECS-M1");
+
+        using var establish = new SecsMessage(1, 13, replyExpected: true);
+        using var ack = await peer.SendAsync(establish);
+        Assert.IsFalse(ack.ReplyExpected);
+        var ackSml = SmlConverter.ToSml(ack);
+        StringAssert.Contains(ackSml, "'S1F14'");
+        StringAssert.Contains(ackSml, "QODERSECS-M1");
+
+        // 对端收到的头里没有名称，本端发出去的那条才带库里的名字。
+        var inbound = server.Transcript.Records.Where(record => record.Direction == SecsDirection.In).ToList();
+        Assert.AreEqual("S1F1W", inbound[0].MessageText);
+        Assert.AreEqual("S1F13W", inbound[1].MessageText);
+        await WaitFor("两条都自动回复", () => inbound.All(record => record.Status == RecordStatus.Answered));
+
+        var outbound = server.Transcript.Records.Where(record => record.Direction == SecsDirection.Out).ToList();
+        CollectionAssert.AreEqual(
+            new[] { "S1F2 S1F2_OnlineData", "S1F14 S1F14_EstablishCommsAck" },
+            outbound.Select(record => record.MessageText).ToList());
+        Assert.AreEqual(inbound[0].SystemBytes, outbound[0].SystemBytes);
+        Assert.AreEqual(inbound[1].SystemBytes, outbound[1].SystemBytes);
+    }
+
+    /// <summary>
+    /// 出站回调对所有消息都会触发，自动回复不能把在途 W 请求的 SystemBytes 顶掉，
+    /// 否则 T3 到点标错记录。
+    /// </summary>
+    [TestMethod]
+    public async Task AutoReplyDoesNotStealTheTimeoutOfAnInFlightRequest()
+    {
+        await using var server = new HsmsLink { LibraryProvider = SampleLibrary };
+        server.Connect(Passive(ReservePort()) with { T3Seconds = 2 });
+
+        await using var peer = await SecsPeer.ConnectAsync("127.0.0.1", PortOf(server));
+        await WaitFor("本端就绪", () => server.Phase == LinkPhase.Online);
+
+        // 先发一条对端永远不回的请求，让它在 T3 窗口里挂着；这期间对端发来 S1F1W 触发自动回复。
+        using var hanging = new SecsMessage(2, 41, replyExpected: true)
+        {
+            SecsItem = Item.U4(1)
+        };
+        var inFlight = server.SendAsync(hanging);
+        await WaitFor("请求已发出", () => server.Transcript.Records.Any(entry => entry.Signature == "S2F41W"));
+
+        using var probe = new SecsMessage(1, 1, replyExpected: true)
+        {
+            SecsItem = Item.A("ping")
+        };
+        using var autoReply = await peer.SendAsync(probe);
+        Assert.AreEqual((byte)2, autoReply.F);
+
+        var outcome = await inFlight;
+        StringAssert.Contains(outcome, "超时");
+
+        var timedOut = server.Transcript.Records.Single(entry => entry.Signature == "S2F41W");
+        Assert.AreEqual(RecordStatus.TimedOut, timedOut.Status);
+        Assert.AreEqual("T3 超时", timedOut.StatusText);
+
+        var sent = server.Transcript.Records.Single(entry => entry.Signature == "S1F2");
+        Assert.AreEqual(RecordStatus.Sent, sent.Status);
+        Assert.AreNotEqual(sent.SystemBytes, timedOut.SystemBytes);
+
+        var answered = server.Transcript.Records.Single(entry => entry.Signature == "S1F1W");
+        await WaitFor("已自动回复", () => answered.Status == RecordStatus.Answered);
     }
 
     [TestMethod]
@@ -154,7 +295,7 @@ public sealed class HsmsLinkLoopbackTests
         Assert.AreEqual("已收到", inbound.StatusText);
     }
 
-    /// <summary>对端在阶段 4 之前不会回复，所以带 W 的发送只能走到 T3 超时这条路径。</summary>
+    /// <summary>测试里的对端不回复，所以带 W 的发送只能走到 T3 超时这条路径。</summary>
     [TestMethod]
     public async Task WPrimaryWithoutReplyIsMarkedT3TimedOut()
     {
@@ -181,7 +322,7 @@ public sealed class HsmsLinkLoopbackTests
 
         var inbound = await TakeAsync(incoming);
         Assert.AreEqual("S1F1W", inbound.Signature);
-        Assert.AreEqual("待本端回复", inbound.StatusText);
+        await WaitFor("未自动回复", () => inbound.Status == RecordStatus.AutoReplySkipped);
     }
 
     /// <summary>阶段 3 的主路径：本端发 W 请求，对端回复，记录要按 SystemBytes 配对并算出耗时。</summary>
@@ -302,6 +443,14 @@ public sealed class HsmsLinkLoopbackTests
 
     private static int PortOf(HsmsLink link) =>
         link.Profile is null ? throw new InvalidOperationException("尚未连接") : link.Profile.Port;
+
+    /// <summary>样例库里 S1F1 配了 AutoReply 指向 S1F2_OnlineData，其余消息都没配。</summary>
+    private static MessageLibrary SampleLibrary() => MessageLibrary.Load(
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestData", "sample-library.sxml")));
+
+    /// <summary>随程序发的常用命令库，S1F1、S1F13 这些都配好了自动回复。</summary>
+    private static MessageLibrary CommonCommands() => MessageLibrary.Load(
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestData", "common-commands.sxml")));
 
     private static BlockingCollection<CommunicationRecord> Watch(HsmsLink link)
     {
@@ -429,7 +578,7 @@ public sealed class HsmsLinkLoopbackTests
             }
         }
 
-        /// <summary>把收到的每条 Primary 都回一条 Secondary：HsmsLink 到阶段 4 才会自动回复，主路径只能靠这里验证。</summary>
+        /// <summary>把收到的每条 Primary 都回一条 Secondary，用来验证本端发出的 W 请求。</summary>
         public void StartReplying() =>
             _ = Task.Run(async () =>
             {

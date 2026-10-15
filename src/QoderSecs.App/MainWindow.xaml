@@ -50,6 +50,15 @@
             <Setter Property="Padding" Value="12,5" />
             <Setter Property="Margin" Value="3" />
         </Style>
+        <!-- 左栏「文件」是 Menu，默认比旁边的 Button 矮一截也窄一截，按 Button 的尺寸对齐。
+             必须 BasedOn 主题默认样式：MenuItem 靠 Role 触发器换模板，覆盖掉就展不开子菜单了。 -->
+        <Style x:Key="ToolbarMenuStyle"
+               BasedOn="{StaticResource {x:Type MenuItem}}"
+               TargetType="MenuItem">
+            <Setter Property="MinHeight" Value="32" />
+            <Setter Property="Padding" Value="12,5" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
         <!-- 挂在 TreeViewItem 上而不是行内容上：整行（含展开箭头）右键都能出菜单。
              共享实例，DataContext 由 PlacementTarget 继承，所以绑定照旧走节点 VM。 -->
         <ContextMenu x:Key="NodeContextMenu">
@@ -249,9 +258,6 @@
                                         <TextBlock VerticalAlignment="Center" Text="秒" />
                                     </StackPanel>
                                 </StackPanel>
-                                <Button Margin="18,17,0,0"
-                                        Command="{Binding CreateProfileCommand}"
-                                        Content="另存为新配置" />
                             </WrapPanel>
                         </StackPanel>
                     </Border>
@@ -278,7 +284,7 @@
                     <DockPanel Margin="10,8">
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                             <Menu Margin="3" Background="Transparent">
-                                <MenuItem Header="文件">
+                                <MenuItem Header="文件" Style="{StaticResource ToolbarMenuStyle}">
                                     <MenuItem Command="{Binding ImportLibraryCommand}" Header="导入 .sxml…" />
                                     <MenuItem Command="{Binding ExportLibraryCommand}" Header="导出 .sxml…" />
                                     <Separator />
@@ -364,11 +370,17 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <TextBlock Margin="10,10,10,8"
-                               Style="{StaticResource SectionTitleStyle}"
-                               Text="消息编辑" />
+                    <DockPanel Margin="10,4,8,4">
+                        <Button Width="90"
+                                Margin="0"
+                                DockPanel.Dock="Right"
+                                Command="{Binding SendCommand}"
+                                Content="发送" />
+                        <TextBlock Margin="0,0,8,0"
+                                   Style="{StaticResource SectionTitleStyle}"
+                                   Text="消息编辑" />
+                    </DockPanel>
                     <WrapPanel Grid.Row="1"
                                Margin="10,0,10,8"
                                IsEnabled="{Binding HasSelectedMessage}">
@@ -691,13 +703,6 @@
                             </Grid>
                         </TabItem>
                     </TabControl>
-                    <Button Grid.Row="3"
-                            x:Name="SendButton"
-                            Width="90"
-                            Margin="8"
-                            HorizontalAlignment="Right"
-                            Command="{Binding SendCommand}"
-                            Content="发送" />
                 </Grid>
             </Border>
 

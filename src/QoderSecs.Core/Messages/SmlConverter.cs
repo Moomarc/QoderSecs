@@ -43,6 +43,15 @@ public static class SmlConverter
     public static bool TryToMessage(
         MessageEntry entry,
         [NotNullWhen(true)] out SecsMessage? message,
+        [NotNullWhen(false)] out string? error) => TryToMessage(entry, entry.WBit, out message, out error);
+
+    /// <summary>
+    /// W 位可以强制指定：自动回复发出去的是 Secondary，库里那条即使勾了 W 也不能带上线。
+    /// </summary>
+    public static bool TryToMessage(
+        MessageEntry entry,
+        bool replyExpected,
+        [NotNullWhen(true)] out SecsMessage? message,
         [NotNullWhen(false)] out string? error)
     {
         message = null;
@@ -55,7 +64,7 @@ public static class SmlConverter
             return false;
         }
 
-        var built = new SecsMessage((byte)entry.Stream, (byte)entry.Function, entry.WBit)
+        var built = new SecsMessage((byte)entry.Stream, (byte)entry.Function, replyExpected)
         {
             Name = entry.Name
         };

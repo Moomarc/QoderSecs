@@ -112,8 +112,43 @@ public sealed class TranscriptCorrelatorTests
         var reply = correlator.RecordOutbound(Header(1, 2, false, "S1F2"), 0x03, "S1F2", T0.AddMilliseconds(5));
 
         Assert.AreEqual(RecordStatus.Answered, request.Status);
-        Assert.AreEqual("已回复", request.StatusText);
+        Assert.AreEqual("已自动回复", request.StatusText);
         Assert.AreEqual(RecordStatus.Sent, reply.Status);
+    }
+
+    [TestMethod]
+    public void SkippingTheAutoReplyReplacesTheWaitingStatus()
+    {
+        var correlator = new TranscriptCorrelator();
+        var request = correlator.RecordInbound(Header(1, 1, true), 0x21, "S1F1", T0);
+
+        correlator.MarkAutoReplySkipped(0x21);
+
+        Assert.AreEqual(RecordStatus.AutoReplySkipped, request.Status);
+        Assert.AreEqual("未自动回复", request.StatusText);
+    }
+
+    [TestMethod]
+    public void SkippingDoesNotUndoAReplyThatAlreadyWentOut()
+    {
+        var correlator = new TranscriptCorrelator();
+        var request = correlator.RecordInbound(Header(1, 1, true), 0x22, "S1F1", T0);
+        correlator.RecordOutbound(Header(1, 2, false), 0x22, "S1F2", T0.AddMilliseconds(3));
+
+        correlator.MarkAutoReplySkipped(0x22);
+
+        Assert.AreEqual(RecordStatus.Answered, request.Status);
+    }
+
+    [TestMethod]
+    public void SkippingAMessageThatNeverExpectedAReplyChangesNothing()
+    {
+        var correlator = new TranscriptCorrelator();
+        var received = correlator.RecordInbound(Header(2, 41, false), 0x23, "S2F41", T0);
+
+        correlator.MarkAutoReplySkipped(0x23);
+
+        Assert.AreEqual(RecordStatus.Received, received.Status);
     }
 
     [TestMethod]
