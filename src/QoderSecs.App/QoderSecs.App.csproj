@@ -4,6 +4,14 @@
     <ProjectReference Include="..\QoderSecs.Core\QoderSecs.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- 样本消息库跟着 exe 一起走。程序启动不自动加载，用户自己点导入。 -->
+    <None Include="..\..\samples\common-commands.sxml"
+          Link="samples/common-commands.sxml"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
