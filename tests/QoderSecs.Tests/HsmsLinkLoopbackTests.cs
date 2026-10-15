@@ -33,6 +33,29 @@ public sealed class HsmsLinkLoopbackTests
         await WaitFor("服务端离开 Online", () => server.Phase != LinkPhase.Online);
     }
 
+    /// <summary>界面复用同一个 HsmsLink 实例，断开后必须能再次连接。</summary>
+    [TestMethod]
+    public async Task TheSameLinkCanBeConnectedAgainAfterDisconnect()
+    {
+        var port = ReservePort();
+        await using var server = new HsmsLink();
+        await using var client = new HsmsLink();
+
+        server.Connect(Passive(port));
+        client.Connect(Active(port));
+        await WaitFor("第一次就绪", () => server.Phase == LinkPhase.Online && client.Phase == LinkPhase.Online);
+
+        await client.DisconnectAsync();
+
+        Assert.AreEqual(LinkPhase.Offline, client.Phase);
+        Assert.IsTrue(client.CanConnect);
+
+        client.Connect(Active(port));
+
+        await WaitFor("重连后再次就绪", () => client.Phase == LinkPhase.Online);
+        Assert.IsFalse(client.CanConnect);
+    }
+
     [TestMethod]
     public async Task PeerPrimaryWithoutWBitBecomesReceivedRecord()
     {

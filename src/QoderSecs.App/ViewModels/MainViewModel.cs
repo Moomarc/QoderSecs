@@ -1,4 +1,6 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
@@ -8,6 +10,7 @@ using System.Xml;
 using System.Xml.Linq;
 using Microsoft.Win32;
 using QoderSecs.App.Commands;
+using QoderSecs.Core.Connection;
 using QoderSecs.Core.Messages;
 using QoderSecs.Core.Profiles;
 
@@ -19,6 +22,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private const string NoAutoReply = "（不自动回复）";
 
     private readonly ProfileStore _profileStore;
+    private readonly HsmsLink _link = new();
+    private ProfileLease? _lease;
+    private bool _isLinkBusy;
+    private LinkPhase _phase = LinkPhase.Offline;
+    private CommunicationRecord? _selectedRecord;
     private readonly SemaphoreSlim _saveGate = new(1, 1);
     private CancellationTokenSource? _saveDebounce;
     private ProfileItemViewModel? _selectedProfile;
@@ -85,6 +93,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ApplySmlCommand = new RelayCommand(
             ApplyPastedSml,
             () => SelectedMessage is not null && PasteSmlText.Trim().Length > 0);
+        ConnectCommand = new AsyncRelayCommand(ToggleConnectionAsync, () => CanToggleConnection);
+        _link.PhaseChanged += OnLinkPhaseChanged;
+        _link.Transcript.RecordAdded += OnRecordAdded;
     }
 
     public ObservableCollection<ProfileItemViewModel> Profiles { get; } = [];
@@ -114,6 +125,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand DeleteNodeCommand { get; }
 
     public RelayCommand ApplySmlCommand { get; }
+
+    public AsyncRelayCommand ConnectCommand { get; }
 
     public IReadOnlyList<ItemTypeOption> ItemTypeOptions { get; } = ItemTypeOption.All;
 
@@ -196,6 +209,58 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         set => SetProperty(ref _isConfigPanelOpen, value);
     }
 
+    public ObservableCollection<CommunicationRecord> Records { get; } = [];
+
+    /// <summary>通信记录面板空着时的提示语；有记录时是空串，XAML 靠它把提示隐藏掉。</summary>
+    public string RecordsHint => Records.Count == 0 ? "尚无通信记录" : string.Empty;
+
+    public LinkPhase Phase
+    {
+        get => _phase;
+        private set
+        {
+            if (SetProperty(ref _phase, value))
+            {
+                RaiseLinkStateNotifications();
+            }
+        }
+    }
+
+    public string PhaseText => $"● {Phase.Text()}";
+
+    public string ConnectButtonText => Phase.IsLocked() ? "断开" : "连接";
+
+    /// <summary>连上以后配置只读，避免边跑边改端口和定时器。</summary>
+    public bool AreParametersEditable => !Phase.IsLocked() && !_isLinkBusy;
+
+    public CommunicationRecord? SelectedRecord
+    {
+        get => _selectedRecord;
+        set
+        {
+            if (ReferenceEquals(_selectedRecord, value))
+            {
+                return;
+            }
+
+            if (_selectedRecord is not null)
+            {
+                _selectedRecord.PropertyChanged -= OnSelectedRecordChanged;
+            }
+
+            _selectedRecord = value;
+            if (value is not null)
+            {
+                value.PropertyChanged += OnSelectedRecordChanged;
+            }
+
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(RecordDetail));
+        }
+    }
+
+    public string RecordDetail => SelectedRecord?.DetailText ?? "选中一条记录看详情";
+
     public ProfileItemViewModel? SelectedProfile
     {
         get => _selectedProfile;
@@ -210,6 +275,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             {
                 LoadEditor(value?.Profile);
                 OnPropertyChanged(nameof(HasSelectedProfile));
+                ConnectCommand.RaiseCanExecuteChanged();
             }
         }
     }
@@ -453,6 +519,138 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         CancelScheduledSave();
+        _lease?.Dispose();
+        _lease = null;
+    }
+
+    /// <summary>关窗口时先落盘再断开，端口和配置占用要还给系统。</summary>
+    public async Task ShutdownAsync()
+    {
+        await FlushAsync();
+        await DisconnectAsync();
+    }
+
+    private bool CanToggleConnection => !_isLinkBusy && SelectedProfile is not null;
+
+    private async Task ToggleConnectionAsync()
+    {
+        if (_link.CanConnect)
+        {
+            await ConnectAsync();
+            return;
+        }
+
+        await DisconnectAsync();
+    }
+
+    private async Task ConnectAsync()
+    {
+        var item = SelectedProfile;
+        if (item is null)
+        {
+            return;
+        }
+
+        SetLinkBusy(true);
+        try
+        {
+            CancelScheduledSave();
+            if (!TryBuildProfile(item, out var profile, out var error))
+            {
+                StatusMessage = error;
+                return;
+            }
+
+            await SaveProfileAsync(profile, item);
+
+            if (!ProfileLease.TryAcquire(profile.Id, out var lease))
+            {
+                StatusMessage = $"「{profile.Name}」正被另一个实例使用。";
+                return;
+            }
+
+            Records.Clear();
+            OnPropertyChanged(nameof(RecordsHint));
+            try
+            {
+                _link.Connect(profile);
+            }
+            catch (InvalidOperationException exception)
+            {
+                lease.Dispose();
+                StatusMessage = exception.Message;
+                return;
+            }
+
+            _lease = lease;
+            StatusMessage = $"正在连接 {profile.IpAddress}:{profile.Port}（{profile.Mode}）。";
+        }
+        finally
+        {
+            SetLinkBusy(false);
+        }
+    }
+
+    private async Task DisconnectAsync()
+    {
+        SetLinkBusy(true);
+        try
+        {
+            await _link.DisconnectAsync();
+        }
+        finally
+        {
+            var lease = Interlocked.Exchange(ref _lease, null);
+            lease?.Dispose();
+            SetLinkBusy(false);
+            StatusMessage = "已断开。";
+        }
+    }
+
+    private void OnLinkPhaseChanged(object? sender, LinkPhase phase)
+    {
+        OnUiThread(() => Phase = phase);
+    }
+
+    private void OnRecordAdded(CommunicationRecord record)
+    {
+        OnUiThread(() =>
+        {
+            Records.Add(record);
+            OnPropertyChanged(nameof(RecordsHint));
+        });
+    }
+
+    private void OnSelectedRecordChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        OnPropertyChanged(nameof(RecordDetail));
+    }
+
+    /// <summary>Secs4Net 的收发回调在它自己的线程上，集合和绑定只能回到 UI 线程改。</summary>
+    private static void OnUiThread(Action action)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.CheckAccess())
+        {
+            action();
+            return;
+        }
+
+        dispatcher.Invoke(action);
+    }
+
+    private void SetLinkBusy(bool value)
+    {
+        _isLinkBusy = value;
+        RaiseLinkStateNotifications();
+    }
+
+    private void RaiseLinkStateNotifications()
+    {
+        OnPropertyChanged(nameof(PhaseText));
+        OnPropertyChanged(nameof(ConnectButtonText));
+        OnPropertyChanged(nameof(AreParametersEditable));
+        ConnectCommand.RaiseCanExecuteChanged();
     }
 
     private async Task CreateProfileAsync()
@@ -1015,7 +1213,22 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var profile = item.Profile with
+        if (!TryBuildProfile(item, out var profile, out var error))
+        {
+            StatusMessage = error;
+            return;
+        }
+
+        await SaveProfileAsync(profile, item, cancellationToken);
+    }
+
+    /// <summary>把面板上的编辑值合成一份配置并验一遍；连接和保存共用这一份口径。</summary>
+    private bool TryBuildProfile(
+        ProfileItemViewModel item,
+        [NotNullWhen(true)] out ConnectionProfile? profile,
+        out string error)
+    {
+        profile = item.Profile with
         {
             Name = ProfileName,
             Role = Role,
@@ -1031,13 +1244,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             LinkTestEnabled = LinkTestEnabled,
             LinkTestIntervalSeconds = LinkTestIntervalSeconds
         };
+
         var errors = ConnectionProfileValidator.Validate(profile);
         if (errors.Count > 0)
         {
-            StatusMessage = errors[0];
-            return;
+            error = errors[0];
+            return false;
         }
 
+        error = string.Empty;
+        return true;
+    }
+
+    private async Task SaveProfileAsync(
+        ConnectionProfile profile,
+        ProfileItemViewModel item,
+        CancellationToken cancellationToken = default)
+    {
         try
         {
             await _saveGate.WaitAsync(cancellationToken);

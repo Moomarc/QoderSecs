@@ -170,6 +170,33 @@ public sealed class TranscriptCorrelatorTests
         Assert.IsEmpty(correlator.Records);
     }
 
+    [TestMethod]
+    public void DetailTextListsEveryFieldAndEndsWithTheSml()
+    {
+        var correlator = new TranscriptCorrelator();
+        var request = correlator.RecordOutbound(Header(1, 1, true, "远程命令"), 0x09, "<S1F1W />", T0);
+        correlator.RecordInbound(Header(1, 2, false), 0x09, "S1F2", T0.AddMilliseconds(45));
+
+        var detail = request.DetailText;
+
+        StringAssert.Contains(detail, "方向     发出");
+        StringAssert.Contains(detail, "消息     S1F1W 远程命令");
+        StringAssert.Contains(detail, "系统字节 00000009");
+        StringAssert.Contains(detail, "状态     收到回复");
+        StringAssert.Contains(detail, "耗时     45 ms");
+        StringAssert.EndsWith(detail, "<S1F1W />");
+    }
+
+    [TestMethod]
+    public void MessageTextFallsBackToTheSignatureWithoutAName()
+    {
+        var correlator = new TranscriptCorrelator();
+        var record = correlator.RecordInbound(Header(2, 41, false), 0x0A, "S2F41", T0);
+
+        Assert.AreEqual("S2F41", record.MessageText);
+        Assert.AreEqual("收到", record.DirectionText);
+    }
+
     private static SecsHeader Header(int stream, int function, bool replyExpected, string? name = null) =>
         new(stream, function, replyExpected, name);
 }

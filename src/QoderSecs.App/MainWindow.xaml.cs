@@ -1,15 +1,23 @@
-﻿using System.ComponentModel;
+﻿using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using QoderSecs.App.ViewModels;
+using QoderSecs.Core.Connection;
 
 namespace QoderSecs.App;
 
 public partial class MainWindow : Window
 {
     private bool _canClose;
+
+    /// <summary>列表停在中途时不再把视图拽回最新一条，回到底部后自动恢复跟随。</summary>
+    private bool _followLatest = true;
+
+    private ObservableCollection<CommunicationRecord>? _recordsSource;
 
     public MainWindow()
     {
@@ -22,6 +30,38 @@ public partial class MainWindow : Window
             nodeMenu.Closed += (_, _) =>
                 nodeMenu.Placement = PlacementMode.MousePoint;
         }
+
+        RecordList.AddHandler(
+            ScrollViewer.ScrollChangedEvent,
+            new ScrollChangedEventHandler((_, e) =>
+                _followLatest = e.VerticalOffset + e.ViewportHeight >= e.ExtentHeight - 1));
+
+        DataContextChanged += (_, _) => FollowRecords();
+    }
+
+    private void FollowRecords()
+    {
+        if (_recordsSource is { } previous)
+        {
+            previous.CollectionChanged -= OnRecordsChanged;
+        }
+
+        _recordsSource = (DataContext as MainViewModel)?.Records;
+        if (_recordsSource is { } current)
+        {
+            current.CollectionChanged += OnRecordsChanged;
+        }
+    }
+
+    private void OnRecordsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (!_followLatest || e.Action != NotifyCollectionChangedAction.Add || e.NewItems is not { Count: > 0 } added)
+        {
+            return;
+        }
+
+        // 容器还没生成就滚动会什么都没发生，排到本轮布局之后再滚。
+        _ = Dispatcher.BeginInvoke(new Action(() => RecordList.ScrollIntoView(added[added.Count - 1])));
     }
 
     /// <summary>WPF 的 TreeViewItem 右键不会自动选中，不补这一步右键菜单就会作用在旧选中项上。</summary>
@@ -97,7 +137,7 @@ public partial class MainWindow : Window
 
         if (DataContext is MainViewModel viewModel)
         {
-            await viewModel.FlushAsync();
+            await viewModel.ShutdownAsync();
             viewModel.Dispose();
         }
 

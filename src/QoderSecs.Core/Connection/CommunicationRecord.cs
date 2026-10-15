@@ -104,9 +104,41 @@ public sealed class CommunicationRecord : INotifyPropertyChanged
 
     public string Signature => Header.Signature;
 
+    /// <summary>列表里「消息」那一列：没有名称时只显示 SxFy。</summary>
+    public string MessageText => string.IsNullOrWhiteSpace(Header.Name)
+        ? Signature
+        : $"{Signature} {Header.Name}";
+
+    public string DirectionText => Direction == SecsDirection.Out ? "发出" : "收到";
+
     public string SystemBytesText => SystemBytes.ToString("X8");
 
     public string TimeText => Timestamp.ToLocalTime().ToString("HH:mm:ss.fff");
+
+    /// <summary>详情面板的整块文本；状态或耗时变了要重新生成。</summary>
+    public string DetailText
+    {
+        get
+        {
+            var lines = new List<string>
+            {
+                $"时间     {TimeText}",
+                $"方向     {DirectionText}",
+                $"消息     {MessageText}",
+                $"系统字节 {SystemBytesText}",
+                $"状态     {StatusText}"
+            };
+            if (ElapsedMilliseconds is { } ms)
+            {
+                lines.Add($"耗时     {ms} ms");
+            }
+
+            lines.Add(string.Empty);
+            lines.Add(Sml);
+
+            return string.Join(Environment.NewLine, lines);
+        }
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
