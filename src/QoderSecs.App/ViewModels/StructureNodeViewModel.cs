@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Windows;
 using System.Windows.Media;
 using System.Xml.Linq;
 using QoderSecs.Core.Messages;
@@ -115,6 +116,26 @@ public sealed class StructureNodeViewModel : ObservableObject
     public bool IsInvalid => Node.ValidationError is not null;
 
     public string? ValidationError => Node.ValidationError;
+
+    // ---------- 菜单可见性 ----------
+
+    /// <summary>
+    /// 这一行允不允许加子项。判断直接借 Core 的 CanAddChild，和 AddChildCommand 的
+    /// CanExecute 同源——菜单显示不显示、点下去生不生效，必须是同一条规则。
+    /// 空 &lt;Structure&gt; 也算可以，那是新建消息搭出第一个节点的唯一入口。
+    /// </summary>
+    public bool CanAddChild => StructureEditor.CanAddChild(Element);
+
+    /// <summary>一条消息只有一个根，根节点上没有同级可加。</summary>
+    public bool CanAddSibling => StructureEditor.CanAddSibling(Element);
+
+    public Visibility AddChildVisibility => CanAddChild ? Visibility.Visible : Visibility.Collapsed;
+
+    public Visibility AddSiblingVisibility => CanAddSibling ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>两个添加项都收起来时，分隔线不能一个人留在菜单顶上。</summary>
+    public Visibility AddSeparatorVisibility =>
+        CanAddChild || CanAddSibling ? Visibility.Visible : Visibility.Collapsed;
 
     // ---------- 属性编辑 ----------
 

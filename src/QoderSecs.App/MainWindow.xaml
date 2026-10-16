@@ -4,7 +4,7 @@
         Title="QoderSecs"
         Width="1360"
         Height="860"
-        MinWidth="1040"
+        MinWidth="860"
         MinHeight="680"
         Background="#F3F4F6"
         FontFamily="Segoe UI"
@@ -60,9 +60,13 @@
             <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
         <!-- 挂在 TreeViewItem 上而不是行内容上：整行（含展开箭头）右键都能出菜单。
-             共享实例，DataContext 由 PlacementTarget 继承，所以绑定照旧走节点 VM。 -->
+             共享实例，DataContext 由 PlacementTarget 继承，所以绑定照旧走节点 VM。
+             两个添加项按节点类型收掉：非列表元素加不了子项、根元素没有同级，
+             留着只会让人点下去看状态栏报错。 -->
         <ContextMenu x:Key="NodeContextMenu">
-            <MenuItem Header="添加子项" ItemsSource="{Binding Owner.ItemTypeOptions}">
+            <MenuItem Header="添加子项"
+                      Visibility="{Binding AddChildVisibility}"
+                      ItemsSource="{Binding Owner.ItemTypeOptions}">
                 <MenuItem.ItemContainerStyle>
                     <Style TargetType="MenuItem">
                         <Setter Property="Header" Value="{Binding Header}" />
@@ -72,7 +76,9 @@
                     </Style>
                 </MenuItem.ItemContainerStyle>
             </MenuItem>
-            <MenuItem Header="添加同级" ItemsSource="{Binding Owner.ItemTypeOptions}">
+            <MenuItem Header="添加同级"
+                      Visibility="{Binding AddSiblingVisibility}"
+                      ItemsSource="{Binding Owner.ItemTypeOptions}">
                 <MenuItem.ItemContainerStyle>
                     <Style TargetType="MenuItem">
                         <Setter Property="Header" Value="{Binding Header}" />
@@ -82,7 +88,7 @@
                     </Style>
                 </MenuItem.ItemContainerStyle>
             </MenuItem>
-            <Separator />
+            <Separator Visibility="{Binding AddSeparatorVisibility}" />
             <MenuItem Header="删除" Command="{Binding Owner.DeleteNodeCommand}" />
         </ContextMenu>
     </Window.Resources>
@@ -256,11 +262,17 @@
 
         <Grid Grid.Row="1" Margin="10,8,10,8">
             <Grid.ColumnDefinitions>
+                <!-- 三栏下限之和加上两条分隔条，就是窗口 MinWidth 的下界；
+                     想让窗口能更窄，必须先降这里，只改 MinWidth 是拖不动的。
+                     中栏不能低于 300：名称框 170 和 S/F/W 组 160 都要放得下，
+                     扣掉发送按钮 98 之后只剩压盖，不会换行。
+                     左栏不能低于 230：标题是 DockPanel 的填充项，
+                     右边「文件 + ＋新消息」占掉 150，再窄标题就被挤成 0 宽直接消失。 -->
                 <ColumnDefinition Width="2*" MinWidth="230" />
                 <ColumnDefinition Width="5" />
-                <ColumnDefinition Width="3*" MinWidth="320" />
+                <ColumnDefinition Width="3*" MinWidth="300" />
                 <ColumnDefinition Width="5" />
-                <ColumnDefinition Width="4*" MinWidth="380" />
+                <ColumnDefinition Width="4*" MinWidth="300" />
             </Grid.ColumnDefinitions>
 
             <Border Grid.Column="0" Style="{StaticResource PanelStyle}">
@@ -378,24 +390,29 @@
                                          KeyDown="CommitOnEnter"
                                          Text="{Binding MessageName, UpdateSourceTrigger=LostFocus}" />
                             </StackPanel>
-                            <StackPanel Width="56" Margin="8,0,0,0">
-                                <TextBlock Style="{StaticResource FieldLabelStyle}" Text="S" />
-                                <TextBox AutomationProperties.Name="消息 Stream"
-                                         KeyDown="CommitOnEnter"
-                                         Text="{Binding StreamText, UpdateSourceTrigger=LostFocus}" />
+                            <!-- S、F、W 当成一个整体：WrapPanel 只按直接子元素折行，
+                                 包一层横向 StackPanel 后，中栏再窄也只能整组换到下一行，
+                                 不会把它们仨拆到上下两行去。 -->
+                            <StackPanel Margin="8,0,0,0" Orientation="Horizontal">
+                                <StackPanel Width="56">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="S" />
+                                    <TextBox AutomationProperties.Name="消息 Stream"
+                                             KeyDown="CommitOnEnter"
+                                             Text="{Binding StreamText, UpdateSourceTrigger=LostFocus}" />
+                                </StackPanel>
+                                <StackPanel Width="56" Margin="8,0,0,0">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="F" />
+                                    <TextBox AutomationProperties.Name="消息 Function"
+                                             KeyDown="CommitOnEnter"
+                                             Text="{Binding FunctionText, UpdateSourceTrigger=LostFocus}" />
+                                </StackPanel>
+                                <CheckBox Margin="10,17,0,0"
+                                          VerticalAlignment="Center"
+                                          AutomationProperties.Name="消息 W 位"
+                                          Content="W"
+                                          IsChecked="{Binding MessageWBit}"
+                                          ToolTip="这条消息要求对方回复（W-Bit）" />
                             </StackPanel>
-                            <StackPanel Width="56" Margin="8,0,0,0">
-                                <TextBlock Style="{StaticResource FieldLabelStyle}" Text="F" />
-                                <TextBox AutomationProperties.Name="消息 Function"
-                                         KeyDown="CommitOnEnter"
-                                         Text="{Binding FunctionText, UpdateSourceTrigger=LostFocus}" />
-                            </StackPanel>
-                            <CheckBox Margin="10,17,0,0"
-                                      VerticalAlignment="Center"
-                                      AutomationProperties.Name="消息 W 位"
-                                      Content="W"
-                                      IsChecked="{Binding MessageWBit}"
-                                      ToolTip="这条消息要求对方回复（W-Bit）" />
                             <StackPanel Width="170" Margin="12,0,0,0">
                                 <TextBlock Style="{StaticResource FieldLabelStyle}" Text="自动回复" />
                                 <ComboBox AutomationProperties.Name="自动回复"
