@@ -21,6 +21,7 @@ v1 要替代日常使用中的 SecsExpress，重点改善界面效率、大 reci
 - MSTest 4.0.2
 - 只支持 HSMS-SS
 - `win-x64`、框架依赖、单文件发布；目标机需要 .NET 8 Windows Desktop Runtime
+- 程序图标：蓝底白字的几何 S（`src/QoderSecs.App/app.ico`，16/24/32/48 位图条目 + 256 PNG 条目）
 
 除上述包外，新增 NuGet 依赖必须再次批准。
 
