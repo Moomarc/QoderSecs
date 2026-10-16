@@ -5,11 +5,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- 样本消息库跟着 exe 一起走。程序启动不自动加载，用户自己点导入。 -->
-    <None Include="..\..\samples\common-commands.sxml"
-          Link="samples/common-commands.sxml"
-          CopyToOutputDirectory="PreserveNewest"
-          CopyToPublishDirectory="PreserveNewest" />
+    <!-- 样本消息库编进 exe。启动时发现 exe 旁没有这个文件就解出来一份，之后归用户，
+         所以发布目录只需要一个 exe，不再单独带 samples 出去。
+         解出来不等于加载：自动回复仍然默认不开，程序仍然不内置规则。 -->
+    <EmbeddedResource Include="..\..\samples\common-commands.sxml"
+                      Link="samples\common-commands.sxml" />
   </ItemGroup>
 
   <PropertyGroup>

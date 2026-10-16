@@ -14,14 +14,26 @@ public sealed class AppDataPaths
 
     private const string LegacyDataDirectoryName = "data";
 
+    /// <summary>样本消息库放在 exe 旁的这个子目录里，导入对话框也停在这儿。</summary>
+    public const string SampleSubdirectoryName = "samples";
+
+    /// <summary>内嵌在程序里的那份样本库解出来就叫这个名字。</summary>
+    public const string SampleLibraryFileName = "common-commands.sxml";
+
     public AppDataPaths(string executableDirectory)
     {
         var root = Path.GetFullPath(executableDirectory);
+        RootDirectory = root;
         DataDirectory = Path.Combine(root, DataDirectoryName);
         LegacyDataDirectory = Path.Combine(root, LegacyDataDirectoryName);
         SettingsPath = Path.Combine(DataDirectory, "settings.json");
         LogsDirectory = Path.Combine(DataDirectory, "logs");
+        SampleDirectory = Path.Combine(root, SampleSubdirectoryName);
+        SampleLibraryPath = Path.Combine(SampleDirectory, SampleLibraryFileName);
     }
+
+    /// <summary>exe 所在目录，所有伴生文件都以这儿为根。</summary>
+    public string RootDirectory { get; }
 
     public string DataDirectory { get; }
 
@@ -31,6 +43,11 @@ public sealed class AppDataPaths
     public string SettingsPath { get; }
 
     public string LogsDirectory { get; }
+
+    /// <summary>样本消息库所在目录。程序只负责在它不存在时解出来一份，之后不再管。</summary>
+    public string SampleDirectory { get; }
+
+    public string SampleLibraryPath { get; }
 
     /// <summary>
     /// 建目录，顺手把老名字的 data 整体改名过来。

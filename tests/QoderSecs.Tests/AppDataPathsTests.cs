@@ -100,4 +100,18 @@ public sealed class AppDataPathsTests
             "两边都在时不能覆盖任何一边");
         Assert.AreEqual("新内容", File.ReadAllText(paths.SettingsPath));
     }
+
+    [TestMethod]
+    public void SampleLibraryLivesNextToTheExecutable()
+    {
+        var paths = new AppDataPaths(_testDirectory);
+
+        // 导入对话框停在哪儿、启动时往哪儿解，都只看这两个路径，不能各算各的。
+        Assert.AreEqual(
+            Path.Combine(_testDirectory, AppDataPaths.SampleSubdirectoryName),
+            paths.SampleDirectory);
+        StringAssert.EndsWith(
+            paths.SampleLibraryPath,
+            Path.Combine(AppDataPaths.SampleSubdirectoryName, AppDataPaths.SampleLibraryFileName));
+    }
 }

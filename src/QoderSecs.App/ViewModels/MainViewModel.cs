@@ -806,11 +806,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             CheckFileExists = true
         };
 
-        // 这次会话还没导入过东西时，把对话框停在随程序发布的样本库目录，
+        // 这次会话还没导入过东西时，把对话框停在样本库目录（启动时从程序里解出来的那份），
         // 用户不用自己去 exe 旁边翻。导入过了就按系统记住的位置走，别每次都跳回来。
         if (_libraryPath.Length == 0)
         {
-            var samples = Path.Combine(AppContext.BaseDirectory, "samples");
+            var samples = Path.Combine(AppContext.BaseDirectory, AppDataPaths.SampleSubdirectoryName);
             if (Directory.Exists(samples))
             {
                 dialog.InitialDirectory = samples;

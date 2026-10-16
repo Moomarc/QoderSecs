@@ -16,12 +16,18 @@ public partial class App : Application
         try
         {
             var paths = new AppDataPaths(AppContext.BaseDirectory);
-            var startupNotice = paths.EnsureCreated();
+            var startupNotices = new[]
+            {
+                paths.EnsureCreated(),
+                SampleLibrary.EnsureExtracted(paths.SampleLibraryPath)
+            }.Where(message => message is not null).ToArray();
+
             var viewModel = new MainViewModel(new ConnectionSettingsStore(paths.SettingsPath));
             await viewModel.InitializeAsync();
-            if (startupNotice is not null)
+            if (startupNotices.Length > 0)
             {
-                viewModel.ShowStartupNotice(startupNotice);
+                // 放在 InitializeAsync 之后，不然刚写上去就被初始化那条状态盖掉。
+                viewModel.ShowStartupNotice(string.Join(" ", startupNotices));
             }
 
             var window = new MainWindow
