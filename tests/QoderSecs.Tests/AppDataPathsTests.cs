@@ -42,7 +42,8 @@ public sealed class AppDataPathsTests
         Assert.IsTrue(Directory.Exists(sessionDirectory));
         StringAssert.Contains(sessionDirectory, profileId);
         StringAssert.EndsWith(sessionDirectory, "20261015_093000000_42");
-        StringAssert.EndsWith(paths.SettingsPath, Path.Combine("data", "settings.json"));
+        StringAssert.EndsWith(paths.SettingsPath,
+            Path.Combine(AppDataPaths.DataDirectoryName, "settings.json"));
     }
 
     [TestMethod]
@@ -56,5 +57,47 @@ public sealed class AppDataPathsTests
         var late = paths.CreateSessionDirectory(profileId, first.AddMilliseconds(500), 42);
 
         Assert.AreNotEqual(early, late, "同一秒内断开重连不能写进同一个会话目录");
+    }
+
+    [TestMethod]
+    public void RenamesLegacyDataDirectoryAndTellsTheUser()
+    {
+        var legacy = Path.Combine(_testDirectory, "data");
+        Directory.CreateDirectory(Path.Combine(legacy, "logs"));
+        File.WriteAllText(Path.Combine(legacy, "settings.json"), "{}");
+
+        var paths = new AppDataPaths(_testDirectory);
+        var notice = paths.EnsureCreated();
+
+        Assert.IsNotNull(notice, "搬了老目录得给界面一句话，不能让人以为日志凭空没了");
+        Assert.IsFalse(Directory.Exists(legacy), "老目录是改名搬走，不是复制一份留两份");
+        Assert.IsTrue(File.Exists(Path.Combine(paths.DataDirectory, "settings.json")), "老参数要原样搬过来");
+        Assert.IsTrue(Directory.Exists(paths.LogsDirectory), "老日志目录要跟着一起搬过来");
+    }
+
+    [TestMethod]
+    public void SaysNothingWhenThereIsNoLegacyDirectory()
+    {
+        var paths = new AppDataPaths(_testDirectory);
+
+        Assert.IsNull(paths.EnsureCreated(), "正常启动不该冒出目录提示");
+        Assert.IsFalse(Directory.Exists(paths.LegacyDataDirectory));
+    }
+
+    [TestMethod]
+    public void LeavesBothDirectoriesAloneWhenTheNewOneAlreadyExists()
+    {
+        var legacy = Path.Combine(_testDirectory, "data");
+        Directory.CreateDirectory(legacy);
+        File.WriteAllText(Path.Combine(legacy, "settings.json"), "旧内容");
+
+        var paths = new AppDataPaths(_testDirectory);
+        Directory.CreateDirectory(paths.DataDirectory);
+        File.WriteAllText(paths.SettingsPath, "新内容");
+
+        Assert.IsNull(paths.EnsureCreated(), "新目录已经在使用了，不该再去动老的");
+        Assert.AreEqual("旧内容", File.ReadAllText(Path.Combine(legacy, "settings.json")),
+            "两边都在时不能覆盖任何一边");
+        Assert.AreEqual("新内容", File.ReadAllText(paths.SettingsPath));
     }
 }

@@ -41,7 +41,7 @@ public sealed class HsmsLink : IAsyncDisposable
     public TranscriptLog? Log { get; private set; }
 
     /// <summary>
-    /// 会话日志目录怎么来。默认放在 exe 同目录的 data/logs 下按配置和进程区分；
+    /// 会话日志目录怎么来。默认放在 exe 同目录的 QoderSecsData/logs 下按配置和进程区分；
     /// 测试用它指到临时目录。
     /// </summary>
     public Func<ConnectionProfile, string>? SessionDirectoryFactory { get; set; }

@@ -10,7 +10,7 @@ namespace QoderSecs.Core.Profiles;
 public sealed record LoadedSettings(ConnectionProfile Profile, string? Problem);
 
 /// <summary>
-/// 连接参数只有一份，存在 data/settings.json。
+/// 连接参数只有一份，存在 QoderSecsData/settings.json。
 /// 界面上常改的是 IP、端口、Active/Passive，其余 T 参数基本不动，
 /// 所以没有多配置、没有下拉选择，一份文件从头用到尾。
 /// </summary>

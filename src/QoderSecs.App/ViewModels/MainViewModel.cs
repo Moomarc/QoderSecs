@@ -455,6 +455,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         private set => SetProperty(ref _statusMessage, value);
     }
 
+    /// <summary>
+    /// 启动阶段的一次性交代，比如老目录改名结果。
+    /// 只能在 InitializeAsync 之后调，否则会被初始化那条状态盖掉。
+    /// </summary>
+    public void ShowStartupNotice(string notice) => StatusMessage = notice;
+
     public string LibraryHeader
     {
         get

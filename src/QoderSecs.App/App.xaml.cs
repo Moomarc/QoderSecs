@@ -16,9 +16,13 @@ public partial class App : Application
         try
         {
             var paths = new AppDataPaths(AppContext.BaseDirectory);
-            paths.EnsureCreated();
+            var startupNotice = paths.EnsureCreated();
             var viewModel = new MainViewModel(new ConnectionSettingsStore(paths.SettingsPath));
             await viewModel.InitializeAsync();
+            if (startupNotice is not null)
+            {
+                viewModel.ShowStartupNotice(startupNotice);
+            }
 
             var window = new MainWindow
             {
