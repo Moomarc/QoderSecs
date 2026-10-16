@@ -7,7 +7,7 @@
 - Host 和 EQP 在逻辑上是等价的，只是配置不同。
 
 ## 已确定的技术栈（未经用户同意不得更改）
-- 语言与框架：C#，.NET 10（`net10.0-windows`）
+- 语言与框架：C#，.NET 8（`net8.0-windows`；2026-10-16 从 .NET 10 下调，因为同事电脑普遍没装 .NET 10 运行时）
 - 界面：WPF + MVVM
 - 协议：Secs4Net 3.x 和 Secs4Net.Sml（NuGet，已批准使用）。只做 HSMS，SECS-I 暂不做
 - 交付：框架依赖的单文件 exe（`win-x64`，`--self-contained false`，`PublishSingleFile=true`）
