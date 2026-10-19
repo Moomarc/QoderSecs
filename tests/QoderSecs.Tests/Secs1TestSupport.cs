@@ -144,6 +144,7 @@ internal static class Secs1TestSupport
             IsEquipment: isEquipment,
             InterCharacterTimeout: TimeSpan.FromMilliseconds(300),
             ProtocolTimeout: TimeSpan.FromMilliseconds(500),
+            InterBlockTimeout: TimeSpan.FromMilliseconds(800),
             RetryCount: retryCount);
 
     public static Secs1Message Message(int stream, int function, bool replyExpected, int systemBytes, int bodyBytes)

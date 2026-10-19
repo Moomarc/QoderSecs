@@ -54,8 +54,12 @@ public sealed class Secs1LineTests
         Assert.HasCount(600, received.Body);
     }
 
+    /// <summary>
+    /// NAK 之后要重新敲门再发同一块：对面回完 NAK 就退出接收状态了，
+    /// 不敲门直接把块再甩一次它接不到。这条规矩是照 secs4j 的重试路径核出来的。
+    /// </summary>
     [TestMethod]
-    public async Task NakResendsTheSameBlockThenSucceeds()
+    public async Task NakOpensTheDoorAgainAndResendsTheSameBlock()
     {
         var peer = new PipeStream();
         var trace = new List<string>();
@@ -74,13 +78,14 @@ public sealed class Secs1LineTests
         Assert.IsTrue(await peer.WrittenBytes(block));
 
         peer.DeliverControl(Secs1Control.Nak);
-        // NAK 之后必须看到同一个块原样重发，而不是接着发下一块或整条重来。
+        Assert.IsTrue(await peer.WrittenByte(Secs1Control.Enq, twice: true));
+        peer.DeliverControl(Secs1Control.Eot);
         Assert.IsTrue(await peer.WrittenBytes(block, twice: true));
 
         peer.DeliverControl(Secs1Control.Ack);
         var outcome = await sending;
         Assert.IsTrue(outcome.Sent, outcome.Detail);
-        Assert.IsTrue(trace.Any(text => text.Contains("重发")), Join(trace));
+        StringAssert.Contains(Join(trace), "重新敲门再发这块");
     }
 
     [TestMethod]
@@ -92,6 +97,7 @@ public sealed class Secs1LineTests
             IsEquipment: true,
             InterCharacterTimeout: TimeSpan.FromMilliseconds(300),
             ProtocolTimeout: TimeSpan.FromMilliseconds(200),
+            InterBlockTimeout: TimeSpan.FromMilliseconds(200),
             RetryCount: 0));
         line.Start();
 

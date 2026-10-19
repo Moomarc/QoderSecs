@@ -5,25 +5,36 @@ namespace QoderSecs.Core.Connection;
 /// <summary>
 /// 一条 SECS-I 线的参数。设备号在 Host 和 Equipment 两边填的是同一个数，
 /// 差别只在 IsEquipment：它决定头里的方向位 R，也决定线上撞车时谁先退让。
+/// T1/T2/T4 三个默认值照 secs4j 的 SecsTimeout 取（1 / 15 / 45 秒），本机没有仪器可核。
 /// </summary>
 public sealed record Secs1LineOptions(
     int DeviceId,
     bool IsEquipment,
     TimeSpan InterCharacterTimeout,
     TimeSpan ProtocolTimeout,
+    TimeSpan InterBlockTimeout,
     int RetryCount)
 {
-    /// <summary>块内两个字节之间的空档（T1）。这两个默认值没有对着仪器核过，实测不合适改这一处。</summary>
-    public static readonly TimeSpan DefaultInterCharacterTimeout = TimeSpan.FromSeconds(3);
+    /// <summary>块内两个字节之间的空档（T1）。</summary>
+    public static readonly TimeSpan DefaultInterCharacterTimeout = TimeSpan.FromSeconds(1);
 
     /// <summary>握手一步的等待（T2）：发 ENQ 等 EOT、发一块等 ACK 都用它。</summary>
-    public static readonly TimeSpan DefaultProtocolTimeout = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan DefaultProtocolTimeout = TimeSpan.FromSeconds(15);
 
-    /// <summary>整条消息重发的轮数，同一块遇到 NAK 的重发次数也用它。</summary>
+    /// <summary>回完 ACK 之后等对方再敲下一块的门（T4）。多块消息中间的空档按这一档算。</summary>
+    public static readonly TimeSpan DefaultInterBlockTimeout = TimeSpan.FromSeconds(45);
+
+    /// <summary>整条消息重发的轮数，同一块被 NAK 或没等到 ACK 的重发次数也用它。</summary>
     public const int DefaultRetryCount = 3;
 
     public static Secs1LineOptions CreateDefault(int deviceId, bool isEquipment) =>
-        new(deviceId, isEquipment, DefaultInterCharacterTimeout, DefaultProtocolTimeout, DefaultRetryCount);
+        new(
+            deviceId,
+            isEquipment,
+            DefaultInterCharacterTimeout,
+            DefaultProtocolTimeout,
+            DefaultInterBlockTimeout,
+            DefaultRetryCount);
 }
 
 /// <summary>一条 SECS-I 消息上线的结果。Detail 直接进界面状态栏，所以要把话说清楚。</summary>
@@ -33,8 +44,8 @@ public sealed record Secs1SendOutcome(bool Sent, string Detail);
 /// SECS-I 的块传输：在一段双向字节流上跑 ENQ / EOT / 一块 / ACK 这套握手，
 /// 把半双工线上两个方向的发送排成先后，并把收到的块攒回消息。
 /// 流是什么不重要——串口、命名管道、内存里的测试管道都行，所以整段可以不带硬件测。
-/// 没做：控制块（SELECT、ENABLE 那一类）、SRQ 和 EIC 只记录不处理、双方同时发 ENQ 时不分主从，
-/// 一律先收对方的再重发自己这条。
+/// 没做：控制块（SELECT、ENABLE 那一类）；SRQ 和 EIC 只记录不处理；双方同时发 ENQ 时不分主从，
+/// 一律先收对方的再重发自己这条；多点共线时不按设备号过滤别人的通信（本程序一条线只走点对点）。
 /// </summary>
 public sealed class Secs1Line : IAsyncDisposable
 {
@@ -166,29 +177,39 @@ public sealed class Secs1Line : IAsyncDisposable
         return (Step.Done, $"{signature} sys={message.SystemBytes:X8} {blocks.Count} 块全部确认。");
     }
 
-    /// <summary>敲一次门、送一块、等它的 ACK。同一块遇到 NAK 就原样重发，不再敲门。</summary>
+    /// <summary>
+    /// 送一块：敲一次门、写字节、等 ACK。没成就连门一起重来——secs4j 的重试也是重新发 ENQ，
+    /// 因为对面回完 NAK 就退出接收状态了，不敲门直接再发一块它接不到。
+    /// </summary>
     private async Task<(Step Step, string Detail)> SendBlockAsync(Secs1Block block, CancellationToken cancellation)
     {
-        var (doorStep, doorDetail) = await OpenDoorAsync(block, cancellation).ConfigureAwait(false);
-        if (doorStep != Step.Done)
-        {
-            return (doorStep, doorDetail);
-        }
-
         var buffer = block.Encode();
         var rounds = _options.RetryCount + 1;
-        for (var tries = 1; tries <= rounds; tries++)
+
+        for (var attempt = 1; attempt <= rounds; attempt++)
         {
-            // 先把等待挂上去再写字节：本地管道上对面的 ACK 可能在这两行之间就到，
+            var (doorStep, doorDetail) = await OpenDoorAsync(block, cancellation).ConfigureAwait(false);
+            if (doorStep == Step.Collided)
+            {
+                return (doorStep, doorDetail);
+            }
+
+            if (doorStep == Step.Failed)
+            {
+                if (attempt == rounds)
+                {
+                    return (doorStep, doorDetail);
+                }
+
+                Trace($"{doorDetail}第{attempt}次没开门，重新敲。");
+                continue;
+            }
+
+            // 先把等待挂上再写字节：本地管道上对面的 ACK 可能在这两行之间就到，
             // 先写后等会把它当成「没人等的控制字节」丢掉，然后白等一轮 T2。
             var waiting = WaitForControlAsync(_options.ProtocolTimeout, cancellation);
             await WriteAsync(buffer, cancellation).ConfigureAwait(false);
             var reply = await waiting.ConfigureAwait(false);
-
-            if (reply is null)
-            {
-                return (Step.Failed, $"{block} 第{tries}次发出去没等到 ACK（T2 到点）。");
-            }
 
             if (reply == Secs1Control.Ack)
             {
@@ -200,11 +221,19 @@ public sealed class Secs1Line : IAsyncDisposable
                 return (Step.Collided, $"{block} 发出去之后收到对方的 ENQ，半双工撞车。");
             }
 
-            // NAK：对面还停在接收这一块的状态里，原样重发同一块就行。
-            Trace($"{block} 收到 {Name(reply.Value)}，第{tries}次重发。");
+            var detail = reply is null
+                ? $"{block} 第{attempt}次发出去没等到 ACK（T2 到点）。"
+                : $"{block} 第{attempt}次收到 {Name(reply.Value)}。";
+
+            if (attempt == rounds)
+            {
+                return (Step.Failed, detail);
+            }
+
+            Trace($"{detail}重新敲门再发这块。");
         }
 
-        return (Step.Failed, $"{block} 连发 {rounds} 次都被 {Name(Secs1Control.Nak)}。");
+        return (Step.Failed, $"{block} 连发 {rounds} 次没成功。");
     }
 
     /// <summary>发 ENQ 敲门并等 EOT。等来 ENQ 就是半双工撞车，这一轮作废。</summary>
@@ -321,9 +350,10 @@ public sealed class Secs1Line : IAsyncDisposable
                 return;
             }
 
-            // 还没到结束位：对方要再发一块，得先敲门。这一步只能自己读线上字节——
-            // 读线程就是这里，挂个等待没人给它喂字节，等到 T2 只会把整条消息白白丢掉。
-            var (next, ended) = await ReadControlByteAsync(cancellation, _options.ProtocolTimeout)
+            // 还没到结束位：对方要再发一块，得先敲门。这一步只能自己读线上字节——读线程就是这里，
+            // 挂个等待没有第二个读者会喂它。等的是 T4：回完 ACK 到对方敲下一块门之间的空档，
+            // 按 E4 是单独一档，跟握手那一步的 T2 不同。
+            var (next, ended) = await ReadControlByteAsync(cancellation, _options.InterBlockTimeout)
                 .ConfigureAwait(false);
             if (next == (byte)Secs1Control.Enq)
             {
@@ -334,7 +364,7 @@ public sealed class Secs1Line : IAsyncDisposable
             Abandon(ended
                 ? "读线上字节时流到了尽头"
                 : next is null
-                    ? $"等下一块的 ENQ 超过 T2（{(int)_options.ProtocolTimeout.TotalMilliseconds} 毫秒）"
+                    ? $"等下一块的 ENQ 超过 T4（{(int)_options.InterBlockTimeout.TotalMilliseconds} 毫秒）"
                     : $"等下一块的 ENQ，先收到 {Name((Secs1Control)next.Value)}");
             return;
         }
@@ -377,6 +407,9 @@ public sealed class Secs1Line : IAsyncDisposable
         if (length < Secs1Block.MinLength || length > Secs1Block.MaxLength)
         {
             Trace($"长度字节 0x{length:X2} 不在 {Secs1Block.MinLength} 到 {Secs1Block.MaxLength} 之间，回 NAK。");
+
+            // 读到这儿基本是两头对不齐了：先把剩下的字节扫干净再回话，secs4j 也是这个顺序。
+            await DrainStrayBytesAsync(cancellation).ConfigureAwait(false);
             await WriteControlAsync(Secs1Control.Nak, cancellation).ConfigureAwait(false);
             return null;
         }
@@ -394,6 +427,7 @@ public sealed class Secs1Line : IAsyncDisposable
         if (!Secs1Block.TryDecode(frame, out var block, out var error))
         {
             Trace($"块解不开：{error}，回 NAK。");
+            await DrainStrayBytesAsync(cancellation).ConfigureAwait(false);
             await WriteControlAsync(Secs1Control.Nak, cancellation).ConfigureAwait(false);
             return null;
         }
@@ -401,6 +435,28 @@ public sealed class Secs1Line : IAsyncDisposable
         Trace($"收到 {block}。");
         await WriteControlAsync(Secs1Control.Ack, cancellation).ConfigureAwait(false);
         return block;
+    }
+
+    /// <summary>字节失步时把还没归属的字节读掉，读到线上安静下来为止（按 T1 判）。</summary>
+    private async Task DrainStrayBytesAsync(CancellationToken cancellation)
+    {
+        var buffer = new byte[64];
+        var total = 0;
+        while (true)
+        {
+            var read = await ReadSomeAsync(buffer, cancellation).ConfigureAwait(false);
+            if (read is null)
+            {
+                break;
+            }
+
+            total += read.Value;
+        }
+
+        if (total > 0)
+        {
+            Trace($"扫掉 {total} 个对不上块的字节。");
+        }
     }
 
     /// <summary>
