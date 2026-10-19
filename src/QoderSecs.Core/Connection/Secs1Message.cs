@@ -14,6 +14,16 @@ public sealed record Secs1Message(SecsHeader Header, int SystemBytes, byte[] Bod
     {
         var body = Body ?? [];
         var count = Math.Max(1, (body.Length + Secs1Block.MaxBodyBytes - 1) / Secs1Block.MaxBodyBytes);
+        if (count > Secs1Block.MaxBlockNumber)
+        {
+            // 块号只有 15 位：正文超过约 7.5MB 就切不下一条消息。这条要说成人话，
+            // 不能让调用方收到一个 ArgumentOutOfRangeException——它只会当成程序坏了。
+            throw new ArgumentOutOfRangeException(
+                nameof(Body),
+                $"这条消息正文 {body.Length} 字节要切成 {count} 块，超过 SECS-I 块号的上限 " +
+                $"{Secs1Block.MaxBlockNumber}（一条消息装不下，请用 HSMS）。");
+        }
+
         var blocks = new List<Secs1Block>(count);
 
         for (var index = 0; index < count; index++)

@@ -46,6 +46,9 @@ public sealed record Secs1SendOutcome(bool Sent, string Detail);
 /// 流是什么不重要——串口、命名管道、内存里的测试管道都行，所以整段可以不带硬件测。
 /// 没做：控制块（SELECT、ENABLE 那一类）；SRQ 和 EIC 只记录不处理；双方同时发 ENQ 时不分主从，
 /// 一律先收对方的再重发自己这条；多点共线时不按设备号过滤别人的通信（本程序一条线只走点对点）。
+/// 接串口之前要记一件事：`SerialPort.BaseStream` 的 ReadAsync 是同步包异步，取消令牌要等下一个
+/// 字节到达才生效。真接上串口时，T1/T2/T4 和关线程都得靠 `SerialPort.Close()` 来打断，
+/// 本类现在的写法只在"读能立刻响应取消"的流上验过（内存管道）。
 /// </summary>
 public sealed class Secs1Line : IAsyncDisposable
 {
@@ -116,10 +119,23 @@ public sealed class Secs1Line : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(message);
 
-        var blocks = message.ToBlocks(_options.DeviceId, _options.IsEquipment);
-        await _transferGate.WaitAsync(cancellation).ConfigureAwait(false);
+        IReadOnlyList<Secs1Block> blocks;
         try
         {
+            blocks = message.ToBlocks(_options.DeviceId, _options.IsEquipment);
+        }
+        catch (ArgumentException exception)
+        {
+            // S255、F0、正文大到块号装不下：这种消息切不出能上线的块。
+            // 上面承诺了「失败不抛异常」，所以在这儿收住，界面拿到的是话不是堆栈。
+            return new Secs1SendOutcome(false, $"{message.Header.Signature} 上不了线：{exception.Message}");
+        }
+
+        var gateTaken = false;
+        try
+        {
+            await _transferGate.WaitAsync(cancellation).ConfigureAwait(false);
+            gateTaken = true;
             var lastDetail = string.Empty;
             var rounds = _options.RetryCount + 1;
             for (var attempt = 1; attempt <= rounds; attempt++)
@@ -135,23 +151,41 @@ public sealed class Secs1Line : IAsyncDisposable
                     return new Secs1SendOutcome(true, detail);
                 }
 
-                // 每一轮没走完的原因都要留在日志里，不然只看得到「第2轮」这种没头没尾的行。
-                Trace(step == Step.Collided ? $"{detail}先让它发完，再重发自己这条。" : detail);
+                if (step == Step.Failed)
+                {
+                    // 单块自己已经重试过 RetryCount 次了。整条再从第一块重发，会把对面已经
+                    // 确认过的块再灌一遍，所以到这里收手，把原因原样交出去。
+                    Trace(detail);
+                    return new Secs1SendOutcome(false, detail);
+                }
 
                 if (cancellation.IsCancellationRequested)
                 {
                     return new Secs1SendOutcome(false, $"{message.Header.Signature} 没发完就断开了：{detail}");
                 }
 
-                // Collided 和 Failed 都往下一轮：撞车时这一轮根本没发出去，重发整条就是对的。
+                // 只剩撞车这一种：这一轮根本没发出去，重发整条是对的。
+                Trace($"{detail}先让它发完，再重发自己这条。");
             }
 
             return new Secs1SendOutcome(false,
-                $"{message.Header.Signature} 重发 {rounds} 轮仍然没发出去：{lastDetail}");
+                $"{message.Header.Signature} 和对方撞了 {rounds} 次还是没发出去：{lastDetail}");
+        }
+        catch (Exception exception) when (exception is OperationCanceledException or IOException or ObjectDisposedException)
+        {
+            // 上面承诺了失败只出一句话。取消令牌（断开或退出）和流被掐断都能从写字节那一路抛上来，
+            // 这里收住，界面拿到的还是话。
+            var detail = $"{message.Header.Signature} 没发完，这条线被关掉了（断开或退出）：{exception.Message}";
+            Trace(detail);
+            return new Secs1SendOutcome(false, detail);
         }
         finally
         {
-            _transferGate.Release();
+            // 取消可能正好落在排队这一步上，那时锁没拿到，不能还。
+            if (gateTaken)
+            {
+                _transferGate.Release();
+            }
         }
     }
 
@@ -196,7 +230,9 @@ public sealed class Secs1Line : IAsyncDisposable
 
             if (doorStep == Step.Failed)
             {
-                if (attempt == rounds)
+                // 线被关掉时不算「这一轮没门」，重试没有意义，再敲一次只是拿一个已经取消的
+                // 令牌去排队，那会当场抛 TaskCanceledException 跑到承诺之外。
+                if (attempt == rounds || cancellation.IsCancellationRequested)
                 {
                     return (doorStep, doorDetail);
                 }
@@ -209,7 +245,12 @@ public sealed class Secs1Line : IAsyncDisposable
             // 先写后等会把它当成「没人等的控制字节」丢掉，然后白等一轮 T2。
             var waiting = WaitForControlAsync(_options.ProtocolTimeout, cancellation);
             await WriteAsync(buffer, cancellation).ConfigureAwait(false);
-            var reply = await waiting.ConfigureAwait(false);
+            var (reply, cancelled) = await waiting.ConfigureAwait(false);
+
+            if (cancelled)
+            {
+                return (Step.Failed, $"{block} 发出去之后这条线被关掉了（断开或退出），没等到 ACK。");
+            }
 
             if (reply == Secs1Control.Ack)
             {
@@ -225,7 +266,7 @@ public sealed class Secs1Line : IAsyncDisposable
                 ? $"{block} 第{attempt}次发出去没等到 ACK（T2 到点）。"
                 : $"{block} 第{attempt}次收到 {Name(reply.Value)}。";
 
-            if (attempt == rounds)
+            if (attempt == rounds || cancellation.IsCancellationRequested)
             {
                 return (Step.Failed, detail);
             }
@@ -243,7 +284,12 @@ public sealed class Secs1Line : IAsyncDisposable
     {
         var waiting = WaitForControlAsync(_options.ProtocolTimeout, cancellation);
         await WriteControlAsync(Secs1Control.Enq, cancellation).ConfigureAwait(false);
-        var reply = await waiting.ConfigureAwait(false);
+        var (reply, cancelled) = await waiting.ConfigureAwait(false);
+
+        if (cancelled)
+        {
+            return (Step.Failed, $"{block} 敲门之后这条线被关掉了（断开或退出），没等到 EOT。");
+        }
 
         if (reply is null)
         {
@@ -361,6 +407,18 @@ public sealed class Secs1Line : IAsyncDisposable
                 continue;
             }
 
+            if (next is { } strayByte)
+            {
+                var stray = (Secs1Control)strayByte;
+                if (TryDeliverControl(stray))
+                {
+                    // 这颗是替别人收的：撞车窗口里发送方也可能在等一个控制字节。交出去之后接着等
+                    // 下一块的 ENQ——一颗不属于本轮的字节不该把整条消息判死。
+                    Trace($"收到 {Name(stray)}，交给正在等它的人，继续等下一块的 ENQ。");
+                    continue;
+                }
+            }
+
             Abandon(ended
                 ? "读线上字节时流到了尽头"
                 : next is null
@@ -394,29 +452,46 @@ public sealed class Secs1Line : IAsyncDisposable
         finished.TrySetResult();
     }
 
-    /// <summary>读一个整块。长度不合法或校验和对不上就回 NAK 并结束这一轮，等对方重新敲门再发。</summary>
+    /// <summary>
+    /// 读一个整块：长度字节等 T2（对方回完 EOT 到把块发出来，中间停几秒是正常的），
+    /// 块内字节之间才等 T1。长度不合法、头不合法、校验对不上、块没读全，都扫掉失步字节再回 NAK，
+    /// 结束这一轮，等对方重新敲门。
+    /// </summary>
     private async Task<Secs1Block?> ReadBlockAsync(CancellationToken cancellation)
     {
-        var lengthBuffer = await ReadExactlyAsync(1, cancellation).ConfigureAwait(false);
+        var (lengthBuffer, ended) = await ReadExactlyAsync(1, _options.ProtocolTimeout, cancellation)
+            .ConfigureAwait(false);
         if (lengthBuffer is null)
         {
+            if (!ended)
+            {
+                await RejectAsync(
+                    $"等了 T2（{(int)_options.ProtocolTimeout.TotalMilliseconds} 毫秒）没等到块的长度字节",
+                    cancellation).ConfigureAwait(false);
+            }
+
             return null;
         }
 
         var length = lengthBuffer[0];
         if (length < Secs1Block.MinLength || length > Secs1Block.MaxLength)
         {
-            Trace($"长度字节 0x{length:X2} 不在 {Secs1Block.MinLength} 到 {Secs1Block.MaxLength} 之间，回 NAK。");
-
-            // 读到这儿基本是两头对不齐了：先把剩下的字节扫干净再回话，secs4j 也是这个顺序。
-            await DrainStrayBytesAsync(cancellation).ConfigureAwait(false);
-            await WriteControlAsync(Secs1Control.Nak, cancellation).ConfigureAwait(false);
+            await RejectAsync(
+                $"长度字节 0x{length:X2} 不在 {Secs1Block.MinLength} 到 {Secs1Block.MaxLength} 之间",
+                cancellation).ConfigureAwait(false);
             return null;
         }
 
-        var rest = await ReadExactlyAsync(length + Secs1Block.ChecksumBytes, cancellation).ConfigureAwait(false);
+        var (rest, restEnded) = await ReadExactlyAsync(
+            length + Secs1Block.ChecksumBytes, _options.InterCharacterTimeout, cancellation).ConfigureAwait(false);
         if (rest is null)
         {
+            if (!restEnded)
+            {
+                await RejectAsync($"这一块没读全（长度字节说头加正文该有 {length} 字节）", cancellation)
+                    .ConfigureAwait(false);
+            }
+
             return null;
         }
 
@@ -426,15 +501,25 @@ public sealed class Secs1Line : IAsyncDisposable
 
         if (!Secs1Block.TryDecode(frame, out var block, out var error))
         {
-            Trace($"块解不开：{error}，回 NAK。");
-            await DrainStrayBytesAsync(cancellation).ConfigureAwait(false);
-            await WriteControlAsync(Secs1Control.Nak, cancellation).ConfigureAwait(false);
+            await RejectAsync($"块解不开：{error}", cancellation).ConfigureAwait(false);
             return null;
         }
 
         Trace($"收到 {block}。");
         await WriteControlAsync(Secs1Control.Ack, cancellation).ConfigureAwait(false);
         return block;
+    }
+
+    /// <summary>
+    /// 这一轮收不下去了。先把线上还没归属的字节扫干净再回 NAK——两头读到这儿已经对不齐了，
+    /// 不扫的话这些字节会混进下一轮，secs4j 也是这个顺序。
+    /// </summary>
+    private async Task RejectAsync(string reason, CancellationToken cancellation)
+    {
+        Trace($"{reason}，回 NAK。");
+
+        await DrainStrayBytesAsync(cancellation).ConfigureAwait(false);
+        await WriteControlAsync(Secs1Control.Nak, cancellation).ConfigureAwait(false);
     }
 
     /// <summary>字节失步时把还没归属的字节读掉，读到线上安静下来为止（按 T1 判）。</summary>
@@ -444,7 +529,8 @@ public sealed class Secs1Line : IAsyncDisposable
         var total = 0;
         while (true)
         {
-            var read = await ReadSomeAsync(buffer, cancellation).ConfigureAwait(false);
+            var (read, _) = await ReadSomeAsync(
+                buffer, _options.InterCharacterTimeout, cancellation, traceOnTimeout: false).ConfigureAwait(false);
             if (read is null)
             {
                 break;
@@ -487,48 +573,73 @@ public sealed class Secs1Line : IAsyncDisposable
         return read == 0 ? (null, true) : (buffer[0], false);
     }
 
-    /// <summary>读满 count 个字节，任何一个字节之间超过 T1 就报线上断了。</summary>
-    private async Task<byte[]?> ReadExactlyAsync(int count, CancellationToken cancellation)
+    /// <summary>
+    /// 读满 count 个字节：第一个字节按 firstTimeout 等（块的长度字节等的是 T2，对方回完 EOT
+    /// 到真把块发出来中间可能停几秒），后续字节之间按 T1 等。
+    /// Buffer 为 null 时 Ended 说清楚是流到尽头还是这一步没等到。
+    /// </summary>
+    private async Task<(byte[]? Buffer, bool Ended)> ReadExactlyAsync(
+        int count,
+        TimeSpan firstTimeout,
+        CancellationToken cancellation)
     {
         var buffer = new byte[count];
         var offset = 0;
+        var wait = firstTimeout;
         while (offset < count)
         {
-            var read = await ReadSomeAsync(buffer.AsMemory(offset, count - offset), cancellation)
+            var (read, ended) = await ReadSomeAsync(buffer.AsMemory(offset, count - offset), wait, cancellation)
                 .ConfigureAwait(false);
             if (read is null)
             {
-                return null;
+                return (null, ended);
             }
 
             offset += read.Value;
+
+            // 第一个字节到了以后，剩下的就是块内字符间隔那一档。
+            wait = _options.InterCharacterTimeout;
         }
 
-        return buffer;
+        return (buffer, false);
     }
 
-    /// <summary>返回读到的字节数；null 表示 T1 到点或流到了尽头，调用方据此结束这一轮。</summary>
-    private async Task<int?> ReadSomeAsync(Memory<byte> buffer, CancellationToken cancellation)
+    /// <summary>
+    /// 读一批字节。返回的条数为 null 时，Ended 是 true 表示流到了尽头，false 表示这一等超时了。
+    /// traceOnTimeout 关掉时不写日志：扫失步字节就是靠"读到没动静"收尾的，每次都记一行会变成噪音。
+    /// </summary>
+    private async Task<(int? Count, bool Ended)> ReadSomeAsync(
+        Memory<byte> buffer,
+        TimeSpan timeout,
+        CancellationToken cancellation,
+        bool traceOnTimeout = true)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        timeout.CancelAfter(_options.InterCharacterTimeout);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        limit.CancelAfter(timeout);
         try
         {
-            var read = await _stream.ReadAsync(buffer, timeout.Token).ConfigureAwait(false);
-            return read == 0 ? null : read;
+            var read = await _stream.ReadAsync(buffer, limit.Token).ConfigureAwait(false);
+            return read == 0 ? (null, true) : (read, false);
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
         {
-            Trace($"读字节超过 T1（{(int)_options.InterCharacterTimeout.TotalMilliseconds} 毫秒）。");
-            return null;
+            if (traceOnTimeout)
+            {
+                Trace($"读字节超过 {(int)timeout.TotalMilliseconds} 毫秒。");
+            }
+
+            return (null, false);
         }
     }
 
     /// <summary>
-    /// 发送方等读线程递过来的一个控制字节（握手的一步）。没等到返回 null，
-    /// 是超时还是断开由调用方判。同一时刻只有一个发送方在等，读线程自己收块时不走这里。
+    /// 发送方等读线程递过来的一个控制字节（握手的一步）。没等到时 Cancelled 说清楚是这一等超时了
+    /// 还是这条线被关掉：界面拿到的那句话不能把用户主动断开报成「对方不回」。
+    /// 同一时刻只有一个发送方在等，读线程自己收块时不走这里。
     /// </summary>
-    private async Task<Secs1Control?> WaitForControlAsync(TimeSpan timeout, CancellationToken cancellation)
+    private async Task<(Secs1Control? Control, bool Cancelled)> WaitForControlAsync(
+        TimeSpan timeout,
+        CancellationToken cancellation)
     {
         var waiter = new TaskCompletionSource<Secs1Control>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_gate)
@@ -543,11 +654,11 @@ public sealed class Secs1Line : IAsyncDisposable
 
         try
         {
-            return await waiter.Task.ConfigureAwait(false);
+            return (await waiter.Task.ConfigureAwait(false), false);
         }
         catch (OperationCanceledException)
         {
-            return null;
+            return (null, cancellation.IsCancellationRequested);
         }
         finally
         {

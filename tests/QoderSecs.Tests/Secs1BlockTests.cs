@@ -1,4 +1,5 @@
 using QoderSecs.Core.Connection;
+using static QoderSecs.Tests.Secs1TestSupport;
 
 namespace QoderSecs.Tests;
 
@@ -126,6 +127,33 @@ public sealed class Secs1BlockTests
 
         Assert.IsFalse(Secs1Block.TryDecode(frame[..^1], out _, out var error));
         StringAssert.Contains(error!, "实际只有");
+    }
+
+    /// <summary>
+    /// 校验和对得上、但头里的流号或功能号不合法：这叫「TryDecode」，就不能往外抛异常。
+    /// 抛出去的话，接收线程只有一次，一个这样的块能把整条线打死。
+    /// </summary>
+    [TestMethod]
+    public void IllegalHeaderFieldsAreRejectedAsSentencesNotAsExceptions()
+    {
+        Assert.IsFalse(Secs1Block.TryDecode(RawFrame(stream: 0, function: 15), out var block, out var error));
+        Assert.IsNull(block);
+        StringAssert.Contains(error!, "S0");
+
+        Assert.IsFalse(Secs1Block.TryDecode(RawFrame(stream: 6, function: 0), out block, out error));
+        Assert.IsNull(block);
+        StringAssert.Contains(error!, "F0");
+    }
+
+    [TestMethod]
+    public void LegalHeaderFieldsDecodeIntoABlock()
+    {
+        Assert.IsTrue(Secs1Block.TryDecode(RawFrame(stream: 6, function: 11, replyExpected: true), out var block, out var error));
+        Assert.IsNull(error);
+        Assert.IsNotNull(block);
+        Assert.AreEqual("S6F11W", block.Header.Signature);
+        Assert.IsTrue(block.EndOfMessage);
+        Assert.AreEqual(1, block.BlockNumber);
     }
 
     [TestMethod]

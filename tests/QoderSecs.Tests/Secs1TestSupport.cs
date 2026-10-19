@@ -137,14 +137,19 @@ internal sealed class PipeStream : Stream
 
 internal static class Secs1TestSupport
 {
-    /// <summary>测试里用短超时，免得一个失败用例把整轮测试拖住。</summary>
+    /// <summary>
+    /// 测试里的超时。不能用"真协议的一半快"来当数：机器上跑着别的东西时，脚本里那颗
+    /// EOT 可能要比 500 毫秒晚一点才送到，发送方就当成 T2 到点把整轮作废了——这种失败
+    /// 和协议无关，纯是调度。所以这里的数是「宽松到不会因调度误判，又不至于拖死一轮」：
+    /// 真要验超时那条路的用例自己写一个几百毫秒的 options，不跟着这里改。
+    /// </summary>
     public static Secs1LineOptions Options(bool isEquipment, int retryCount = 2) =>
         new(
             DeviceId: 1,
             IsEquipment: isEquipment,
-            InterCharacterTimeout: TimeSpan.FromMilliseconds(300),
-            ProtocolTimeout: TimeSpan.FromMilliseconds(500),
-            InterBlockTimeout: TimeSpan.FromMilliseconds(800),
+            InterCharacterTimeout: TimeSpan.FromMilliseconds(1000),
+            ProtocolTimeout: TimeSpan.FromSeconds(2),
+            InterBlockTimeout: TimeSpan.FromSeconds(3),
             RetryCount: retryCount);
 
     public static Secs1Message Message(int stream, int function, bool replyExpected, int systemBytes, int bodyBytes)
@@ -159,6 +164,26 @@ internal static class Secs1TestSupport
     }
 
     public static string Hex(byte[] data) => string.Join(' ', data.Select(b => b.ToString("X2")));
+
+    /// <summary>
+    /// 手拼一块原始字节：字段由调用方指定，校验和照样按标准算对。
+    /// 测的是「算得对但字段不对」的块——真实机台完全可能发一个 S0 或 F0 过来。
+    /// </summary>
+    public static byte[] RawFrame(int stream, int function, bool replyExpected = false, int systemBytes = 1)
+    {
+        var header = new byte[]
+        {
+            0x00, 0x01,                                                 // R=0，设备号 1
+            (byte)((replyExpected ? 0x80 : 0) | (stream & 0x7F)),       // W 位 + 流号
+            (byte)function,                                             // 功能号
+            0x80, 0x01,                                                 // E=1，块号 1
+            (byte)(systemBytes >> 24), (byte)(systemBytes >> 16),
+            (byte)(systemBytes >> 8), (byte)systemBytes,
+        };
+
+        var sum = header.Aggregate(0, (total, b) => total + b);
+        return [10, .. header, (byte)(sum >> 8), (byte)sum];
+    }
 
     /// <summary>用例自带的取消：卡住 5 秒就失败，不许把整轮测试拖死。</summary>
     private static readonly List<CancellationTokenSource> Roots = [];

@@ -239,5 +239,129 @@ public sealed class Secs1LineTests
         Assert.AreEqual("EIC", Secs1Line.Name(Secs1Control.Eic));
     }
 
+    /// <summary>
+    /// 一个字段不合法的块（校验和是对的）不能把接收线程打死：回 NAK，然后照常收下一条。
+    /// 这是真机台会做的事，S0 或 F0 只要发一次，之前的写法整条线就永久废了。
+    /// </summary>
+    [TestMethod]
+    public async Task IllegalHeaderFieldsGetNakAndTheLineKeepsReceiving()
+    {
+        var peer = new PipeStream();
+        var trace = new List<string>();
+        await using var line = new Secs1Line(peer, Options(isEquipment: false))
+        {
+            TraceSink = trace.Add
+        };
+        line.Start();
+
+        peer.DeliverControl(Secs1Control.Enq);
+        Assert.IsTrue(await peer.WrittenByte(Secs1Control.Eot));
+        peer.Deliver(RawFrame(stream: 0, function: 15));
+        Assert.IsTrue(await peer.WrittenByte(Secs1Control.Nak));
+        Assert.AreEqual(0, line.ReceivedCount);
+        StringAssert.Contains(Join(trace), "S0");
+
+        var block = Message(6, 11, true, 0x31, 4).ToBlocks(1, true)[0];
+        peer.DeliverControl(Secs1Control.Enq);
+        Assert.IsTrue(await peer.WrittenByte(Secs1Control.Eot, twice: true));
+        peer.Deliver(block.Encode());
+        Assert.IsTrue(await peer.WrittenByte(Secs1Control.Ack));
+
+        var received = await line.ReceiveMessageAsync(Source());
+        Assert.AreEqual("S6F11W", received.Header.Signature);
+    }
+
+    /// <summary>
+    /// 敲完门到对方真把块发出来，中间停一下是正常的（机台在准备正文）。
+    /// 这一段等的是 T2，不是块内字符间隔那一档：按 secs4j 的读法，长度字节用 t2，块内才用 t1。
+    /// </summary>
+    [TestMethod]
+    public async Task LengthByteIsWaitedForWithT2NotTheInterCharacterGap()
+    {
+        var peer = new PipeStream();
+        await using var line = new Secs1Line(peer, new Secs1LineOptions(
+            DeviceId: 1,
+            IsEquipment: false,
+            InterCharacterTimeout: TimeSpan.FromMilliseconds(200),
+            ProtocolTimeout: TimeSpan.FromSeconds(2),
+            InterBlockTimeout: TimeSpan.FromSeconds(2),
+            RetryCount: 0));
+        line.Start();
+
+        var block = Message(6, 11, true, 0x42, 4).ToBlocks(1, true)[0];
+        peer.DeliverControl(Secs1Control.Enq);
+        Assert.IsTrue(await peer.WrittenByte(Secs1Control.Eot));
+
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(500);
+            peer.Deliver(block.Encode());
+        });
+
+        Assert.IsTrue(await peer.WrittenByte(Secs1Control.Ack));
+        var received = await line.ReceiveMessageAsync(Source());
+        Assert.AreEqual("S6F11W", received.Header.Signature);
+    }
+
+    /// <summary>对方敲了门却一直没把块发出来：等到 T2 要回一个 NAK，不能让人家干等。</summary>
+    [TestMethod]
+    public async Task ReceiverNaksWhenNoBlockEverComesAfterTheDoor()
+    {
+        var peer = new PipeStream();
+        var trace = new List<string>();
+        await using var line = new Secs1Line(peer, new Secs1LineOptions(
+            DeviceId: 1,
+            IsEquipment: false,
+            InterCharacterTimeout: TimeSpan.FromMilliseconds(200),
+            ProtocolTimeout: TimeSpan.FromMilliseconds(300),
+            InterBlockTimeout: TimeSpan.FromMilliseconds(300),
+            RetryCount: 0))
+        {
+            TraceSink = trace.Add
+        };
+        line.Start();
+
+        peer.DeliverControl(Secs1Control.Enq);
+        Assert.IsTrue(await peer.WrittenByte(Secs1Control.Eot));
+        Assert.IsTrue(await peer.WrittenByte(Secs1Control.Nak));
+        StringAssert.Contains(Join(trace), "没等到块的长度字节");
+    }
+
+    /// <summary>本端取消（关端口、退出程序）要说成断开，不能报成「对方不回」。</summary>
+    [TestMethod]
+    public async Task ClosingTheLineSaysItWasClosedNotThatThePeerWasSilent()
+    {
+        var peer = new PipeStream();
+        await using var line = new Secs1Line(peer, Options(isEquipment: true));
+        line.Start();
+
+        using var cts = new CancellationTokenSource();
+        var sending = line.SendAsync(Message(1, 1, true, 0x02, 0), cts.Token);
+        Assert.IsTrue(await peer.WrittenByte(Secs1Control.Enq));
+
+        cts.Cancel();
+        var outcome = await sending;
+        Assert.IsFalse(outcome.Sent);
+        StringAssert.Contains(outcome.Detail, "被关掉");
+    }
+
+    /// <summary>切不出块的消息（流号超 127、正文大到块号装不下）交出去的是一句话，不是异常。</summary>
+    [TestMethod]
+    public async Task MessagesThatCannotBeSplitIntoBlocksComeBackAsSentences()
+    {
+        var peer = new PipeStream();
+        await using var line = new Secs1Line(peer, Options(isEquipment: true));
+        line.Start();
+
+        var overStream = await line.SendAsync(Message(200, 11, true, 0x03, 0), Source());
+        Assert.IsFalse(overStream.Sent);
+        StringAssert.Contains(overStream.Detail, "S200 发不出去");
+
+        // 块号只有 15 位：每块 244 字节，超过 32767 块就拼不出一条消息。
+        var tooBig = await line.SendAsync(Message(6, 11, true, 0x04, 244 * 32_768), Source());
+        Assert.IsFalse(tooBig.Sent);
+        StringAssert.Contains(tooBig.Detail, "装不下");
+    }
+
     private static string Join(List<string> trace) => string.Join(" / ", trace);
 }

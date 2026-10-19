@@ -1673,8 +1673,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         _structureNodes.Clear();
         StructureRootItems.Clear();
-        // 树整体重建，旧 VM 全部作废，编辑态跟着结束（新 VM 的 IsEditing 默认就是 false）。
-        _editingNode = null;
+        // 这一棵的旧 VM 全部作废，编辑态跟着结束（新 VM 的 IsEditing 默认就是 false）。
+        // 正在编辑的要是字典那棵树上的行，不能顺手一起清：字典树没重建，那一行的框还开着，
+        // 而 _editingNode 一清空就没人再去关它，再双击另一行变成两行同时编辑
+        // （1597 行那条「同时只承认一行在编辑」的规矩就是这么破的）。
+        if (_editingNode is { } editing && !IsEntryNode(editing))
+        {
+            _editingNode = null;
+        }
 
         var root = SelectedMessage is null ? null : StructureNode.FromStructure(SelectedMessage.Structure);
         if (root is not null)

@@ -26,10 +26,6 @@ public enum Secs1Control
     Eic = 0x7F
 }
 
-/// <summary>读不到该字节时线上的空档（T1/T2 到点）。</summary>
-public sealed class Secs1TimeoutException(TimeSpan timeout, string waiting) : Exception(
-    $"等{waiting}超过 {(int)timeout.TotalMilliseconds} 毫秒，线上没有动静。");
-
 /// <summary>
 /// SECS-I（SEMI E4）的一个数据块：长度字节 + 10 字节头 + 正文 + 两字节校验和。
 /// 这里只碰字节，不碰连接和界面，所以每一处都能单独测。
@@ -225,22 +221,49 @@ public sealed class Secs1Block
         }
 
         var deviceId = ((frame[1] & 0x7F) << 8) | frame[2];
+        var stream = frame[3] & 0x7F;
+        var function = frame[4];
         var header = new SecsHeader(
-            frame[3] & MaxStream,
-            frame[4],
+            stream,
+            function,
             (frame[3] & 0x80) != 0);
         var blockNumber = (((frame[5] & 0x7F) << 8) | frame[6]);
         var systemBytes = (frame[7] << 24) | (frame[8] << 16) | (frame[9] << 8) | frame[10];
         var body = frame[(1 + HeaderBytes)..(1 + length)].ToArray();
 
-        block = new Secs1Block(
-            deviceId,
-            (frame[1] & 0x80) != 0,
-            header,
-            blockNumber,
-            (frame[5] & 0x80) != 0,
-            systemBytes,
-            body);
+        // 流号和功能号是头里的两个字段，不是我们能挑的：真实机台完全可能发一个 S0 或 F0 过来。
+        // 这种块当不成消息，但也不能让它把接收线程打死——所以在这里判掉，交出去就是一句 NAK 的理由。
+        if (stream is 0)
+        {
+            error = "头里的流号是 S0，SECS-I 的流号只能是 1 到 127。";
+            return false;
+        }
+
+        if (function is 0)
+        {
+            error = "头里的功能号是 F0，功能号只能是 1 到 255。";
+            return false;
+        }
+
+        try
+        {
+            block = new Secs1Block(
+                deviceId,
+                (frame[1] & 0x80) != 0,
+                header,
+                blockNumber,
+                (frame[5] & 0x80) != 0,
+                systemBytes,
+                body);
+        }
+        catch (ArgumentException exception)
+        {
+            // 兜住上面两条以外的所有头字段问题：一个叫 Try 的方法不能往外抛异常，
+            // 因为抛出的是一个字的字节流，而接收线程只有一次。
+            error = $"这块的头不合法：{exception.Message}";
+            return false;
+        }
+
         return true;
     }
 
