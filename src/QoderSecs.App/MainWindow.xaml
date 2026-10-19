@@ -90,6 +90,13 @@
             </MenuItem>
             <Separator Visibility="{Binding AddSeparatorVisibility}" />
             <MenuItem Header="删除" Command="{Binding Owner.DeleteNodeCommand}" />
+            <Separator />
+            <MenuItem Header="复制"
+                      InputGestureText="Ctrl+C"
+                      Command="{Binding Owner.CopyNodeCommand}" />
+            <MenuItem Header="粘贴"
+                      InputGestureText="Ctrl+V"
+                      Command="{Binding Owner.PasteNodeCommand}" />
         </ContextMenu>
     </Window.Resources>
 
@@ -470,12 +477,24 @@
                                         </MenuItem.ItemContainerStyle>
                                     </MenuItem>
                                     <MenuItem Header="删除" Command="{Binding DeleteNodeCommand}" />
+                                    <Separator />
+                                    <MenuItem Header="复制"
+                                              InputGestureText="Ctrl+C"
+                                              Command="{Binding CopyNodeCommand}" />
+                                    <MenuItem Header="粘贴"
+                                              InputGestureText="Ctrl+V"
+                                              Command="{Binding PasteNodeCommand}" />
                                 </Menu>
                                 <TreeView x:Name="StructureTree"
                                           Grid.Row="1"
                                           Margin="4,0,4,4"
                                           BorderThickness="0"
+                                          AllowDrop="True"
                                           ItemsSource="{Binding StructureRootItems}"
+                                          PreviewMouseLeftButtonDown="StructureTreePreviewMouseLeftButtonDown"
+                                          MouseMove="StructureTreeMouseMove"
+                                          DragOver="StructureTreeDragOver"
+                                          Drop="StructureTreeDrop"
                                           MouseDoubleClick="StructureTreeMouseDoubleClick"
                                           PreviewKeyDown="StructureTreePreviewKeyDown">
                                     <TreeView.ItemContainerStyle>
@@ -862,7 +881,7 @@
                         </Grid.RowDefinitions>
                         <TextBlock Margin="10,8"
                                    Style="{StaticResource SectionTitleStyle}"
-                                   Text="通信记录" />
+                                   Text="{Binding RecordsTitle}" />
                         <Grid Grid.Row="1"
                               Margin="8,0,8,8">
                             <ListView x:Name="RecordList"

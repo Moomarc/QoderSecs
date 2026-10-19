@@ -439,4 +439,333 @@ public sealed class StructureEditorTests
         Assert.IsTrue(SmlConverter.TryToSml(library.Messages[2], out var sml, out error), error);
         StringAssert.Contains(sml, "<U4 [1] 42>");
     }
+
+    // ---------- 复制 ----------
+
+    [TestMethod]
+    public void CloneSubtree_IsDeepAndDetached()
+    {
+        var root = Root(Sample());
+        var ppid = root.Elements().First();
+
+        var clone = StructureEditor.CloneSubtree(root);
+
+        Assert.IsNull(clone.Parent, "克隆体不能挂在任何树上");
+        Assert.HasCount(root.Elements().Count(), clone.Elements());
+        Assert.IsFalse(ReferenceEquals(ppid, clone.Elements().First()), "浅拷贝会让两份共用同一个子节点实例");
+
+        StructureEditor.SetName(clone.Elements().First(), "改的是克隆");
+        Assert.AreEqual("PPID", ppid.Attribute("Name")!.Value, "改克隆不能连着改掉原节点");
+    }
+
+    [TestMethod]
+    public void CloneSubtree_CarriesMapsAndKeepsTheSourceText()
+    {
+        var leaf = Root(Sample()).Elements().ElementAt(4);
+        Assert.IsNotNull(leaf.Element("Maps"));
+
+        var clone = StructureEditor.CloneSubtree(leaf);
+
+        Assert.AreEqual(
+            leaf.ToString(SaveOptions.DisableFormatting),
+            clone.ToString(SaveOptions.DisableFormatting),
+            "Maps、属性和多行 Value 都得原样带走");
+    }
+
+    [TestMethod]
+    public void CloneSubtree_OfAWholeRootStaysSendable()
+    {
+        var library = Sample();
+
+        var clone = StructureEditor.CloneSubtree(Root(library));
+        var pasted = StructureEditor.InsertClone(clone, library.Messages[0].Structure!, asChild: true);
+
+        Assert.IsNotNull(pasted);
+        Assert.IsTrue(SmlConverter.TryToSml(library.Messages[0], out _, out var error), error);
+    }
+
+    // ---------- 粘贴落点 ----------
+
+    [TestMethod]
+    public void PlacementOf_AgreesWithWhatTheInsertMethodsAccept()
+    {
+        var library = Sample();
+        var structure = library.Messages[0].Structure!;
+        var rooted = library.Messages[1].Structure!;
+        var root = Root(library);
+        var leaf = root.Elements().ElementAt(4);
+
+        var positions = new[]
+        {
+            structure,                      // 空 Structure：收，收进来的是根
+            rooted,                         // 已有根的 Structure：既不是 L 也没有同级可当
+            root,                           // L：落进去当子项
+            leaf,                           // U4：不能收子项，退一步当它的同级
+            leaf.Element("Value")!,         // Value：两档都不行
+            leaf.Element("Maps")!           // Maps：两档都不行
+        };
+        var expected = new[]
+        {
+            PastePlacement.AsChild,
+            PastePlacement.Nowhere,
+            PastePlacement.AsChild,
+            PastePlacement.AsSibling,
+            PastePlacement.Nowhere,
+            PastePlacement.Nowhere
+        };
+
+        for (var i = 0; i < positions.Length; i++)
+        {
+            var placement = StructureEditor.PlacementOf(positions[i]);
+            Assert.AreEqual(expected[i], placement, positions[i].Name.LocalName);
+
+            var clone = StructureEditor.CloneSubtree(root.Elements().First());
+            var pasted = StructureEditor.PasteInto(clone, positions[i]);
+            Assert.AreEqual(placement != PastePlacement.Nowhere, pasted is not null, positions[i].Name.LocalName);
+        }
+    }
+
+    [TestMethod]
+    public void PasteInto_AnEmptyStructureReceivesTheCloneAsTheRoot()
+    {
+        var library = Sample();
+        var structure = library.Messages[0].Structure!;
+
+        var pasted = StructureEditor.PasteInto(StructureEditor.CloneSubtree(Root(library)), structure);
+
+        Assert.IsNotNull(pasted);
+        Assert.AreSame(pasted, StructureNode.FromStructure(structure)!.Element);
+    }
+
+    [TestMethod]
+    public void PasteInto_ADataTargetReceivesTheCloneAsItsSibling()
+    {
+        var root = Root(Sample());
+        var ppid = root.Elements().First();
+
+        var pasted = StructureEditor.PasteInto(StructureEditor.CloneSubtree(root), ppid);
+
+        Assert.IsNotNull(pasted);
+        Assert.AreSame(pasted, ppid.ElementsAfterSelf().First(), "同级那一步要紧跟在选中项后面");
+        Assert.HasCount(6, root.Elements());
+    }
+
+    [TestMethod]
+    public void PasteInto_LeavesTheTreeAloneWhenThePositionRefusesIt()
+    {
+        var library = Sample();
+        var rooted = library.Messages[1].Structure!;
+        var value = Root(library).Elements().ElementAt(4).Element("Value")!;
+
+        Assert.IsNull(StructureEditor.PasteInto(StructureEditor.CloneSubtree(Root(library)), rooted), "一条消息只有一个根");
+        Assert.IsNull(StructureEditor.PasteInto(StructureEditor.CloneSubtree(value), value));
+        Assert.HasCount(1, rooted.Elements());
+    }
+
+    [TestMethod]
+    public void InsertClone_RejectsALiveNodeFromTheTree()
+    {
+        var root = Root(Sample());
+
+        // 粘的必须是克隆体。递进去一个活节点等于把原节点搬走，这条要在 Core 就拦下。
+        Assert.ThrowsExactly<ArgumentException>(
+            () => StructureEditor.InsertClone(root.Elements().First(), root, asChild: true));
+        Assert.HasCount(5, root.Elements());
+    }
+
+    [TestMethod]
+    public void PasteInto_ReachesExportAndLeavesTheUnknownContentAlone()
+    {
+        var library = Sample();
+
+        Assert.IsNotNull(StructureEditor.PasteInto(
+            StructureEditor.CloneSubtree(Root(library)),
+            library.Messages[0].Structure!));
+
+        var reloaded = MessageLibrary.Load(library.Export());
+        Assert.IsNotNull(StructureNode.FromStructure(reloaded.Messages[0].Structure));
+        Assert.AreEqual("keep me", reloaded.Document.Root!.Element("DataDictionary")!.Element("UnknownEntry")!.Value);
+        StringAssert.Contains(reloaded.Export(), "注释必须原样保留");
+    }
+
+    // ---------- 拖动搬迁 ----------
+
+    /// <summary>
+    /// 自己搭一棵树：根 L 下挂 first(A)、mid(L){ deep(U4)，deep 带 Maps }、last(U4)。
+    /// 挂进 XDocument 是让 DropPlacementOf 那句「必须在同一份文档里」有得可比。
+    /// </summary>
+    private static XElement BuildTreeRoot()
+    {
+        var structure = new XElement("Structure",
+            new XElement("L", new XAttribute("Name", "root"),
+                new XElement("A", new XAttribute("Name", "first"), new XElement("Value", "1")),
+                new XElement("L", new XAttribute("Name", "mid"),
+                    new XElement("U4", new XAttribute("Name", "deep"),
+                        new XElement("Value", "2"),
+                        new XElement("Maps", new XAttribute("Type", 64)))),
+                new XElement("U4", new XAttribute("Name", "last"), new XElement("Value", "3"))));
+        _ = new XDocument(structure);
+
+        return structure.Element("L")!;
+    }
+
+    private static XElement Child(XElement parent, string name) =>
+        parent.Elements().First(child => (string?)child.Attribute("Name") == name);
+
+    private static string[] ChildNames(XElement parent) =>
+        [.. parent.Elements().Select(child => (string?)child.Attribute("Name") ?? child.Name.LocalName)];
+
+    [TestMethod]
+    public void CanMove_RefusesTheRootAndEverythingWithoutASiblingPosition()
+    {
+        var root = BuildTreeRoot();
+        var mid = Child(root, "mid");
+        var deep = Child(mid, "deep");
+
+        Assert.IsTrue(StructureEditor.CanMove(Child(root, "first")));
+        Assert.IsTrue(StructureEditor.CanMove(Child(root, "last")));
+        Assert.IsTrue(StructureEditor.CanMove(mid));
+        Assert.IsTrue(StructureEditor.CanMove(deep), "deep 的父是 L，它就有同级位置");
+        Assert.IsFalse(StructureEditor.CanMove(root), "根只能被落进，不参与拖动");
+        Assert.IsFalse(StructureEditor.CanMove(Child(root, "first").Element("Value")!));
+        Assert.IsFalse(StructureEditor.CanMove(deep.Element("Maps")!));
+    }
+
+    [TestMethod]
+    public void DropPlacementOf_TheRootIsAValidTargetAndReceivesTheNodeAsAChild()
+    {
+        var root = BuildTreeRoot();
+
+        Assert.AreEqual(PastePlacement.AsChild, StructureEditor.DropPlacementOf(Child(root, "last"), root));
+    }
+
+    [TestMethod]
+    public void DropPlacementOf_FallsToSiblingWhenTheTargetCannotTakeChildren()
+    {
+        var root = BuildTreeRoot();
+
+        Assert.AreEqual(
+            PastePlacement.AsSibling,
+            StructureEditor.DropPlacementOf(Child(root, "first"), Child(root, "last")));
+        Assert.AreEqual(
+            PastePlacement.Nowhere,
+            StructureEditor.DropPlacementOf(Child(root, "first"), Child(root, "first").Element("Value")!),
+            "Value 既不收子项也没有同级位置，光标就该显示不能放");
+    }
+
+    [TestMethod]
+    public void DropPlacementOf_RefusesSelfAndOwnDescendants()
+    {
+        var root = BuildTreeRoot();
+        var mid = Child(root, "mid");
+        var deep = Child(mid, "deep");
+
+        Assert.AreEqual(PastePlacement.Nowhere, StructureEditor.DropPlacementOf(mid, mid), "不能拖到自己身上");
+        Assert.AreEqual(PastePlacement.Nowhere, StructureEditor.DropPlacementOf(mid, deep), "拖进自己的后代就是自嵌套");
+        Assert.AreEqual(PastePlacement.Nowhere, StructureEditor.DropPlacementOf(root, deep), "根本来就不能动");
+    }
+
+    [TestMethod]
+    public void DropPlacementOf_RefusesNodesFromDifferentDocuments()
+    {
+        var dragged = Child(BuildTreeRoot(), "first");
+        var target = Child(BuildTreeRoot(), "mid");
+
+        Assert.AreEqual(PastePlacement.Nowhere, StructureEditor.DropPlacementOf(dragged, target));
+    }
+
+    [TestMethod]
+    public void Move_IntoAListAppendsAsTheLastChildWithoutCopying()
+    {
+        var root = BuildTreeRoot();
+        var first = Child(root, "first");
+        var mid = Child(root, "mid");
+        var deep = Child(mid, "deep");
+
+        Assert.IsTrue(StructureEditor.Move(first, mid));
+
+        CollectionAssert.AreEqual(new[] { "mid", "last" }, ChildNames(root), "搬走不是复制，原来的位置该少一个");
+        CollectionAssert.AreEqual(new[] { "deep", "first" }, ChildNames(mid));
+        Assert.IsTrue(ReferenceEquals(first, mid.Elements().Last()));
+        Assert.IsNotNull(deep.Element("Maps"), "搬动的子树里的 Maps 不能掉");
+    }
+
+    [TestMethod]
+    public void Move_AfterASiblingInsertsRightBehindIt()
+    {
+        var root = BuildTreeRoot();
+
+        Assert.IsTrue(StructureEditor.Move(Child(root, "first"), Child(root, "last")));
+
+        CollectionAssert.AreEqual(new[] { "mid", "last", "first" }, ChildNames(root));
+    }
+
+    [TestMethod]
+    public void Move_LeavesTheTreeAloneWhenTheLandingSpotRefusesIt()
+    {
+        var root = BuildTreeRoot();
+        var before = root.ToString(SaveOptions.DisableFormatting);
+        var mid = Child(root, "mid");
+
+        Assert.IsFalse(StructureEditor.Move(mid, Child(mid, "deep")));
+        Assert.IsFalse(StructureEditor.Move(root, Child(root, "last")));
+        Assert.AreEqual(before, root.ToString(SaveOptions.DisableFormatting));
+    }
+
+    [TestMethod]
+    public void DropPlacementOf_AgreesWithMoveOnEveryPair()
+    {
+        var names = new[] { "root", "first", "mid", "deep", "last", "Value", "Maps" };
+
+        foreach (var draggedName in names)
+        {
+            foreach (var targetName in names)
+            {
+                var root = BuildTreeRoot();
+                var dragged = Pick(root, draggedName);
+                var target = Pick(root, targetName);
+                var before = root.ToString(SaveOptions.DisableFormatting);
+
+                var placement = StructureEditor.DropPlacementOf(dragged, target);
+                var moved = StructureEditor.Move(dragged, target);
+
+                Assert.AreEqual(placement != PastePlacement.Nowhere, moved, $"{draggedName} -> {targetName}");
+                if (!moved)
+                {
+                    Assert.AreEqual(before, root.ToString(SaveOptions.DisableFormatting), $"{draggedName} -> {targetName}");
+                }
+            }
+        }
+
+        static XElement Pick(XElement root, string name) => name switch
+        {
+            "root" => root,
+            "first" => Child(root, "first"),
+            "mid" => Child(root, "mid"),
+            "deep" => Child(Child(root, "mid"), "deep"),
+            "last" => Child(root, "last"),
+            "Value" => Child(root, "first").Element("Value")!,
+            "Maps" => Child(Child(root, "mid"), "deep").Element("Maps")!,
+            _ => throw new ArgumentOutOfRangeException(nameof(name), name, "测试自己写错了名字")
+        };
+    }
+
+    [TestMethod]
+    public void Move_ReachesExportAndKeepsTheMessageSendable()
+    {
+        var library = Sample();
+        var root = Root(library);
+        var ppid = root.Elements().First();
+        Assert.AreEqual("PPID", (string?)ppid.Attribute("Name"));
+        var count = root.Elements().ElementAt(4);
+
+        Assert.IsTrue(StructureEditor.Move(ppid, count));
+
+        var reloaded = MessageLibrary.Load(library.Export());
+        var reloadedRoot = StructureNode.FromStructure(reloaded.Messages[2].Structure)!;
+        Assert.HasCount(5, reloadedRoot.Children, "搬走不是复制，总数不该变多");
+        Assert.AreEqual("PPID", reloadedRoot.Children.Last().Name);
+        Assert.IsTrue(SmlConverter.TryToSml(reloaded.Messages[2], out _, out var error), error);
+        Assert.AreEqual("keep me", reloaded.Document.Root!.Element("DataDictionary")!.Element("UnknownEntry")!.Value);
+    }
 }

@@ -57,6 +57,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly List<StructureNodeViewModel> _structureNodes = [];
     private StructureNodeViewModel? _selectedNode;
     private StructureNodeViewModel? _editingNode;
+
+    /// <summary>
+    /// 结构树的剪贴板，进程内一个槽。存的是克隆体——它不挂在任何树上，
+    /// 所以换消息、重新导入、删掉原节点都不会让这一份跟着变形。
+    /// </summary>
+    private XElement? _structureClipboard;
     private CancellationTokenSource? _structureRefresh;
     private string _pasteSmlText = string.Empty;
     private bool _loadingMessageEditor;
@@ -120,6 +126,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             AddSibling,
             () => SelectedNode is not null && StructureEditor.CanAddSibling(SelectedNode.Element));
         DeleteNodeCommand = new RelayCommand(DeleteNode, () => SelectedNode is not null);
+        CopyNodeCommand = new RelayCommand(CopyNode, () => SelectedNode is not null);
+        PasteNodeCommand = new RelayCommand(PasteNode, CanPasteNode);
         ApplySmlCommand = new RelayCommand(
             ApplyPastedSml,
             () => SelectedMessage is not null && PasteSmlText.Trim().Length > 0);
@@ -127,6 +135,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         SendCommand = AsyncCommand(SendMessageAsync, () => CanSend);
         _link.PhaseChanged += OnLinkPhaseChanged;
         _link.Transcript.RecordAdded += OnRecordAdded;
+        _link.Transcript.RecordRemoved += OnRecordRemoved;
 
         // 载入文件时整份换掉库实例，所以给取值委托而不是存引用。
         _link.LibraryProvider = () => _library;
@@ -157,6 +166,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand<SecsItemType> AddSiblingCommand { get; }
 
     public RelayCommand DeleteNodeCommand { get; }
+
+    public RelayCommand CopyNodeCommand { get; }
+
+    public RelayCommand PasteNodeCommand { get; }
 
     public RelayCommand ApplySmlCommand { get; }
 
@@ -258,6 +271,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     /// <summary>通信记录面板空着时的提示语；有记录时是空串，XAML 靠它把提示隐藏掉。</summary>
     public string RecordsHint => Records.Count == 0 ? "尚无通信记录" : string.Empty;
+
+    /// <summary>
+    /// 面板标题。超出条数上限被挤掉过老记录就要在这里说一句——
+    /// 面板上只剩 5000 条而会话跑了两万条，不写清楚就是「记录凭空少了」，属于交互正确性。
+    /// </summary>
+    public string RecordsTitle => _link.Transcript.DiscardedRecords > 0
+        ? $"通信记录（已达 {_link.Transcript.RecordCap} 条上限，丢掉最早的 {_link.Transcript.DiscardedRecords} 条）"
+        : "通信记录";
 
     public LinkPhase Phase
     {
@@ -705,6 +726,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
             Records.Clear();
             OnPropertyChanged(nameof(RecordsHint));
+            OnPropertyChanged(nameof(RecordsTitle));
             try
             {
                 _link.Connect(profile);
@@ -715,6 +737,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 return;
             }
 
+            // 丢弃计数是 Core 在 Connect 里清的，这里再报一次面板标题才不会留旧数字。
+            OnPropertyChanged(nameof(RecordsTitle));
             StatusMessage = $"正在连接 {profile.IpAddress}:{profile.Port}（{profile.Mode}）。";
         }
         finally
@@ -810,6 +834,20 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             Records.Add(record);
             OnPropertyChanged(nameof(RecordsHint));
+        });
+    }
+
+    /// <summary>
+    /// Core 挤出上限之外的老记录时才会走到这里。面板上少一条是看得见的变化，
+    /// 所以标题里那句「丢掉最早的 N 条」要跟着一起刷新，不能只删列表。
+    /// </summary>
+    private void OnRecordRemoved(CommunicationRecord record)
+    {
+        OnUiThread(() =>
+        {
+            Records.Remove(record);
+            OnPropertyChanged(nameof(RecordsHint));
+            OnPropertyChanged(nameof(RecordsTitle));
         });
     }
 
@@ -1266,6 +1304,139 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         StatusMessage = $"已删除 {node.TypeLabel} 节点。";
     }
 
+    private void CopyNode()
+    {
+        var node = SelectedNode;
+        if (node is null)
+        {
+            return;
+        }
+
+        _structureClipboard = StructureEditor.CloneSubtree(node.Element);
+        StatusMessage = $"已复制 {node.TypeLabel} 节点。";
+        RaiseTreeCommandCanExecute();
+    }
+
+    /// <summary>粘贴落在哪：选中的节点；没选中就是这条消息的结构，那时收下的可能是根。</summary>
+    private XElement? PasteTarget() => SelectedNode?.Element ?? SelectedMessage?.Structure;
+
+    private bool CanPasteNode()
+    {
+        if (_structureClipboard is null)
+        {
+            return false;
+        }
+
+        var target = PasteTarget();
+        return target is not null && StructureEditor.PlacementOf(target) != PastePlacement.Nowhere;
+    }
+
+    private void PasteNode()
+    {
+        var source = _structureClipboard;
+        var target = PasteTarget();
+        if (source is null || target is null)
+        {
+            return;
+        }
+
+        var placement = StructureEditor.PlacementOf(target);
+        if (placement == PastePlacement.Nowhere)
+        {
+            Fail("这个位置不能粘贴：它既不收子项，也没有同级位置。");
+            return;
+        }
+
+        // 每次粘的都是槽里这一份的克隆：槽本身必须一直不挂树，否则粘第二次
+        // 插进去的就是同一个实例，Core 会当成「搬活节点」拦下。
+        var pasted = StructureEditor.PasteInto(StructureEditor.CloneSubtree(source), target);
+        if (pasted is null)
+        {
+            Fail("这个位置不能粘贴。");
+            return;
+        }
+
+        RefreshStructure();
+        var pastedNode = FindStructureNode(pasted);
+        if (pastedNode?.Parent is { } parent)
+        {
+            parent.IsExpanded = true;
+        }
+
+        SelectedNode = pastedNode;
+        StatusMessage = placement switch
+        {
+            PastePlacement.AsChild when target.Name.LocalName == "Structure"
+                => $"已粘贴为这条消息的根节点 {pasted.Name.LocalName}。",
+            PastePlacement.AsChild => $"已粘贴为子项 {pasted.Name.LocalName}。",
+            _ => $"已粘贴为同级 {pasted.Name.LocalName}。"
+        };
+    }
+
+    /// <summary>
+    /// 拖动时这个落点收不收、以什么方式收。光标形状和放下去那一步都问它，
+    /// 界面那层不再判第二遍。
+    /// </summary>
+    public PastePlacement NodeDropPlacement(StructureNodeViewModel dragged, StructureNodeViewModel target) =>
+        StructureEditor.DropPlacementOf(dragged.Element, target.Element);
+
+    /// <summary>把 dragged 搬到 target 上。落点不收时树不动，状态栏说清为什么。</summary>
+    public void MoveNode(StructureNodeViewModel dragged, StructureNodeViewModel target)
+    {
+        ArgumentNullException.ThrowIfNull(dragged);
+        ArgumentNullException.ThrowIfNull(target);
+
+        // 落点要在搬之前问：搬完之后 target 那一档可能就变了（往空 <Structure> 里放一个节点，
+        // 它就不再接收了），照搬完的状态会说错话。
+        var placement = StructureEditor.DropPlacementOf(dragged.Element, target.Element);
+        if (!StructureEditor.Move(dragged.Element, target.Element))
+        {
+            Fail(MoveRefusalReason(dragged.Element, target.Element));
+            return;
+        }
+
+        RefreshStructure();
+        var movedNode = FindStructureNode(dragged.Element);
+        if (movedNode?.Parent is { } parent)
+        {
+            parent.IsExpanded = true;
+        }
+
+        SelectedNode = movedNode;
+        StatusMessage = placement switch
+        {
+            PastePlacement.AsChild => $"已把 {dragged.TypeLabel} 放进 {target.TypeLabel} 里。",
+            _ => $"已把 {dragged.TypeLabel} 移到 {target.TypeLabel} 后面。"
+        };
+    }
+
+    /// <summary>
+    /// 拒绝原因。判断顺序照 Core 的 DropPlacementOf：先能不能动，再是不是自己身上，
+    /// 再是不是自己的子树，最后才是这个位置两档都不收。
+    /// </summary>
+    private static string MoveRefusalReason(XElement dragged, XElement target)
+    {
+        if (!StructureEditor.CanMove(dragged))
+        {
+            return "这个节点不能拖：根元素只收东西，值和 Maps 不是能搬的元素。";
+        }
+
+        if (ReferenceEquals(dragged, target))
+        {
+            return "不能放在自己身上。";
+        }
+
+        for (var parent = target.Parent; parent is not null; parent = parent.Parent)
+        {
+            if (ReferenceEquals(parent, dragged))
+            {
+                return "不能把它放进自己的子树里。";
+            }
+        }
+
+        return "这个位置不收：它既不能当父项，也没有同级位置。";
+    }
+
     /// <summary>
     /// 用粘贴的一条完整 SML 覆盖当前消息的消息头和结构，Name、AutoReply 等其余内容保留。
     /// 解析失败只报状态不动消息，粘错的文本留在输入框里方便改。
@@ -1543,6 +1714,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         AddChildCommand.RaiseCanExecuteChanged();
         AddSiblingCommand.RaiseCanExecuteChanged();
         DeleteNodeCommand.RaiseCanExecuteChanged();
+        CopyNodeCommand.RaiseCanExecuteChanged();
+        PasteNodeCommand.RaiseCanExecuteChanged();
     }
 
     private void LoadEditor(ConnectionProfile profile)

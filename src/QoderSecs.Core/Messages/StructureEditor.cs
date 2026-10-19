@@ -89,6 +89,148 @@ public static class StructureEditor
         return true;
     }
 
+    /// <summary>
+    /// 深拷贝一棵子树，返回的克隆体没有父节点。
+    /// 必须深拷贝：浅拷贝会让两份共用同一批子节点实例，改一份连着改掉另一份
+    /// （MessageLibrary 复制整条消息时踩的是同一个坑）。
+    /// Maps、未知属性、多行 Value 一起带走——它们是保真口径里的内容，不能在这一份上丢。
+    /// </summary>
+    public static XElement CloneSubtree(XElement element)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+
+        return new XElement(element);
+    }
+
+    /// <summary>
+    /// 把一份克隆插到 target 上。asChild 为真时成为 target 的子项——target 是空的
+    /// &lt;Structure&gt; 时插进去的就是这条消息的根；为假时插在 target 之后成为它的同级。
+    /// 落点判断照 CanAddChild / CanAddSibling 那一条，不另写一份，否则又会出现
+    /// 「菜单显示能点、点下去没反应」。返回 null 表示这个位置不收。
+    /// </summary>
+    public static XElement? InsertClone(XElement clone, XElement target, bool asChild)
+    {
+        ArgumentNullException.ThrowIfNull(clone);
+        ArgumentNullException.ThrowIfNull(target);
+
+        if (clone.Parent is not null)
+        {
+            throw new ArgumentException("要插的必须是克隆体，不能是还挂在树上的活节点——那等于把原节点搬走。", nameof(clone));
+        }
+
+        if (asChild)
+        {
+            if (!CanAddChild(target))
+            {
+                return null;
+            }
+
+            target.Add(clone);
+            return clone;
+        }
+
+        if (!CanAddSibling(target))
+        {
+            return null;
+        }
+
+        target.AddAfterSelf(clone);
+        return clone;
+    }
+
+    /// <summary>
+    /// 粘贴时这个位置收不收、以什么方式收。先试着落进去，落不进去才看能不能当同级。
+    /// 界面里粘贴命令灰不灰和 PasteInto 返回 null 与否必须是同一条判断。
+    /// </summary>
+    public static PastePlacement PlacementOf(XElement target) =>
+        CanAddChild(target) ? PastePlacement.AsChild
+        : CanAddSibling(target) ? PastePlacement.AsSibling
+        : PastePlacement.Nowhere;
+
+    /// <summary>
+    /// 按 <see cref="PlacementOf"/> 给出的落点把克隆插下去。
+    /// data 元素不能接收子项，所以落在它上面时走的是同级那一步。
+    /// </summary>
+    public static XElement? PasteInto(XElement clone, XElement target) => PlacementOf(target) switch
+    {
+        PastePlacement.AsChild => InsertClone(clone, target, asChild: true),
+        PastePlacement.AsSibling => InsertClone(clone, target, asChild: false),
+        _ => null
+    };
+
+    /// <summary>
+    /// 这个节点参不参与拖动。判据就是「它有没有同级位置」：根元素的父是 &lt;Structure&gt;，
+    /// &lt;Value&gt; 和 &lt;Maps&gt; 的父不是 L，两者都从这里拿到 false——
+    /// 正好是用户 2026-10-19 定的「根只能被落进，不参与拖动」。
+    /// </summary>
+    public static bool CanMove(XElement element)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+
+        return CanAddSibling(element);
+    }
+
+    /// <summary>
+    /// 把 dragged 拖到 target 上会落在哪。粘贴那一条判断照用，前面多拦三种情况：
+    /// 不能动的节点（根、Value、Maps）、拖到自己身上、拖进自己的后代里形成自嵌套。
+    /// 两个节点必须挂在同一份文档里，不然搬过去就是跨消息改结构，界面那层不该给这条路。
+    /// </summary>
+    public static PastePlacement DropPlacementOf(XElement dragged, XElement target)
+    {
+        if (dragged is null || target is null || !CanMove(dragged))
+        {
+            return PastePlacement.Nowhere;
+        }
+
+        if (ReferenceEquals(dragged, target))
+        {
+            return PastePlacement.Nowhere;
+        }
+
+        for (var parent = target.Parent; parent is not null; parent = parent.Parent)
+        {
+            if (ReferenceEquals(parent, dragged))
+            {
+                return PastePlacement.Nowhere;
+            }
+        }
+
+        if (!ReferenceEquals(dragged.Document, target.Document))
+        {
+            return PastePlacement.Nowhere;
+        }
+
+        return PlacementOf(target);
+    }
+
+    /// <summary>
+    /// 把节点搬到 target 上。先摘下来再插，插的才是同一个实例而不是第二份。
+    /// 返回 false 表示这个落点不收，树保持原样。
+    /// </summary>
+    public static bool Move(XElement dragged, XElement target)
+    {
+        ArgumentNullException.ThrowIfNull(dragged);
+        ArgumentNullException.ThrowIfNull(target);
+
+        var placement = DropPlacementOf(dragged, target);
+        if (placement == PastePlacement.Nowhere)
+        {
+            return false;
+        }
+
+        dragged.Remove();
+        if (placement == PastePlacement.AsChild)
+        {
+            target.Add(dragged);
+        }
+        else
+        {
+            target.AddAfterSelf(dragged);
+        }
+
+        return true;
+    }
+
     /// <summary>改元素的名字。留空就把 Name 属性去掉，和没名字的元素写法一致。</summary>
     public static void SetName(XElement element, string? name)
     {
