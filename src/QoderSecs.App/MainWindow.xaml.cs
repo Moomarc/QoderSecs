@@ -225,7 +225,7 @@ public partial class MainWindow : Window
     /// 树的快捷键：Delete 直接删选中节点；F2 就地编辑选中那一行；Insert 打开选中节点的右键菜单，
     /// 键盘用户从那里进「添加子项 / 添加同级」的类型二级菜单；Ctrl+C / Ctrl+V 复制粘贴选中子树。
     /// </summary>
-    private void StructureTreePreviewKeyDown(object sender, KeyEventArgs e)
+    private void NodeTreePreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (DataContext is not MainViewModel viewModel)
         {
@@ -287,7 +287,7 @@ public partial class MainWindow : Window
     /// 双击展开箭头那一下也会冒泡到这里，按 SelectedNode 就会把编辑开在另一行上。
     /// 找到箭头就放过，那一下是给展开/折叠用的。
     /// </summary>
-    private void StructureTreeMouseDoubleClick(object sender, MouseButtonEventArgs e)
+    private void NodeTreeMouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
         if (DataContext is not MainViewModel viewModel || e.OriginalSource is not Visual source)
         {
@@ -322,7 +322,7 @@ public partial class MainWindow : Window
     /// 记下起拖候选行。在输入框里按下鼠标是在选文字、在箭头上按下是展开折叠，两种都不起拖。
     /// 这里不 Handled，否则 WPF 自己的选中和展开就没了。
     /// </summary>
-    private void StructureTreePreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    private void NodeTreePreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         _dragCandidate = null;
 
@@ -347,7 +347,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void StructureTreeMouseMove(object sender, MouseEventArgs e)
+    private void NodeTreeMouseMove(object sender, MouseEventArgs e)
     {
         if (_dragCandidate is not { } candidate || e.LeftButton != MouseButtonState.Pressed)
         {
@@ -369,17 +369,17 @@ public partial class MainWindow : Window
     /// 光标形状只问 Core 的落点判断，不在界面里再写一份——
     /// 写两份就会出现「光标显示能放、放下去报错」和反过来那一种。
     /// </summary>
-    private void StructureTreeDragOver(object sender, DragEventArgs e)
+    private void NodeTreeDragOver(object sender, DragEventArgs e)
     {
-        e.Effects = TryGetDropPair(e) is not null ? DragDropEffects.Move : DragDropEffects.None;
+        e.Effects = TryGetDropPair(sender, e) is not null ? DragDropEffects.Move : DragDropEffects.None;
         e.Handled = true;
     }
 
-    private void StructureTreeDrop(object sender, DragEventArgs e)
+    private void NodeTreeDrop(object sender, DragEventArgs e)
     {
         e.Handled = true;
 
-        if (TryGetDropPair(e) is not (var dragged, var target) || DataContext is not MainViewModel viewModel)
+        if (TryGetDropPair(sender, e) is not (var dragged, var target) || DataContext is not MainViewModel viewModel)
         {
             return;
         }
@@ -388,11 +388,12 @@ public partial class MainWindow : Window
     }
 
     /// <summary>拖出来的行和鼠标底下的行，两个都在同一棵树上且落点收得下才算成对。</summary>
-    private (StructureNodeViewModel dragged, StructureNodeViewModel target)? TryGetDropPair(DragEventArgs e)
+    private (StructureNodeViewModel dragged, StructureNodeViewModel target)? TryGetDropPair(object sender, DragEventArgs e)
     {
         if (DataContext is not MainViewModel viewModel
+            || sender is not TreeView tree
             || e.Data.GetData(StructureNodeDragFormat) is not StructureNodeViewModel dragged
-            || TargetNodeUnderMouse(e) is not { } target)
+            || TargetNodeUnderMouse(tree, e) is not { } target)
         {
             return null;
         }
@@ -405,9 +406,11 @@ public partial class MainWindow : Window
     /// <summary>
     /// 落点按鼠标坐标在树上命中，不用 e.OriginalSource：拖放事件的 OriginalSource 给的是
     /// 开了 AllowDrop 的那一层（整棵树），从它往上找不到任何一行，光标就永远是「不能放」。
+    /// 树从参数上来——结构页和字典页那一棵共用这几个处理器，写死一棵的名字就会
+    /// 「在字典那棵上拖动，命中算到结构那棵去」。
     /// </summary>
-    private StructureNodeViewModel? TargetNodeUnderMouse(DragEventArgs e) =>
-        NodeUnderMouse(StructureTree.InputHitTest(e.GetPosition(StructureTree)) as DependencyObject);
+    private static StructureNodeViewModel? TargetNodeUnderMouse(TreeView tree, DragEventArgs e) =>
+        NodeUnderMouse(tree.InputHitTest(e.GetPosition(tree)) as DependencyObject);
 
     /// <summary>从鼠标底下的元素往上找到它所属的那一行。</summary>
     private static StructureNodeViewModel? NodeUnderMouse(object? source)

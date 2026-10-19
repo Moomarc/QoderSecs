@@ -27,7 +27,10 @@ public sealed record DataEntry
 
     public int Index { get; }
 
-    /// <summary>条目的 Name 属性。字典里靠它认条目，所以界面要求非空且不重名。</summary>
+    /// <summary>
+    /// 条目的 Name 属性，可以没有、也可以重名（和消息名那条规矩相反，消息名必须唯一，
+    /// 自动回复按名字找条目）。认一条条目靠的是它在字典里的位置，不是这个名字。
+    /// </summary>
     public string Name => Node.Name ?? string.Empty;
 
     /// <summary>类型标签就是元素名（L、A、U4、B……），和结构树那一列同一个口径。</summary>

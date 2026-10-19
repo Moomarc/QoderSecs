@@ -54,9 +54,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _libraryPath = string.Empty;
     private string _searchText = string.Empty;
     private MessageEntry? _selectedMessage;
+    /// <summary>
+    /// 两棵树各自的节点登记。条目那一档和消息体那一档的元素永远是两批不同的 XElement，
+    /// 分段靠 Core 的 SecsSections，界面上不写第二份判断。
+    /// </summary>
     private readonly List<StructureNodeViewModel> _structureNodes = [];
-    private StructureNodeViewModel? _selectedNode;
+    private readonly List<StructureNodeViewModel> _entryNodes = [];
+
+    /// <summary>每棵树自己的选中项。字典页和结构页各自记一份，切页签不会把选中串到另一棵树上去。</summary>
+    private StructureNodeViewModel? _selectedStructureNode;
+    private StructureNodeViewModel? _selectedEntryNode;
     private StructureNodeViewModel? _editingNode;
+    private int _editorTab;
 
     /// <summary>
     /// 结构树的剪贴板，进程内一个槽。存的是克隆体——它不挂在任何树上，
@@ -115,13 +124,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         DuplicateMessageCommand = new RelayCommand(
             DuplicateMessage,
             () => SelectedMessage is not null);
-        AddChildCommand = new RelayCommand<SecsItemType>(
-            AddChild,
-            () => SelectedNode is not null
-                ? StructureEditor.CanAddChild(SelectedNode.Element)
-                // 空结构没有可选中的节点，加的是根节点；判断借 Core 的 CanAddChild，
-                // 和 AddChild 返回 null 与否必须是同一条，否则界面显示能点、点下去没反应。
-                : SelectedMessage?.Structure is { } structure && StructureEditor.CanAddChild(structure));
+        AddChildCommand = new RelayCommand<SecsItemType>(AddChild, CanAddChildToSelection);
         AddSiblingCommand = new RelayCommand<SecsItemType>(
             AddSibling,
             () => SelectedNode is not null && StructureEditor.CanAddSibling(SelectedNode.Element));
@@ -129,7 +132,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         CopyNodeCommand = new RelayCommand(CopyNode, () => SelectedNode is not null);
         PasteNodeCommand = new RelayCommand(PasteNode, CanPasteNode);
         SaveNodeAsEntryCommand = new RelayCommand(SaveNodeAsEntry, () => SelectedNode is not null);
-        InsertEntryCommand = new RelayCommand(InsertSelectedEntry, CanInsertEntry);
+        // 「新增数据」永远能点：字典是全局的一堆条目，不归某一条消息，
+        // 库里还没有条目时也正好要靠它建第一条。
+        NewEntryCommand = new RelayCommand<SecsItemType>(NewEntry);
         DeleteEntryCommand = new RelayCommand(DeleteEntry, () => SelectedDataEntry is not null);
         ApplySmlCommand = new RelayCommand(
             ApplyPastedSml,
@@ -184,41 +189,99 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public ObservableCollection<StructureNodeViewModel> StructureRootItems { get; } = [];
 
-    public StructureNodeViewModel? SelectedNode
+    /// <summary>字典页那棵树的顶层：一个条目就是一个顶层节点，不垫假根行（条目之间互不隶属）。</summary>
+    public ObservableCollection<StructureNodeViewModel> EntryRootItems { get; } = [];
+
+    /// <summary>数据字典那个页签的序号。页签顺序变了改这里，界面上不另找一遍。</summary>
+    public const int DictionaryTabIndex = 2;
+
+    /// <summary>
+    /// 消息编辑区当前停在哪个页签（0 结构、1 SML、2 数据字典）。
+    /// 命令落在哪棵树上问它，不问「上一次点的是哪一行」——
+    /// 人站在字典页却把删除加到消息结构上，是两棵树最容易出的错。
+    /// </summary>
+    public int EditorTab
     {
-        get => _selectedNode;
+        get => _editorTab;
         set
         {
-            if (ReferenceEquals(_selectedNode, value))
+            if (!SetProperty(ref _editorTab, value))
             {
                 return;
             }
 
-            var previous = _selectedNode;
-            _selectedNode = value;
-            if (previous is not null)
-            {
-                previous.IsSelected = false;
-                // 选中挪走了，上一行的行内编辑就结束。改出去的名称和值留住，不弹确认也不回滚
-                // （用户 2026-10-18 定：不做 Esc 取消，提交是即时的）。
-                previous.IsEditing = false;
-            }
-
-            if (ReferenceEquals(_editingNode, previous))
-            {
-                _editingNode = null;
-            }
-
-            if (value is not null)
-            {
-                value.IsSelected = true;
-            }
-
-            OnPropertyChanged();
+            OnPropertyChanged(nameof(SelectedNode));
             OnPropertyChanged(nameof(HasSelectedNode));
             RaiseTreeCommandCanExecute();
         }
     }
+
+    /// <summary>
+    /// 当前这棵树的选中节点。两棵树各自记一份，读的时候按页签取，
+    /// 所以人站在哪一页，命令就作用在哪一页的选中项上。
+    /// </summary>
+    public StructureNodeViewModel? SelectedNode =>
+        EditorTab == DictionaryTabIndex ? _selectedEntryNode : _selectedStructureNode;
+
+    /// <summary>行 VM 的 IsSelected 变成 true 时走这里。落在哪一份看节点自己在哪一段，不问页签。</summary>
+    internal void OnNodeSelected(StructureNodeViewModel? node)
+    {
+        if (node is null)
+        {
+            // 命令做完时那个节点可能没建成（Core 拒了），这时保持原有选中，不清另一棵的。
+            return;
+        }
+
+        if (IsEntryNode(node))
+        {
+            SetSelectedNode(ref _selectedEntryNode, node);
+            SyncSelectedEntryFromTree();
+            return;
+        }
+
+        SetSelectedNode(ref _selectedStructureNode, node);
+    }
+
+    /// <summary>树里没有可选中的节点了（删到空、换消息、整棵树重建）。只清自己那一棵的选中。</summary>
+    internal void ClearStructureSelection() => SetSelectedNode(ref _selectedStructureNode, null);
+
+    internal void ClearEntrySelection() => SetSelectedNode(ref _selectedEntryNode, null);
+
+    private void SetSelectedNode(ref StructureNodeViewModel? lane, StructureNodeViewModel? value)
+    {
+        if (ReferenceEquals(lane, value))
+        {
+            return;
+        }
+
+        var previous = lane;
+        lane = value;
+        if (previous is not null)
+        {
+            previous.IsSelected = false;
+            // 选中挪走了，上一行的行内编辑就结束。改出去的名称和值留住，不弹确认也不回滚
+            // （用户 2026-10-18 定：不做 Esc 取消，提交是即时的）。
+            previous.IsEditing = false;
+        }
+
+        if (ReferenceEquals(_editingNode, previous))
+        {
+            _editingNode = null;
+        }
+
+        if (value is not null)
+        {
+            value.IsSelected = true;
+        }
+
+        OnPropertyChanged(nameof(SelectedNode));
+        OnPropertyChanged(nameof(HasSelectedNode));
+        RaiseTreeCommandCanExecute();
+    }
+
+    /// <summary>节点属于字典段还是消息段，判断只有一条：Core 的 SecsSections。</summary>
+    private static bool IsEntryNode(StructureNodeViewModel node) =>
+        SecsSections.Of(node.Element) == SecsSection.Dictionary;
 
     public bool HasSelectedNode => SelectedNode is not null;
 
@@ -970,6 +1033,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             RefreshMessages();
             // 换库就是把整份文档换掉，字典条目跟着整体重取。
             RefreshDataEntries();
+            RefreshEntryTree();
             var entriesNote = library.DataEntries.Count == 0
                 ? string.Empty
                 : $"、{library.DataEntries.Count} 个字典条目";
@@ -1085,6 +1149,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _libraryPath = string.Empty;
         RefreshMessages();
         RefreshDataEntries();
+        RefreshEntryTree();
         StatusMessage = $"已清空消息库（原有 {summary}）。";
     }
 
@@ -1257,7 +1322,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         // 空结构没有可选中的节点，加的是这条消息的根元素：Core 的 AddChild 对空 <Structure>
         // 就是这个语义，提示语让点的也是这一步，不能在这里断掉。
-        var parent = SelectedNode?.Element ?? SelectedMessage?.Structure;
+        // 字典那一页不套用这一步：条目之间互不隶属，没选中条目就没有落点，不能替人挑一条。
+        var parent = SelectedNode?.Element
+            ?? (EditorTab == DictionaryTabIndex ? null : SelectedMessage?.Structure);
         if (parent is null)
         {
             return;
@@ -1271,14 +1338,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        RefreshStructure();
-        var addedNode = FindStructureNode(added);
+        RefreshTreeOf(added);
+        var addedNode = FindNode(added);
         if (addedNode?.Parent is { } parentNode)
         {
             parentNode.IsExpanded = true;
         }
 
-        SelectedNode = addedNode;
+        OnNodeSelected(addedNode);
         StatusMessage = isRoot
             ? $"已添加根节点 {SecsItemTypes.ElementName(type)}。"
             : $"已添加子项 {SecsItemTypes.ElementName(type)}。";
@@ -1292,6 +1359,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        // 条目那一层的「同级」是另一条条目，归字典那条排版路管，不走结构树那一步。
+        if (IsEntryNode(node) && node.Parent is null && FindDataEntry(node) is { } currentEntry)
+        {
+            CreateEntry(type, currentEntry);
+            return;
+        }
+
         var added = StructureEditor.AddSibling(node.Element, type);
         if (added is null)
         {
@@ -1299,14 +1373,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        RefreshStructure();
-        var addedNode = FindStructureNode(added);
+        RefreshTreeOf(added);
+        var addedNode = FindNode(added);
         if (addedNode?.Parent is { } parent)
         {
             parent.IsExpanded = true;
         }
 
-        SelectedNode = addedNode;
+        OnNodeSelected(addedNode);
         StatusMessage = $"已添加同级 {SecsItemTypes.ElementName(type)}。";
     }
 
@@ -1318,6 +1392,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        // 字典那一层的节点就是条目本身，删它要走 RemoveEntry：连它前面那段换行缩进一起删，
+        // 才不留成片空行给同事比对。StructureEditor.Delete 只管元素，不懂这一段排版。
+        if (IsEntryNode(node) && node.Parent is null)
+        {
+            DeleteEntry();
+            return;
+        }
+
+        // 段要在删之前问：元素一脱离文档就落到 Elsewhere，那棵树该刷哪一棵就再也问不出来了。
+        var isEntry = IsEntryNode(node);
         var parentElement = node.Element.Parent;
         if (!StructureEditor.Delete(node.Element))
         {
@@ -1325,8 +1409,20 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        RefreshStructure();
-        SelectedNode = parentElement is null ? null : FindStructureNode(parentElement);
+        if (isEntry)
+        {
+            RefreshEntryTree();
+        }
+        else
+        {
+            RefreshStructure();
+        }
+
+        if (parentElement is not null && FindNode(parentElement) is { } parentNode)
+        {
+            OnNodeSelected(parentNode);
+        }
+
         StatusMessage = $"已删除 {node.TypeLabel} 节点。";
     }
 
@@ -1343,8 +1439,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         RaiseTreeCommandCanExecute();
     }
 
-    /// <summary>粘贴落在哪：选中的节点；没选中就是这条消息的结构，那时收下的可能是根。</summary>
-    private XElement? PasteTarget() => SelectedNode?.Element ?? SelectedMessage?.Structure;
+    /// <summary>
+    /// 粘贴落在哪：选中的节点；结构页没选中就是这条消息的结构，那时收下的可能是根。
+    /// 字典页没选中条目时不给落点——条目互不隶属，粘到「字典根」等于凭空多出一条，
+    /// 那件事该由「新增数据」或「存为条目」明着做，不由 Ctrl+V 顺手做。
+    /// </summary>
+    private XElement? PasteTarget() => SelectedNode?.Element
+        ?? (EditorTab == DictionaryTabIndex ? null : SelectedMessage?.Structure);
 
     private bool CanPasteNode()
     {
@@ -1382,14 +1483,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        RefreshStructure();
-        var pastedNode = FindStructureNode(pasted);
+        RefreshTreeOf(pasted);
+        var pastedNode = FindNode(pasted);
         if (pastedNode?.Parent is { } parent)
         {
             parent.IsExpanded = true;
         }
 
-        SelectedNode = pastedNode;
+        OnNodeSelected(pastedNode);
         StatusMessage = placement switch
         {
             PastePlacement.AsChild when target.Name.LocalName == "Structure"
@@ -1421,14 +1522,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        RefreshStructure();
-        var movedNode = FindStructureNode(dragged.Element);
+        RefreshTreeOf(dragged.Element);
+        var movedNode = FindNode(dragged.Element);
         if (movedNode?.Parent is { } parent)
         {
             parent.IsExpanded = true;
         }
 
-        SelectedNode = movedNode;
+        OnNodeSelected(movedNode);
         StatusMessage = placement switch
         {
             PastePlacement.AsChild => $"已把 {dragged.TypeLabel} 放进 {target.TypeLabel} 里。",
@@ -1509,11 +1610,22 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         node.IsEditing = true;
     }
 
-    internal void OnStructureEdited()
+    /// <summary>
+    /// 行上填完一个字：延迟重算 SML 预览和校验。改的是字典里的条目时，条目快照也换一份——
+    /// DataEntry 是构造时拍的照片，不会自己跟着 XML 走，不刷名字框就还显示改之前那个值。
+    /// </summary>
+    internal void OnStructureEdited(StructureNodeViewModel node)
     {
+        ArgumentNullException.ThrowIfNull(node);
+
         CancelStructureRefresh();
         var cancellation = (_structureRefresh = new CancellationTokenSource()).Token;
         _ = RaiseStructureNotificationsAfterDelayAsync(cancellation);
+
+        if (IsEntryNode(node))
+        {
+            RefreshDataEntries();
+        }
     }
 
     private async Task RaiseStructureNotificationsAfterDelayAsync(CancellationToken cancellationToken)
@@ -1575,7 +1687,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             node.IsExpanded = !collapsed.Contains(node.Element);
         }
 
-        SelectedNode = selected is null ? null : FindStructureNode(selected);
+        if (selected is null || FindNode(selected) is not { } restored)
+        {
+            ClearStructureSelection();
+        }
+        else
+        {
+            SetSelectedNode(ref _selectedStructureNode, restored);
+        }
+
         OnPropertyChanged(nameof(StructureHint));
         RaiseStructureNotifications();
         RaiseTreeCommandCanExecute();
@@ -1738,10 +1858,51 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value)
         && value is >= 1 and <= 255;
 
-    internal void RegisterStructureNode(StructureNodeViewModel node) => _structureNodes.Add(node);
+    /// <summary>
+    /// 行 VM 造出来就按自己所在的段登记：字典段的进条目那一本，其余进消息结构那一本。
+    /// 两本分开，重建一棵树才不会把另一棵的展开和选中一起丢掉。
+    /// </summary>
+    internal void RegisterNode(StructureNodeViewModel node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
 
-    private StructureNodeViewModel? FindStructureNode(XElement element) =>
-        _structureNodes.FirstOrDefault(node => ReferenceEquals(node.Element, element));
+        var registry = IsEntryNode(node) ? _entryNodes : _structureNodes;
+        registry.Add(node);
+    }
+
+    private StructureNodeViewModel? FindNode(XElement element)
+    {
+        var registry = SecsSections.Of(element) == SecsSection.Dictionary ? _entryNodes : _structureNodes;
+        return registry.FirstOrDefault(node => ReferenceEquals(node.Element, element));
+    }
+
+    /// <summary>
+    /// 命令只改了其中一棵树，就只重建那一棵。
+    /// 字典这棵不能直接重建：条目 VM 包的是 <see cref="DataEntry"/> 那份快照，
+    /// 命令改的是活文档里的 XElement，快照不重取的话「添加子项」加进去的那一层
+    /// 在树上根本不会出现（2026-10-19 自动走查撞到的）；所以先重取条目再重建。
+    /// </summary>
+    private void RefreshTreeOf(XElement element)
+    {
+        if (SecsSections.Of(element) == SecsSection.Dictionary)
+        {
+            RefreshDataEntries();
+            RefreshEntryTree();
+        }
+        else
+        {
+            RefreshStructure();
+        }
+    }
+
+    /// <summary>
+    /// 「添加子项」能不能点。判断必须和 AddChild 里算落点那一句是同一条，
+    /// 否则就是「菜单亮着、点下去没反应」。空结构那一步只归结构页。
+    /// </summary>
+    private bool CanAddChildToSelection() => SelectedNode is { } node
+        ? StructureEditor.CanAddChild(node.Element)
+        : EditorTab != DictionaryTabIndex
+            && SelectedMessage?.Structure is { } structure && StructureEditor.CanAddChild(structure);
 
     private void RaiseTreeCommandCanExecute()
     {
@@ -1750,8 +1911,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         DeleteNodeCommand.RaiseCanExecuteChanged();
         CopyNodeCommand.RaiseCanExecuteChanged();
         PasteNodeCommand.RaiseCanExecuteChanged();
-        // 「存为条目」看的是选中的节点，「插入到消息」看的是同一个落点，
-        // 所以跟着树命令一起刷，不另找时机。
+        // 「存为条目」和条目那一侧的「删除」看的是同一个选中项，跟着树命令一起刷，不另找时机。
         RaiseEntryCommandCanExecute();
     }
 
@@ -1766,7 +1926,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public RelayCommand SaveNodeAsEntryCommand { get; }
 
-    public RelayCommand InsertEntryCommand { get; }
+    public RelayCommand<SecsItemType> NewEntryCommand { get; }
 
     public RelayCommand DeleteEntryCommand { get; }
 
@@ -1808,10 +1968,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    public string DataEntriesHint => DataEntries.Count == 0
-        ? "字典里还没有条目：到结构页选中一个节点，右键或从菜单点「存为条目」存进来"
-        : string.Empty;
-
     /// <summary>
     /// 条目列表整体重建：DataEntry 是活节点的一次性快照，存、改、删之后手上那份都可能作废，
     /// 所以和左栏消息列表用同一套做法，不做增量同步。
@@ -1835,8 +1991,78 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
 
         SelectedDataEntry = selected is null ? null : DataEntries.FirstOrDefault(entry => entry.Index == selected);
-        OnPropertyChanged(nameof(DataEntriesHint));
+        OnPropertyChanged(nameof(EntryHint));
         RaiseEntryCommandCanExecute();
+    }
+
+    /// <summary>
+    /// 条目树整体重建，和结构树那一条同一个做法：按 XElement 身份找回展开和选中，不做增量同步。
+    /// 条目里改过结构之后必须刷，否则 DataEntry 那份快照还是旧的，名字框会把改之前的值显示回去
+    /// （2026-10-19 测 Move 时就是这么撞出来的）。
+    /// </summary>
+    private void RefreshEntryTree()
+    {
+        var collapsed = _entryNodes
+            .Where(node => !node.IsExpanded)
+            .Select(node => node.Element)
+            .ToHashSet(ReferenceEqualityComparer.Instance);
+        var selected = _selectedEntryNode?.Element;
+
+        _entryNodes.Clear();
+        EntryRootItems.Clear();
+
+        // 条目正在就地编辑时重建，那一行的框就没了；结构页那棵树没动，它的编辑态要留着。
+        if (_editingNode is { } editing && IsEntryNode(editing))
+        {
+            _editingNode = null;
+        }
+
+        foreach (var entry in DataEntries)
+        {
+            // 从活元素重新拍一份，不能用 entry.Node：那份是条目解析时的快照，
+            // 之后在字典里加的子项、改的值都不在里面（2026-10-19 自动走查：加完子项树上一个字没变）。
+            EntryRootItems.Add(new StructureNodeViewModel(new StructureNode(entry.Element), null, this));
+        }
+
+        foreach (var node in _entryNodes)
+        {
+            node.IsExpanded = !collapsed.Contains(node.Element);
+        }
+
+        if (selected is not null && FindNode(selected) is { } restored)
+        {
+            SetSelectedNode(ref _selectedEntryNode, restored);
+        }
+        else
+        {
+            ClearEntrySelection();
+        }
+
+        SyncSelectedEntryFromTree();
+        OnPropertyChanged(nameof(EntryHint));
+        RaiseTreeCommandCanExecute();
+    }
+
+    /// <summary>字典页没条目时的提示语，和结构页那条同一个用法。</summary>
+    public string EntryHint => DataEntries.Count == 0
+        ? "还没有条目。点「新增数据」建一条，或者到结构页把选中的节点存为条目"
+        : string.Empty;
+
+    /// <summary>
+    /// 名字框和「删除条目」要的是条目本身，可人可能选在条目里面的某一节上，
+    /// 所以顺着父链走到顶层那一节点，再按元素身份认回它是哪一条条目。
+    /// </summary>
+    private void SyncSelectedEntryFromTree()
+    {
+        var root = _selectedEntryNode;
+        while (root?.Parent is { } parent)
+        {
+            root = parent;
+        }
+
+        SelectedDataEntry = root is null
+            ? null
+            : DataEntries.FirstOrDefault(entry => ReferenceEquals(entry.Element, root.Element));
     }
 
     /// <summary>把名字框填成选中条目那一个，带 guard，免得同步反过来又触发一次改名。</summary>
@@ -1878,6 +2104,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
 
         RefreshDataEntries(entry.Index);
+        RefreshEntryTree();
         StatusMessage = entry.Name.Length == 0
             ? $"已把 {node.TypeLabel} 存为条目（没有名字）。"
             : $"已把 {node.TypeLabel} 存为条目「{entry.Name}」。";
@@ -1904,6 +2131,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             var updated = _library.RenameEntry(entry, name);
             RefreshDataEntries(updated.Index);
+            RefreshEntryTree();
             StatusMessage = updated.Name.Length == 0
                 ? $"已把条目「{previous}」的名字清空。"
                 : $"已把条目改成「{updated.Name}」。";
@@ -1915,60 +2143,54 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>能不能插：要有选中条目，且当前消息（或选中的树节点）那一站收得下。</summary>
-    private bool CanInsertEntry()
-    {
-        var target = PasteTarget();
-        return SelectedDataEntry is not null
-            && target is not null
-            && StructureEditor.PlacementOf(target) != PastePlacement.Nowhere;
-    }
+    /// <summary>
+    /// 「新增数据」的类型菜单走这里，建在末尾。
+    /// </summary>
+    private void NewEntry(SecsItemType type) => CreateEntry(type, null);
 
     /// <summary>
-    /// 把条目插进当前消息。走的是功能三那套落点判断，和 Ctrl+V 粘贴同一站。
-    /// 插进去的是条目的一份克隆（用户 2026-10-19 定的「复制：拖进去就断开」），
-    /// 之后改消息里的这个节点，条目和别的消息都不跟着变。
-    /// 用户这会儿人在字典页、看不见树，所以提示语要把落点说全。
+    /// 建一条条目。建出来先不带名字：数据元素的名字可空也可重（用户 2026-10-19 给的 SecsExpress 实测），
+    /// 空着让人在行上填，比编一个「新条目」那种假名字干净。
+    /// <paramref name="after"/> 是给「在某一条目下面添加同级」用的——条目那一层的同级就是另一条条目，
+    /// 必须走 Core 的 NewEntry 那条排版路（它管着条目之间那格换行和 8 空格），
+    /// 直接用 StructureEditor.AddSibling 会把两行挤成一行。
     /// </summary>
-    private void InsertSelectedEntry()
+    private void CreateEntry(SecsItemType type, DataEntry? after)
     {
-        var entry = SelectedDataEntry;
-        var target = PasteTarget();
-        if (entry is null || target is null)
+        DataEntry entry;
+        try
         {
+            entry = _library.NewEntry(string.Empty, type, after);
+        }
+        catch (Exception exception) when (exception is ArgumentException or FormatException)
+        {
+            Fail($"新建条目失败：{exception.Message}");
             return;
         }
 
-        var placement = StructureEditor.PlacementOf(target);
-        if (placement == PastePlacement.Nowhere)
+        RefreshDataEntries(entry.Index);
+        RefreshEntryTree();
+        if (FindNode(entry.Element) is { } node)
         {
-            Fail("这个位置不能插入：它既不收子项，也没有同级位置。");
-            return;
+            OnNodeSelected(node);
+            BeginStructureEdit(node);
         }
 
-        var inserted = StructureEditor.PasteInto(StructureEditor.CloneSubtree(entry.Element), target);
-        if (inserted is null)
+        StatusMessage = after is null
+            ? $"已在字典里新建 {SecsItemTypes.ElementName(type)} 条目，名字直接在行上填（可以留空）。"
+            : $"已在「{after.Name}」后面新建 {SecsItemTypes.ElementName(type)} 条目。";
+    }
+
+    /// <summary>按顶层那一节点认条目：树里选中的可能是条目里面的某一节。</summary>
+    private DataEntry? FindDataEntry(StructureNodeViewModel node)
+    {
+        var root = node;
+        while (root.Parent is { } parent)
         {
-            Fail("这个位置不能插入。");
-            return;
+            root = parent;
         }
 
-        RefreshStructure();
-        var insertedNode = FindStructureNode(inserted);
-        if (insertedNode?.Parent is { } parent)
-        {
-            parent.IsExpanded = true;
-        }
-
-        SelectedNode = insertedNode;
-        var name = entry.Name;
-        StatusMessage = placement switch
-        {
-            PastePlacement.AsChild when target.Name.LocalName == "Structure"
-                => $"已把条目「{name}」插入为 {SelectedMessage!.Signature} 的根节点。",
-            PastePlacement.AsChild => $"已把条目「{name}」插入为 {target.Name.LocalName} 的子项。",
-            _ => $"已把条目「{name}」插入为 {target.Name.LocalName} 的同级。"
-        };
+        return DataEntries.FirstOrDefault(entry => ReferenceEquals(entry.Element, root.Element));
     }
 
     /// <summary>
@@ -1984,8 +2206,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        var label = entry.Name.Length == 0 ? "（没有名字的那一条）" : $"「{entry.Name}」";
         var answer = MessageBox.Show(
-            $"确定删除条目「{entry.Name}」？不可恢复。已经插入到消息里的那些内容不受影响。",
+            $"确定删除条目{label}？不可恢复。已经复制进消息的那些内容不受影响。",
             "删除条目",
             MessageBoxButton.YesNo,
             MessageBoxImage.Warning,
@@ -2004,18 +2227,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             Fail($"删除失败：{exception.Message}");
             RefreshDataEntries();
+            RefreshEntryTree();
             return;
         }
 
         // 删完往下走一格，和删消息同一行为；删的是最后一条时选中变空。
         RefreshDataEntries(index);
-        StatusMessage = $"已删除条目「{entry.Name}」。";
+        RefreshEntryTree();
+        StatusMessage = $"已删除条目{label}。";
     }
 
     private void RaiseEntryCommandCanExecute()
     {
         SaveNodeAsEntryCommand.RaiseCanExecuteChanged();
-        InsertEntryCommand.RaiseCanExecuteChanged();
         DeleteEntryCommand.RaiseCanExecuteChanged();
     }
 
