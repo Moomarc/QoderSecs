@@ -1781,7 +1781,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public bool HasSelectedDataEntry => SelectedDataEntry is not null;
 
-    /// <summary>选中条目的名字，就地改。撞名由 Core 拒，拒了把框里的字改回存下来的那一个。</summary>
+    /// <summary>选中条目的名字，就地改。空名字由 Core 拒，拒了把框里的字改回存下来的那一个。</summary>
     public string DataEntryName
     {
         get => _dataEntryName;
@@ -1842,8 +1842,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>
     /// 把结构页选中的那个节点存成条目。名字先取节点自己的 Name，没有就落「新条目」，
     /// 存完直接选中它、名字框里就是那个名字，改名是下一步而不是弹窗。
-    /// 同名照旧覆盖，不弹确认：条目和消息之间是复制关系（用户 2026-10-19 按 SecsExpress 口径裁的），
-    /// 覆盖条目碰不到任何一条已经写好的消息。
+    /// 一律追加、重名也另起一条，不弹确认：字典是素材架，同名的两个变量都要留得下
+    /// （用户 2026-10-19 裁的）；条目和消息之间又是复制关系，所以存一次不可能改坏哪条消息。
     /// </summary>
     private void SaveNodeAsEntry()
     {

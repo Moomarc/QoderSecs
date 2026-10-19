@@ -68,7 +68,6 @@ public sealed class DataEntryTests
         var library = MessageLibrary.Load(LibraryWithEmptyDictionary);
 
         Assert.IsEmpty(library.DataEntries);
-        Assert.IsFalse(library.HasEntry("sample list"));
     }
 
     [TestMethod]
@@ -172,9 +171,12 @@ public sealed class DataEntryTests
         StringAssert.Contains(Flat(library.Export()), sourceLine);
     }
 
-    /// <summary>重名就是覆盖：条目数不变，位置还在原来那一条，后面的条目也不跟着挪。</summary>
+    /// <summary>
+    /// 名字不是主键：撞名的两条都要留得下，各按存进去的次序排在末尾。
+    /// 用户 2026-10-19 的原话——「一个元素既在数据字典里，也在结构树中，这是非常常见的情况」。
+    /// </summary>
     [TestMethod]
-    public void SaveEntry_WithTheSameNameReplacesItInPlace()
+    public void SaveEntry_WithTheSameNameStartsANewEntry()
     {
         var library = MessageLibrary.Load(LibraryWithEmptyDictionary);
         var list = SampleNode(library);
@@ -183,10 +185,12 @@ public sealed class DataEntryTests
 
         library.SaveEntry("first", list.Elements().First());
 
-        Assert.HasCount(2, library.DataEntries);
+        Assert.HasCount(3, library.DataEntries);
         Assert.AreEqual("first", library.DataEntries[0].Name);
-        Assert.AreEqual("A", library.DataEntries[0].TypeLabel);
+        Assert.AreEqual("L", library.DataEntries[0].TypeLabel);
         Assert.AreEqual("second", library.DataEntries[1].Name);
+        Assert.AreEqual("first", library.DataEntries[2].Name);
+        Assert.AreNotSame(library.DataEntries[0].Element, library.DataEntries[2].Element);
     }
 
     [TestMethod]
@@ -245,19 +249,20 @@ public sealed class DataEntryTests
         Assert.HasCount(1, MessageLibrary.Load(exported).DataEntries);
     }
 
+    /// <summary>改名不查重：撞了别的条目也照样改，两条同名并存。</summary>
     [TestMethod]
-    public void RenamingAnEntry_RejectsANameAnotherEntryAlreadyHas()
+    public void RenamingAnEntry_OntoANameAnotherEntryHasIsAllowed()
     {
         var library = MessageLibrary.Load(LibraryWithEmptyDictionary);
         var list = SampleNode(library);
         var first = library.SaveEntry("first", list);
         library.SaveEntry("second", list.Elements().First());
 
-        var exception = Assert.ThrowsExactly<ArgumentException>(
-            () => library.RenameEntry(first, " second "));
+        var renamed = library.RenameEntry(first, " second ");
 
-        StringAssert.Contains(exception.Message, "已经有");
-        Assert.AreEqual("first", library.DataEntries[0].Name);
+        Assert.HasCount(2, library.DataEntries);
+        Assert.AreEqual("second", library.DataEntries[0].Name);
+        Assert.AreEqual("second", renamed.Name);
     }
 
     [TestMethod]
@@ -434,6 +439,162 @@ public sealed class DataEntryTests
         Assert.AreEqual("True", flag.Preview);
     }
 
+    /// <summary>
+    /// 「新增数据」建出来的空条目：内容用 <see cref="StructureEditor.NewElement"/> 那套
+    /// 这个类型必然合法的默认值，和结构页「添加子项」同一档，刚建出来不该是红的。
+    /// </summary>
+    [TestMethod]
+    public void NewEntry_BuildsEachTypeWithAValidDefault()
+    {
+        var library = MessageLibrary.Load(LibraryWithEmptyDictionary);
+
+        var list = library.NewEntry("清单", SecsItemType.List);
+        var text = library.NewEntry("RCMD", SecsItemType.A);
+        var number = library.NewEntry("SVID", SecsItemType.U4);
+        var binary = library.NewEntry("掩码", SecsItemType.B);
+        var flag = library.NewEntry("开关", SecsItemType.Boolean);
+        var real = library.NewEntry("系数", SecsItemType.F8);
+
+        Assert.HasCount(6, library.DataEntries);
+        Assert.AreEqual("L", list.TypeLabel);
+        Assert.IsEmpty(list.Node.Children);
+        Assert.AreEqual("A", text.TypeLabel);
+        Assert.AreEqual(string.Empty, text.Preview);
+        Assert.AreEqual("U4", number.TypeLabel);
+        Assert.AreEqual("0", number.Preview);
+        Assert.AreEqual("B", binary.TypeLabel);
+        Assert.AreEqual("Boolean", flag.TypeLabel);
+        Assert.AreEqual("False", flag.Preview);
+        Assert.AreEqual("F8", real.TypeLabel);
+        Assert.AreEqual("0", real.Preview);
+
+        // 每一个都发得出去，不然建出来的素材还要人先补一遍。
+        foreach (var entry in library.DataEntries)
+        {
+            Assert.IsTrue(entry.Node.HasKnownType, $"「{entry.Name}」的类型认不出来。");
+        }
+    }
+
+    [TestMethod]
+    public void NewEntry_RejectsBlankAndNullNames()
+    {
+        var library = MessageLibrary.Load(LibraryWithEmptyDictionary);
+
+        Assert.ThrowsExactly<ArgumentException>(() => library.NewEntry("   ", SecsItemType.U4));
+        Assert.ThrowsExactly<ArgumentNullException>(() => library.NewEntry(null!, SecsItemType.U4));
+        Assert.IsEmpty(library.DataEntries);
+        StringAssert.Contains(Flat(library.Export()), "\n    <DataDictionary>\n    </DataDictionary>");
+    }
+
+    /// <summary>名字不是主键：同一个名字连建两次，两条都在。</summary>
+    [TestMethod]
+    public void NewEntry_KeepsBothEntriesWhenTheNameIsAlreadyUsed()
+    {
+        var library = MessageLibrary.Load(LibraryWithEmptyDictionary);
+
+        var first = library.NewEntry("SVID", SecsItemType.U4);
+        var second = library.NewEntry("SVID", SecsItemType.U4);
+
+        Assert.HasCount(2, library.DataEntries);
+        Assert.AreEqual("SVID", first.Name);
+        Assert.AreEqual("SVID", second.Name);
+        Assert.AreNotSame(first.Element, second.Element);
+        Assert.AreEqual(0, first.Index);
+        Assert.AreEqual(1, second.Index);
+    }
+
+    /// <summary>选中一条再点「新增数据」：新条目落在它后面，不是跑到末尾。</summary>
+    [TestMethod]
+    public void NewEntry_GoesRightAfterTheEntryItWasPointedAt()
+    {
+        var library = MessageLibrary.Load(LibraryWithEmptyDictionary);
+        library.NewEntry("第一条", SecsItemType.U4);
+        var second = library.NewEntry("第二条", SecsItemType.U4);
+        library.NewEntry("第三条", SecsItemType.U4);
+
+        var inserted = library.NewEntry("插进来", SecsItemType.A, second);
+
+        Assert.AreEqual(2, inserted.Index);
+        CollectionAssert.AreEqual(
+            new[] { "第一条", "第二条", "插进来", "第三条" },
+            library.DataEntries.Select(entry => entry.Name).ToList());
+    }
+
+    /// <summary>换过库或者删过的旧快照不能再当落点，和 RemoveEntry 同一条防线。</summary>
+    [TestMethod]
+    public void NewEntry_RejectsAStalePointer()
+    {
+        var library = MessageLibrary.Load(LibraryWithEmptyDictionary);
+        var other = MessageLibrary.Load(LibraryWithEmptyDictionary);
+        var foreign = other.NewEntry("别处的", SecsItemType.U4);
+        var removed = library.NewEntry("删掉的", SecsItemType.U4);
+        library.RemoveEntry(removed);
+
+        Assert.ThrowsExactly<ArgumentException>(() => library.NewEntry("x", SecsItemType.U4, foreign));
+        Assert.ThrowsExactly<ArgumentException>(() => library.NewEntry("x", SecsItemType.U4, removed));
+        // 拦下来时那一条已经删掉的不能自己回来，也不能留下半截新条目。
+        Assert.IsEmpty(library.DataEntries);
+        Assert.HasCount(1, other.DataEntries);
+    }
+
+    /// <summary>新建的条目排版照 SecsExpress：条目 8 空格、收尾标签 4 空格，不留成片空行。</summary>
+    [TestMethod]
+    public void NewEntry_KeepsSecsExpressIndentation()
+    {
+        var library = MessageLibrary.Load(LibraryWithEmptyDictionary);
+        library.NewEntry("SVID", SecsItemType.U4);
+
+        library.NewEntry("CEID", SecsItemType.U4);
+
+        var exported = Flat(library.Export());
+        StringAssert.Contains(exported, "\n    <DataDictionary>\n        <U4 Name=\"SVID\">");
+        StringAssert.Contains(exported, "\n        <U4 Name=\"CEID\">");
+        StringAssert.Contains(exported, "\n    </DataDictionary>\n    <MessageDictionary>");
+        Assert.IsFalse(exported.Split('\n').Any(line => line.Trim().Length == 0));
+    }
+
+    [TestMethod]
+    public void NewEntry_CreatesTheSectionWhenTheFileHasNone()
+    {
+        var library = MessageLibrary.Load(LibraryWithoutDictionary);
+
+        var entry = library.NewEntry("SVID", SecsItemType.U4);
+
+        var sections = library.Document.Root!.Elements().Select(element => element.Name.LocalName).ToList();
+        Assert.AreEqual("DataDictionary", sections[0]);
+        Assert.AreEqual("MessageDictionary", sections[1]);
+        StringAssert.Contains(
+            Flat(library.Export()),
+            "\n    <DataDictionary>\n        <U4 Name=\"SVID\">");
+
+        var reloaded = MessageLibrary.Load(library.Export());
+        Assert.HasCount(1, reloaded.DataEntries);
+        Assert.AreEqual("0", reloaded.DataEntries[0].Preview);
+    }
+
+    /// <summary>新建、改名、改内部值都活在导出文件里；注释、未知条目和 Maps 这些保真内容不动。</summary>
+    [TestMethod]
+    public void NewEntriesAndEditsInsideThemSurviveAnExportReload()
+    {
+        var library = MessageLibrary.Load(ReadFixture());
+        var list = library.NewEntry("报告", SecsItemType.List);
+        var svid = StructureEditor.AddChild(list.Element, SecsItemType.U4);
+        Assert.IsNotNull(svid);
+        Assert.IsTrue(StructureEditor.SetValue(svid!, "10001"));
+        library.RenameEntry(list, "ReportList");
+
+        var reloaded = MessageLibrary.Load(library.Export());
+
+        // 字典里那个看不懂的条目排在新条目前面，它一个字都没变。
+        Assert.HasCount(2, reloaded.DataEntries);
+        Assert.AreEqual("UnknownEntry", reloaded.DataEntries[0].TypeLabel);
+        Assert.AreEqual("ReportList", reloaded.DataEntries[1].Name);
+        Assert.AreEqual("10001", reloaded.DataEntries[1].Node.Children[0].SingleValue);
+        Assert.HasCount(3, reloaded.Messages);
+        Assert.IsTrue(reloaded.Document.DescendantNodes().OfType<XComment>().Any());
+        Assert.HasCount(7, reloaded.Document.Root!.Element("MessageDictionary")!.Descendants("Maps").ToList());
+    }
+
     [TestMethod]
     public void ClearAlsoClearsTheEntries()
     {
@@ -443,6 +604,5 @@ public sealed class DataEntryTests
         library.Clear();
 
         Assert.IsEmpty(library.DataEntries);
-        Assert.IsFalse(library.HasEntry("first"));
     }
 }

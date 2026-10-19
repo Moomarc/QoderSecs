@@ -317,18 +317,11 @@ public sealed class MessageLibrary
 
     // ---------- 数据字典条目：单独存起来的 data 和 list ----------
 
-    /// <summary>字典里有没有这个名字。界面那侧灰不灰和这里查的是同一条。</summary>
-    public bool HasEntry(string name)
-    {
-        var trimmed = name.Trim();
-        return trimmed.Length > 0
-            && DataEntries.Any(entry => string.Equals(entry.Name, trimmed, StringComparison.Ordinal));
-    }
-
     /// <summary>
-    /// 把消息树里的一个节点存成条目。同名就是覆盖，位置还在原来那一条上；不重名就追加在末尾。
-    /// 覆盖不弹确认：字典和消息结构之间是复制关系（用户 2026-10-19 按 SecsExpress 的口径裁的），
-    /// 改掉条目不会碰到任何一条已经写好的消息。
+    /// 把消息树里的一个节点存成条目，一律追加在末尾。
+    /// 名字不查重：字典是集中放变量的素材架，同名的两个条目都要留得下
+    /// （用户 2026-10-19 裁的，理由是「一个元素既在数据字典里，也在结构树中，这是非常常见的情况」）。
+    /// 条目和消息之间是复制关系（按 SecsExpress 的口径），改条目碰不到任何一条已经写好的消息。
     /// 必须深拷贝，理由和 <see cref="DuplicateMessage"/> 同一条：浅拷贝会让条目和消息里的
     /// 那个节点共用同一批子节点实例，之后改一边另一边跟着变，复制语义就假了。
     /// </summary>
@@ -341,41 +334,49 @@ public sealed class MessageLibrary
             throw new ArgumentException("要存的必须是消息树里的一个节点，脱离树的元素没地方可去。", nameof(source));
         }
 
-        var trimmed = name.Trim();
         var dictionary = RequireDataDictionary();
         var clone = new XElement(source);
-        clone.SetAttributeValue("Name", trimmed);
-
-        var existing = dictionary.Elements()
-            .FirstOrDefault(entry => string.Equals((string?)entry.Attribute("Name"), trimmed, StringComparison.Ordinal));
-        if (existing is not null)
-        {
-            // ReplaceWith 只换元素本身，它前面那段换行缩进是前一个兄弟的内容，不动，
-            // 所以覆盖一次不会把字典那一段的排版改乱。
-            existing.ReplaceWith(clone);
-        }
-        else
-        {
-            AddEntryNode(dictionary, clone);
-        }
+        clone.SetAttributeValue("Name", name.Trim());
+        AddEntryNode(dictionary, clone);
 
         DataEntries = ParseDataEntries(_document);
         return DataEntries.Single(entry => ReferenceEquals(entry.Element, clone));
     }
 
-    /// <summary>改条目名字。条目全靠名字认，所以撞名就拒。</summary>
+    /// <summary>
+    /// 在字典里新建一个空条目，内容是这个类型必然合法的默认值（和结构页「添加子项」同一套，
+    /// 建出来就不是红的）。名字必填、不查重：字典靠名字翻找，但同名的两个变量都是要留的素材。
+    /// <paramref name="after"/> 给定时插在那一条之后，没给就追加在末尾。
+    /// </summary>
+    public DataEntry NewEntry(string name, SecsItemType type, DataEntry? after = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+
+        var dictionary = RequireDataDictionary();
+        var entry = StructureEditor.NewElement(type);
+        entry.SetAttributeValue("Name", name.Trim());
+
+        if (after is null)
+        {
+            AddEntryNode(dictionary, entry);
+        }
+        else
+        {
+            RequireCurrentEntry(after);
+            InsertEntryAfter(after.Element, entry);
+        }
+
+        DataEntries = ParseDataEntries(_document);
+        return DataEntries.Single(parsed => ReferenceEquals(parsed.Element, entry));
+    }
+
+    /// <summary>改条目名字。留空不收；名字不是主键，撞了别的条目也照样改。</summary>
     public DataEntry RenameEntry(DataEntry entry, string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         RequireCurrentEntry(entry);
 
-        var trimmed = name.Trim();
-        if (!string.Equals(entry.Name, trimmed, StringComparison.Ordinal) && HasEntry(trimmed))
-        {
-            throw new ArgumentException($"字典里已经有「{trimmed}」这个条目。", nameof(name));
-        }
-
-        entry.Element.SetAttributeValue("Name", trimmed);
+        entry.Element.SetAttributeValue("Name", name.Trim());
         DataEntries = ParseDataEntries(_document);
         return DataEntries[entry.Index];
     }
@@ -445,6 +446,22 @@ public sealed class MessageLibrary
         var closingIndent = closing.Value;
         closing.Value = Deeper(closingIndent);
         closing.AddAfterSelf(entry, new XText(closingIndent));
+    }
+
+    /// <summary>
+    /// 插在某一条之后。那一条自己行首的换行缩进就是条目这一层的排版，照抄一份跟到它后面。
+    /// 抄不到（整份文件挤在一行那种）就只保证内容对、排版挤在一行，
+    /// 和结构页里「加同级」的退路一致。
+    /// </summary>
+    private static void InsertEntryAfter(XElement after, XElement entry)
+    {
+        if (after.PreviousNode is XText separator && separator.Value.Contains('\n'))
+        {
+            after.AddAfterSelf(new XText(separator.Value), entry);
+            return;
+        }
+
+        after.AddAfterSelf(entry);
     }
 
     /// <summary>

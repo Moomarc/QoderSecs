@@ -768,4 +768,125 @@ public sealed class StructureEditorTests
         Assert.IsTrue(SmlConverter.TryToSml(reloaded.Messages[2], out _, out var error), error);
         Assert.AreEqual("keep me", reloaded.Document.Root!.Element("DataDictionary")!.Element("UnknownEntry")!.Value);
     }
+
+    // ---------- 段归属：消息段和字典段之间只开复制 ----------
+
+    /// <summary>
+    /// 一份消息库的 XML 里 <c>&lt;DataDictionary&gt;</c> 和 <c>&lt;MessageDictionary&gt;</c>
+    /// 挂在同一个根下面，所以「是不是同一份文档」分不开两段。这几条用一个真库：
+    /// 字典里建一个 L 条目并给它一个子项，消息那边取 RecipeBody 的根 L。
+    /// </summary>
+    private static (XElement Entry, XElement EntryChild, XElement MessageRoot) TwoSections()
+    {
+        var library = Sample();
+        var entry = library.NewEntry("清单", SecsItemType.List);
+        var entryChild = StructureEditor.AddChild(entry.Element, SecsItemType.U4)!;
+
+        return (entry.Element, entryChild, Root(library));
+    }
+
+    [TestMethod]
+    public void SectionOf_TakesTheNearestSectionAncestor()
+    {
+        var (entry, entryChild, messageRoot) = TwoSections();
+
+        Assert.AreEqual(SecsSection.Dictionary, SecsSections.Of(entry));
+        Assert.AreEqual(SecsSection.Dictionary, SecsSections.Of(entryChild));
+        Assert.AreEqual(SecsSection.Message, SecsSections.Of(messageRoot));
+        Assert.AreEqual(SecsSection.Message, SecsSections.Of(messageRoot.Elements().First()));
+        Assert.AreEqual(
+            SecsSection.Elsewhere,
+            SecsSections.Of(StructureEditor.CloneSubtree(entry)),
+            "脱离文档的克隆还没落地，算别处");
+        Assert.AreEqual(SecsSection.Elsewhere, SecsSections.Of(BuildTreeRoot()));
+        Assert.AreEqual(
+            SecsSection.Dictionary,
+            SecsSections.Of(Sample().Document.Root!.Element("DataDictionary")!),
+            "段落元素自己也算这一段");
+    }
+
+    /// <summary>字典段当列表容器：条目有同级位置、收得下子项，功能三那套落点判断直接继承过来。</summary>
+    [TestMethod]
+    public void TheDictionaryIsAContainerSoEntriesTakeSiblingsAndChildren()
+    {
+        var (entry, entryChild, _) = TwoSections();
+
+        Assert.IsTrue(StructureEditor.CanAddChild(entry), "L 条目收得下子项");
+        Assert.IsTrue(StructureEditor.CanAddSibling(entry), "条目这一层有同级位置");
+        Assert.IsTrue(StructureEditor.CanMove(entry));
+        Assert.AreEqual(PastePlacement.AsChild, StructureEditor.PlacementOf(entry));
+
+        var sibling = StructureEditor.AddSibling(entry, SecsItemType.U4);
+
+        Assert.IsNotNull(sibling);
+        Assert.IsTrue(ReferenceEquals(entry.NextNode, sibling), "同级就落在它后面");
+        Assert.AreEqual(SecsSection.Dictionary, SecsSections.Of(sibling!));
+    }
+
+    /// <summary>跨段一律拦下，拦下来那份文档一个字都不动。</summary>
+    [TestMethod]
+    public void DropPlacementOf_RefusesEveryCrossSectionLandingSpot()
+    {
+        var library = Sample();
+        var entry = library.NewEntry("清单", SecsItemType.List);
+        var entryChild = StructureEditor.AddChild(entry.Element, SecsItemType.U4)!;
+        var messageRoot = Root(library);
+        var messageChild = messageRoot.Elements().First();
+        var before = library.Export();
+
+        Assert.AreEqual(PastePlacement.Nowhere, StructureEditor.DropPlacementOf(messageChild, entry.Element));
+        Assert.AreEqual(PastePlacement.Nowhere, StructureEditor.DropPlacementOf(messageChild, entryChild));
+        Assert.AreEqual(PastePlacement.Nowhere, StructureEditor.DropPlacementOf(entry.Element, messageChild));
+        Assert.AreEqual(PastePlacement.Nowhere, StructureEditor.DropPlacementOf(entryChild, messageRoot));
+
+        Assert.IsFalse(StructureEditor.Move(messageChild, entry.Element));
+        Assert.IsFalse(StructureEditor.Move(entry.Element, messageRoot));
+        Assert.IsFalse(StructureEditor.Move(entryChild, messageRoot));
+
+        Assert.AreEqual(before, library.Export(), "拦下来之后不能留下搬了一半的痕迹");
+        Assert.HasCount(5, messageRoot.Elements().ToList(), "消息里没有因此少掉一个节点");
+    }
+
+    /// <summary>同段之内照旧能搬：字典里两条条目互相排序不拦。</summary>
+    [TestMethod]
+    public void Move_StillWorksInsideTheDictionary()
+    {
+        var library = Sample();
+        var first = library.NewEntry("第一条", SecsItemType.U4);
+        var second = library.NewEntry("第二条", SecsItemType.U4);
+
+        Assert.AreEqual(
+            PastePlacement.AsSibling,
+            StructureEditor.DropPlacementOf(first.Element, second.Element));
+        Assert.IsTrue(StructureEditor.Move(first.Element, second.Element));
+
+        // 读文档里的活节点，不读 library.DataEntries：StructureEditor 改的是 XElement，
+        // 条目列表是改动之前解析的那一份，读它只会测出自建的一份陈旧快照。
+        CollectionAssert.AreEqual(
+            new[] { "第二条", "第一条" },
+            first.Element.Parent!.Elements()
+                .Select(element => (string?)element.Attribute("Name"))
+                .Where(name => name is "第一条" or "第二条")
+                .ToList());
+    }
+
+    /// <summary>复制粘贴是唯一的跨段通道：粘进去的是克隆，两段各留一份。</summary>
+    [TestMethod]
+    public void PasteInto_AllowsTheTwoDirectionsAcrossSections()
+    {
+        var (entry, entryChild, messageRoot) = TwoSections();
+        var messageChild = messageRoot.Elements().First();
+
+        var intoDictionary = StructureEditor.PasteInto(
+            StructureEditor.CloneSubtree(messageChild), entry);
+        var intoMessage = StructureEditor.PasteInto(
+            StructureEditor.CloneSubtree(entryChild), messageRoot);
+
+        Assert.IsNotNull(intoDictionary);
+        Assert.IsNotNull(intoMessage);
+        Assert.AreNotSame(messageChild, intoDictionary);
+        Assert.AreNotSame(entryChild, intoMessage);
+        Assert.AreEqual(SecsSection.Message, SecsSections.Of(messageChild), "来源还挂在原来那一段");
+        Assert.AreEqual(SecsSection.Dictionary, SecsSections.Of(entry), "目标条目也没换段");
+    }
 }

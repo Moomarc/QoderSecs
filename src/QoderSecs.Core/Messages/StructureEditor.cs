@@ -160,7 +160,7 @@ public static class StructureEditor
 
     /// <summary>
     /// 这个节点参不参与拖动。判据就是「它有没有同级位置」：根元素的父是 &lt;Structure&gt;，
-    /// &lt;Value&gt; 和 &lt;Maps&gt; 的父不是 L，两者都从这里拿到 false——
+    /// &lt;Value&gt; 和 &lt;Maps&gt; 的父不是列表容器，两者都从这里拿到 false——
     /// 正好是用户 2026-10-19 定的「根只能被落进，不参与拖动」。
     /// </summary>
     public static bool CanMove(XElement element)
@@ -171,8 +171,9 @@ public static class StructureEditor
     }
 
     /// <summary>
-    /// 把 dragged 拖到 target 上会落在哪。粘贴那一条判断照用，前面多拦三种情况：
-    /// 不能动的节点（根、Value、Maps）、拖到自己身上、拖进自己的后代里形成自嵌套。
+    /// 把 dragged 拖到 target 上会落在哪。粘贴那一条判断照用，前面多拦四种情况：
+    /// 不能动的节点（根、Value、Maps）、拖到自己身上、拖进自己的后代里形成自嵌套、
+    /// 跨段搬（消息段和字典段之间只开复制，不搬活节点）。
     /// 两个节点必须挂在同一份文档里，不然搬过去就是跨消息改结构，界面那层不该给这条路。
     /// </summary>
     public static PastePlacement DropPlacementOf(XElement dragged, XElement target)
@@ -196,6 +197,13 @@ public static class StructureEditor
         }
 
         if (!ReferenceEquals(dragged.Document, target.Document))
+        {
+            return PastePlacement.Nowhere;
+        }
+
+        // 同一段里才让搬。一份消息库的 XML 里两段本来就挂在一起，光查文档分不开它们，
+        // 不拦这一步就能把消息结构里的一个活节点直接拖进字典条目里，那条消息跟着少一个节点。
+        if (SecsSections.Of(dragged) != SecsSections.Of(target))
         {
             return PastePlacement.Nowhere;
         }
@@ -281,6 +289,12 @@ public static class StructureEditor
         _ => "0"
     };
 
+    /// <summary>
+    /// 能装子项的容器。除了 SECS-II 的 L，还认 <c>&lt;DataDictionary&gt;</c>：
+    /// 字典里那一个个条目就是靠这一行继承功能三那套落点判断的——收得下粘贴、能加同级、能落进。
+    /// 消息结构里不会出现这个元素名，所以这一行对消息树没有影响。
+    /// </summary>
     private static bool IsList(XElement element) =>
-        SecsItemTypes.TryParse(element.Name.LocalName, out var type) && type == SecsItemType.List;
+        element.Name.LocalName == "DataDictionary"
+        || (SecsItemTypes.TryParse(element.Name.LocalName, out var type) && type == SecsItemType.List);
 }
