@@ -8,7 +8,8 @@
         MinHeight="680"
         Background="#F3F4F6"
         FontFamily="Segoe UI"
-        FontSize="13">
+        FontSize="13"
+        PreviewMouseDown="WindowPreviewMouseDown">
     <Window.Resources>
         <SolidColorBrush x:Key="PanelBrush" Color="#FFFFFF" />
         <SolidColorBrush x:Key="BorderBrush" Color="#D8DEE8" />
@@ -128,7 +129,7 @@
 
         <HierarchicalDataTemplate x:Key="StructureNodeRowTemplate" ItemsSource="{Binding Children}">
             <!-- 显示态和编辑态叠在同一行上，靠 IsEditing 切：双击行或 F2 进编辑，
-                 选中挪走、整棵树重建就退出。两个框绑的还是 EditName / EditValue，
+                 点到这一行以外、选中挪走、整棵树重建就退出。两个框绑的还是 EditName / EditValue，
                  边敲边写、红框实时校验，和底部那两个框同一套语义（2026-10-18 定）。
                  多行值（A / J）在行内只占一行，改长内容仍走底部那块。 -->
             <Grid>

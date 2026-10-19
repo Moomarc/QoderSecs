@@ -889,4 +889,213 @@ public sealed class StructureEditorTests
         Assert.AreEqual(SecsSection.Message, SecsSections.Of(messageChild), "来源还挂在原来那一段");
         Assert.AreEqual(SecsSection.Dictionary, SecsSections.Of(entry), "目标条目也没换段");
     }
+
+    // ---------- 字典页拖动：跨条目给副本，条目内搬（用户 2026-10-20 定） ----------
+
+    /// <summary>
+    /// 字典里搭两条条目：<c>清单(L){ 数量(U4)+Maps、标记(A) }</c> 和
+    /// <c>配置(L){ 名称(A)、分组(L){ 组内(U4) } }</c>。顶层条目直接挂在
+    /// &lt;DataDictionary&gt; 下面，正是字典页那棵树的第一层。
+    /// </summary>
+    private sealed record DictionaryFixture(
+        MessageLibrary Library,
+        XElement List,
+        XElement Count,
+        XElement Flag,
+        XElement Config,
+        XElement ConfigName,
+        XElement Group,
+        XElement InGroup)
+    {
+        public XElement Entries => List.Parent!;
+    }
+
+    private static DictionaryFixture BuildDictionary()
+    {
+        var library = Sample();
+        var list = library.NewEntry("清单", SecsItemType.List).Element;
+        var count = StructureEditor.AddChild(list, SecsItemType.U4)!;
+        StructureEditor.SetName(count, "数量");
+        count.Add(new XElement("Maps", new XAttribute("Type", 64)));
+        var flag = StructureEditor.AddChild(list, SecsItemType.A)!;
+        StructureEditor.SetName(flag, "标记");
+
+        var config = library.NewEntry("配置", SecsItemType.List).Element;
+        var configName = StructureEditor.AddChild(config, SecsItemType.A)!;
+        StructureEditor.SetName(configName, "名称");
+        var group = StructureEditor.AddChild(config, SecsItemType.List)!;
+        var inGroup = StructureEditor.AddChild(group, SecsItemType.U4)!;
+        StructureEditor.SetName(inGroup, "组内");
+
+        return new DictionaryFixture(library, list, count, flag, config, configName, group, inGroup);
+    }
+
+    [TestMethod]
+    public void DropWayOf_MovesEverythingInsideOneEntry()
+    {
+        var f = BuildDictionary();
+
+        Assert.AreEqual(DropWay.Move, StructureEditor.DropWayOf(f.Count, f.Flag), "同一条目里换顺序");
+        Assert.AreEqual(DropWay.Move, StructureEditor.DropWayOf(f.Count, f.List), "回到自己待的那一层");
+        Assert.AreEqual(DropWay.Move, StructureEditor.DropWayOf(f.ConfigName, f.Group), "同一条目里往下挪一层");
+        Assert.AreEqual(DropWay.Move, StructureEditor.DropWayOf(f.InGroup, f.Config), "同一条目里往上挪一层");
+    }
+
+    [TestMethod]
+    public void DropWayOf_CopiesAcrossEntriesAndMovesAtTheDictionaryRoot()
+    {
+        var f = BuildDictionary();
+        var plain = f.Library.NewEntry("一个值", SecsItemType.U4).Element;
+
+        Assert.AreEqual(DropWay.Copy, StructureEditor.DropWayOf(f.Count, f.Config), "别的条目里的东西落到这个条目底下");
+        Assert.AreEqual(DropWay.Copy, StructureEditor.DropWayOf(f.Count, f.ConfigName), "同级落点也一样：它要挪进另一条");
+        Assert.AreEqual(DropWay.Copy, StructureEditor.DropWayOf(f.List, f.Config), "整条拖进另一条，原条目该还在顶层");
+        Assert.AreEqual(
+            DropWay.Move,
+            StructureEditor.DropWayOf(f.List, plain),
+            "两条顶层条目在字典那一层排队，谁都不进谁的肚子里，还是搬");
+    }
+
+    [TestMethod]
+    public void DropWayOf_MovesAcrossContainersInTheMessageTree()
+    {
+        var library = Sample();
+        var root = Root(library);
+        var ppid = root.Elements().First();
+        var nested = StructureEditor.AddChild(root, SecsItemType.List)!;
+
+        Assert.AreEqual(DropWay.Move, StructureEditor.DropWayOf(ppid, nested), "消息那棵树是一层一层的，跨层也搬");
+        Assert.AreEqual(DropWay.Move, StructureEditor.DropWayOf(ppid, root));
+        Assert.AreEqual(
+            DropWay.Nowhere,
+            StructureEditor.DropWayOf(ppid, library.Document.Root!.Element("DataDictionary")!.Elements().First()),
+            "跨段照旧不收");
+    }
+
+    [TestMethod]
+    public void CopyForDrop_LeavesTheSourceEntryUntouched()
+    {
+        var f = BuildDictionary();
+        var rootEntries = f.Entries.Elements().Count();
+
+        var copy = StructureEditor.CopyForDrop(f.Count, f.Config);
+
+        Assert.IsNotNull(copy);
+        Assert.IsFalse(ReferenceEquals(copy, f.Count), "插下去的必须是另一份");
+        Assert.AreSame(f.List, f.Count.Parent, "原来那份还挂在来源条目里");
+        Assert.IsTrue(ReferenceEquals(copy, f.Config.Elements().Last()));
+        Assert.IsNotNull(copy!.Element("Maps"), "副本得把 Maps 一起带走");
+        Assert.HasCount(2, f.List.Elements(), "来源条目不少也不多");
+        Assert.HasCount(rootEntries, f.Entries.Elements(), "整条复制进另一条不会多出顶层条目");
+
+        StructureEditor.SetName(copy, "改的是副本");
+        Assert.AreEqual("数量", (string?)f.Count.Attribute("Name"), "改副本不能连着改掉原本");
+    }
+
+    [TestMethod]
+    public void CopyForDrop_WholeEntryCopyKeepsTheOriginalAtTheTopLevel()
+    {
+        var f = BuildDictionary();
+
+        var copy = StructureEditor.CopyForDrop(f.List, f.Config);
+
+        Assert.IsNotNull(copy);
+        Assert.AreEqual("清单", (string?)copy!.Attribute("Name"));
+        Assert.AreSame(f.Entries, f.List.Parent, "被复制的那一条还在顶层");
+        Assert.AreSame(f.Config, copy.Parent, "副本落在配置里面");
+        Assert.HasCount(2, copy.Elements(), "子树整份带走，不是只带个空壳");
+    }
+
+    [TestMethod]
+    public void CopyAndMove_TakeTurnsOnEveryLandingSpot()
+    {
+        var names = new[] { "清单", "数量", "标记", "配置", "名称", "分组", "组内" };
+
+        foreach (var draggedName in names)
+        {
+            foreach (var targetName in names)
+            {
+                var f = BuildDictionary();
+                var dragged = Pick(f, draggedName);
+                var target = Pick(f, targetName);
+                var before = f.Entries.ToString(SaveOptions.DisableFormatting);
+                var beforeCount = f.Entries.DescendantsAndSelf().Count();
+                var sourceSize = dragged.DescendantsAndSelf().Count();
+
+                var way = StructureEditor.DropWayOf(dragged, target);
+                Assert.AreEqual(
+                    StructureEditor.DropPlacementOf(dragged, target) != PastePlacement.Nowhere,
+                    way != DropWay.Nowhere,
+                    $"{draggedName} -> {targetName}");
+
+                switch (way)
+                {
+                    case DropWay.Move:
+                        Assert.IsTrue(StructureEditor.Move(dragged, target), $"{draggedName} -> {targetName}");
+                        Assert.IsTrue(
+                            f.Entries.Descendants().Any(node => ReferenceEquals(node, dragged)),
+                            $"{draggedName} -> {targetName}：搬的得是同一个实例，还在这份字典里");
+                        Assert.AreEqual(beforeCount, f.Entries.DescendantsAndSelf().Count(), "搬动不新增也不减少元素");
+                        break;
+
+                    case DropWay.Copy:
+                        Assert.IsFalse(StructureEditor.Move(dragged, target), $"{draggedName} -> {targetName} 只准复制");
+                        Assert.AreEqual(before, f.Entries.ToString(SaveOptions.DisableFormatting), "被拒的那一次不许留下痕迹");
+
+                        var copy = StructureEditor.CopyForDrop(dragged, target);
+                        Assert.IsNotNull(copy, $"{draggedName} -> {targetName}");
+                        Assert.IsTrue(
+                            f.Entries.Descendants().Any(node => ReferenceEquals(node, dragged)),
+                            "复制这条路不能把原本挪走");
+                        Assert.AreEqual(beforeCount + sourceSize, f.Entries.DescendantsAndSelf().Count(), "多出来的正好是一份副本");
+                        break;
+
+                    default:
+                        Assert.IsFalse(StructureEditor.Move(dragged, target));
+                        Assert.IsNull(StructureEditor.CopyForDrop(dragged, target));
+                        Assert.AreEqual(before, f.Entries.ToString(SaveOptions.DisableFormatting));
+                        break;
+                }
+            }
+        }
+
+        static XElement Pick(DictionaryFixture f, string name) => name switch
+        {
+            "清单" => f.List,
+            "数量" => f.Count,
+            "标记" => f.Flag,
+            "配置" => f.Config,
+            "名称" => f.ConfigName,
+            "分组" => f.Group,
+            "组内" => f.InGroup,
+            _ => throw new ArgumentOutOfRangeException(nameof(name), name, "测试自己写错了名字")
+        };
+    }
+
+    [TestMethod]
+    public void CopyForDrop_ReturnsNullWhenTheLandingSpotIsAMove()
+    {
+        var f = BuildDictionary();
+        var before = f.Entries.ToString(SaveOptions.DisableFormatting);
+
+        Assert.IsNull(StructureEditor.CopyForDrop(f.Count, f.Flag), "同一条目里该搬，不该给副本");
+        Assert.IsNull(StructureEditor.CopyForDrop(f.Count, f.Count));
+        Assert.AreEqual(before, f.Entries.ToString(SaveOptions.DisableFormatting));
+    }
+
+    [TestMethod]
+    public void DictionaryCopies_ReachExportAndReloadAsTwoSeparateEntries()
+    {
+        var f = BuildDictionary();
+        Assert.IsNotNull(StructureEditor.CopyForDrop(f.Count, f.Config));
+
+        var reloaded = MessageLibrary.Load(f.Library.Export());
+        var list = reloaded.DataEntries.Single(entry => entry.Name == "清单").Element;
+        var config = reloaded.DataEntries.Single(entry => entry.Name == "配置").Element;
+
+        Assert.HasCount(2, list.Elements(), "来源条目没被这次复制削掉一个");
+        Assert.HasCount(3, config.Elements(), "副本要落在配置里");
+        Assert.IsFalse(ReferenceEquals(list.Elements().First(), config.Elements().Last()));
+        StringAssert.Contains(f.Library.Export(), "<Maps Type=\"64\"");
+    }
 }

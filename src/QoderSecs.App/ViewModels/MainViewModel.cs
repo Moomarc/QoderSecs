@@ -1501,35 +1501,68 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// 拖动时这个落点收不收、以什么方式收。光标形状和放下去那一步都问它，
+    /// 拖动时这个落点收不收、以什么方式收（搬走还是复制一份）。光标形状和放下去那一步都问它，
     /// 界面那层不再判第二遍。
     /// </summary>
-    public PastePlacement NodeDropPlacement(StructureNodeViewModel dragged, StructureNodeViewModel target) =>
-        StructureEditor.DropPlacementOf(dragged.Element, target.Element);
+    public DropWay NodeDropWay(StructureNodeViewModel dragged, StructureNodeViewModel target) =>
+        StructureEditor.DropWayOf(dragged.Element, target.Element);
 
-    /// <summary>把 dragged 搬到 target 上。落点不收时树不动，状态栏说清为什么。</summary>
-    public void MoveNode(StructureNodeViewModel dragged, StructureNodeViewModel target)
+    /// <summary>把 dragged 放到 target 上。搬还是复制由 Core 判，界面只看它给的答案。</summary>
+    public void DropNode(StructureNodeViewModel dragged, StructureNodeViewModel target)
     {
         ArgumentNullException.ThrowIfNull(dragged);
         ArgumentNullException.ThrowIfNull(target);
 
+        switch (StructureEditor.DropWayOf(dragged.Element, target.Element))
+        {
+            case DropWay.Move:
+                MoveNode(dragged, target);
+                return;
+            case DropWay.Copy:
+                CopyNodeInto(dragged, target);
+                return;
+            default:
+                Fail(DropRefusalReason(dragged.Element, target.Element));
+                return;
+        }
+    }
+
+    /// <summary>
+    /// 字典页跨条目那一种落点：在落点插一份克隆，来源那一条不动。
+    /// 状态栏要说清这是复制，不然人会以为原来那条被挪走了。
+    /// </summary>
+    private void CopyNodeInto(StructureNodeViewModel dragged, StructureNodeViewModel target)
+    {
+        // 落点要在动之前问：插完之后 target 那一档可能就变了，照插完的状态会说错话。
+        var placement = StructureEditor.DropPlacementOf(dragged.Element, target.Element);
+        var copy = StructureEditor.CopyForDrop(dragged.Element, target.Element);
+        if (copy is null)
+        {
+            Fail("这个位置不收：复制一份也插不进去。");
+            return;
+        }
+
+        RefreshTreeOf(copy);
+        SelectDropped(FindNode(copy));
+        StatusMessage = placement == PastePlacement.AsChild
+            ? $"已把 {dragged.TypeLabel} 复制一份放进 {target.TypeLabel} 里，原来那一条没动。"
+            : $"已把 {dragged.TypeLabel} 复制一份排到 {target.TypeLabel} 后面，原来那一条没动。";
+    }
+
+    /// <summary>把 dragged 搬到 target 上。落点不收时树不动，状态栏说清为什么。</summary>
+    private void MoveNode(StructureNodeViewModel dragged, StructureNodeViewModel target)
+    {
         // 落点要在搬之前问：搬完之后 target 那一档可能就变了（往空 <Structure> 里放一个节点，
         // 它就不再接收了），照搬完的状态会说错话。
         var placement = StructureEditor.DropPlacementOf(dragged.Element, target.Element);
         if (!StructureEditor.Move(dragged.Element, target.Element))
         {
-            Fail(MoveRefusalReason(dragged.Element, target.Element));
+            Fail(DropRefusalReason(dragged.Element, target.Element));
             return;
         }
 
         RefreshTreeOf(dragged.Element);
-        var movedNode = FindNode(dragged.Element);
-        if (movedNode?.Parent is { } parent)
-        {
-            parent.IsExpanded = true;
-        }
-
-        OnNodeSelected(movedNode);
+        SelectDropped(FindNode(dragged.Element));
         StatusMessage = placement switch
         {
             PastePlacement.AsChild => $"已把 {dragged.TypeLabel} 放进 {target.TypeLabel} 里。",
@@ -1537,11 +1570,22 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         };
     }
 
+    /// <summary>放下之后选中新位置那一行，父项顺手展开，不然复制出来的那份藏在折叠的节点里看不见。</summary>
+    private void SelectDropped(StructureNodeViewModel? droppedNode)
+    {
+        if (droppedNode?.Parent is { } parent)
+        {
+            parent.IsExpanded = true;
+        }
+
+        OnNodeSelected(droppedNode);
+    }
+
     /// <summary>
     /// 拒绝原因。判断顺序照 Core 的 DropPlacementOf：先能不能动，再是不是自己身上，
-    /// 再是不是自己的子树，最后才是这个位置两档都不收。
+    /// 再是不是自己的子树，然后是不是跨段，最后才是这个位置两档都不收。
     /// </summary>
-    private static string MoveRefusalReason(XElement dragged, XElement target)
+    private static string DropRefusalReason(XElement dragged, XElement target)
     {
         if (!StructureEditor.CanMove(dragged))
         {
@@ -1559,6 +1603,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             {
                 return "不能把它放进自己的子树里。";
             }
+        }
+
+        if (SecsSections.Of(dragged) != SecsSections.Of(target))
+        {
+            return "消息结构和数据字典之间不能拖，用右键的复制和粘贴。";
         }
 
         return "这个位置不收：它既不能当父项，也没有同级位置。";
@@ -1608,6 +1657,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         _editingNode = node;
         node.IsEditing = true;
+    }
+
+    /// <summary>
+    /// 把行内编辑收掉。名称和值是边敲边写进 XML 的，这里没有要提交的东西，只把「正在编辑」
+    /// 这个状态交出去。点到正在编辑那一行以外（树的空白处、工具栏、别的页签）走这一条——
+    /// 之前只有「选中挪到别的行」和「整棵树重建」两条路会收框，点空白处不改选中，
+    /// 那个框就一直开着（用户 2026-10-20 手验反馈）。
+    /// </summary>
+    internal void EndStructureEdit()
+    {
+        if (_editingNode is not { } editing)
+        {
+            return;
+        }
+
+        editing.IsEditing = false;
+        _editingNode = null;
     }
 
     /// <summary>

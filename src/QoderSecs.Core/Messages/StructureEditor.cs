@@ -213,7 +213,9 @@ public static class StructureEditor
 
     /// <summary>
     /// 把节点搬到 target 上。先摘下来再插，插的才是同一个实例而不是第二份。
-    /// 返回 false 表示这个落点不收，树保持原样。
+    /// 判成复制的那种落点这里也拒：那条路要走 <see cref="CopyForDrop"/>，
+    /// 从字典的一个条目里把活节点挖进另一个条目，等于偷偷改掉来源那一条。
+    /// 返回 false 表示这个落点不收或者只准复制，树保持原样。
     /// </summary>
     public static bool Move(XElement dragged, XElement target)
     {
@@ -221,7 +223,7 @@ public static class StructureEditor
         ArgumentNullException.ThrowIfNull(target);
 
         var placement = DropPlacementOf(dragged, target);
-        if (placement == PastePlacement.Nowhere)
+        if (placement == PastePlacement.Nowhere || DropWayOf(dragged, target) != DropWay.Move)
         {
             return false;
         }
@@ -237,6 +239,59 @@ public static class StructureEditor
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// 放下去是搬走还是复制一份。收不收照 <see cref="DropPlacementOf"/>，这一段只判怎么办：
+    /// 消息那一棵树里一律搬——那本来就是一棵有隶属关系的树。
+    /// 字典段按「跨不跨顶层条目」判（用户 2026-10-20 定的拖动口径）：条目之间相互不隶属，
+    /// 把别的条目里的东西落到这个条目底下，给的是副本，来源那一条一个字都不少；
+    /// 同一个条目内部还是搬。顶层条目在字典那一层重排也算搬——落点容器就是它自己待的那一层。
+    /// </summary>
+    public static DropWay DropWayOf(XElement dragged, XElement target)
+    {
+        var placement = DropPlacementOf(dragged, target);
+        if (placement == PastePlacement.Nowhere)
+        {
+            return DropWay.Nowhere;
+        }
+
+        if (SecsSections.Of(dragged) != SecsSection.Dictionary)
+        {
+            return DropWay.Move;
+        }
+
+        var landing = placement == PastePlacement.AsChild ? target : target.Parent!;
+        return ReferenceEquals(landing, dragged.Parent)
+            || ReferenceEquals(TopEntryOf(dragged), TopEntryOf(target))
+                ? DropWay.Move
+                : DropWay.Copy;
+    }
+
+    /// <summary>
+    /// 按 <see cref="DropWayOf"/> 判成复制的那个落点，插一份克隆，原节点不动。
+    /// 判成移动或拒收的落点返回 null——那两条各有自己的走法，不能在这里悄悄把原节点搬走。
+    /// </summary>
+    public static XElement? CopyForDrop(XElement dragged, XElement target)
+    {
+        ArgumentNullException.ThrowIfNull(dragged);
+        ArgumentNullException.ThrowIfNull(target);
+
+        return DropWayOf(dragged, target) == DropWay.Copy ? PasteInto(CloneSubtree(dragged), target) : null;
+    }
+
+    /// <summary>沿祖先走到直接挂在 &lt;DataDictionary&gt; 下面的那一个元素，那就是字典里的顶层条目。</summary>
+    private static XElement? TopEntryOf(XElement element)
+    {
+        for (var node = element; node is not null; node = node.Parent)
+        {
+            if (node.Parent?.Name.LocalName == "DataDictionary")
+            {
+                return node;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>改元素的名字。留空就把 Name 属性去掉，和没名字的元素写法一致。</summary>

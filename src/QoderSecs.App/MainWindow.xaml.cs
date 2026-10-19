@@ -309,7 +309,34 @@ public partial class MainWindow : Window
         }
     }
 
-    // ---------- 结构树拖动排序 ----------
+    /// <summary>
+    /// 按下去的位置不在正在编辑那一行里面，就把行内编辑收掉。
+    /// 树的空白处、工具栏、别的页签都算「行外」；右键菜单在自己的弹出窗口里，走不到这一条，
+    /// 不需要在这里放过它。名称和值是边敲边写的，收框不用提交，也不回滚。
+    /// 这里不 Handled，选中、展开和起拖照旧。
+    /// </summary>
+    private void WindowPreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (DataContext is not MainViewModel viewModel)
+        {
+            return;
+        }
+
+        if (e.OriginalSource is Visual source)
+        {
+            for (Visual? ancestor = source; ancestor is not null; ancestor = VisualTreeHelper.GetParent(ancestor) as Visual)
+            {
+                if (ancestor is TreeViewItem { DataContext: StructureNodeViewModel { IsEditing: true } })
+                {
+                    return;
+                }
+            }
+        }
+
+        viewModel.EndStructureEdit();
+    }
+
+    // ---------- 结构树拖动：搬过去，或者留一份、放下去的是副本 ----------
 
     /// <summary>只在同进程内用：拖动的数据里装的是行 VM，出不了这个程序。</summary>
     private const string StructureNodeDragFormat = "QoderSecs.StructureNode";
@@ -362,18 +389,28 @@ public partial class MainWindow : Window
         }
 
         _dragCandidate = null;
-        _ = DragDrop.DoDragDrop((DependencyObject)sender, new DataObject(StructureNodeDragFormat, candidate), DragDropEffects.Move);
+        _ = DragDrop.DoDragDrop((DependencyObject)sender, new DataObject(StructureNodeDragFormat, candidate), DragDropEffects.Move | DragDropEffects.Copy);
     }
 
     /// <summary>
     /// 光标形状只问 Core 的落点判断，不在界面里再写一份——
     /// 写两份就会出现「光标显示能放、放下去报错」和反过来那一种。
+    /// 字典页跨条目那一种是复制，光标也得跟着显示成复制。
     /// </summary>
     private void NodeTreeDragOver(object sender, DragEventArgs e)
     {
-        e.Effects = TryGetDropPair(sender, e) is not null ? DragDropEffects.Move : DragDropEffects.None;
+        e.Effects = TryGetDropPair(sender, e) is (var dragged, var target) && DataContext is MainViewModel viewModel
+            ? DropEffectOf(viewModel.NodeDropWay(dragged, target))
+            : DragDropEffects.None;
         e.Handled = true;
     }
+
+    private static DragDropEffects DropEffectOf(DropWay way) => way switch
+    {
+        DropWay.Move => DragDropEffects.Move,
+        DropWay.Copy => DragDropEffects.Copy,
+        _ => DragDropEffects.None
+    };
 
     private void NodeTreeDrop(object sender, DragEventArgs e)
     {
@@ -384,7 +421,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        viewModel.MoveNode(dragged, target);
+        viewModel.DropNode(dragged, target);
     }
 
     /// <summary>拖出来的行和鼠标底下的行，两个都在同一棵树上且落点收得下才算成对。</summary>
@@ -398,7 +435,7 @@ public partial class MainWindow : Window
             return null;
         }
 
-        return viewModel.NodeDropPlacement(dragged, target) == PastePlacement.Nowhere
+        return viewModel.NodeDropWay(dragged, target) == DropWay.Nowhere
             ? null
             : (dragged, target);
     }
