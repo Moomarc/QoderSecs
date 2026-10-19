@@ -1098,4 +1098,33 @@ public sealed class StructureEditorTests
         Assert.IsFalse(ReferenceEquals(list.Elements().First(), config.Elements().Last()));
         StringAssert.Contains(f.Library.Export(), "<Maps Type=\"64\"");
     }
+
+    [TestMethod]
+    public void SyncDataEntries_FollowsATopLevelReorder()
+    {
+        var f = BuildDictionary();
+        var plain = f.Library.NewEntry("一个值", SecsItemType.U4).Element;
+
+        string DocumentOrder() =>
+            string.Join(',', f.Entries.Elements().Select(element => (string?)element.Attribute("Name") ?? string.Empty));
+        string SnapshotOrder() => string.Join(',', f.Library.DataEntries.Select(entry => entry.Name));
+
+        Assert.IsTrue(
+            StructureEditor.Move(f.List, plain),
+            "把顶层的 L 排到一条 U4 之后：落点在同一层，是搬不是复制");
+
+        var document = DocumentOrder();
+        Assert.AreNotEqual(
+            document,
+            SnapshotOrder(),
+            "只动了 XElement，条目清单不跟着变。界面那棵树照这份清单排行，不重拍就是老次序");
+
+        f.Library.SyncDataEntries();
+
+        Assert.AreEqual(document, SnapshotOrder(), "重拍之后清单和文档同序");
+        CollectionAssert.AreEqual(
+            Enumerable.Range(0, f.Library.DataEntries.Count).ToArray(),
+            f.Library.DataEntries.Select(entry => entry.Index).ToArray(),
+            "序号也按新次序重排，界面上认条目靠它");
+    }
 }

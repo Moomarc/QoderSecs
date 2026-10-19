@@ -467,6 +467,13 @@ public sealed class MessageLibrary
         DataEntries = ParseDataEntries(_document);
     }
 
+    /// <summary>
+    /// 顶层条目被直接动过顺序之后（界面上拖动一条条目排到另一条后面就是这种），把 <see cref="DataEntries"/>
+    /// 按当前文档重拍一遍。这一份是解析时拍的快照，只改 <c>DataDictionary</c> 里的 XElement 不会让它跟着变，
+    /// 而字典页那棵树的行就是照这一份排的——不重拍，XML 已经换了次序，界面上还是老次序。
+    /// </summary>
+    public void SyncDataEntries() => DataEntries = ParseDataEntries(_document);
+
     /// <summary>参考件三份都是字典段在消息段之前，缺这一段时就按这个次序补。</summary>
     private XElement RequireDataDictionary()
     {

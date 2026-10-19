@@ -1958,6 +1958,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         if (SecsSections.Of(element) == SecsSection.Dictionary)
         {
+            // 先让库把条目清单按文档重拍，再往界面上抄：拖动改的是顶层条目的先后次序，
+            // 不重拍这一步，XML 换了序、字典页还是老序（2026-10-20 发布版走查看到的）。
+            _library.SyncDataEntries();
             RefreshDataEntries();
             RefreshEntryTree();
         }
