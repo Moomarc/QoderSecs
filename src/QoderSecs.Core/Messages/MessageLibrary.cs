@@ -319,15 +319,15 @@ public sealed class MessageLibrary
 
     /// <summary>
     /// 把消息树里的一个节点存成条目，一律追加在末尾。
-    /// 名字不查重：字典是集中放变量的素材架，同名的两个条目都要留得下
-    /// （用户 2026-10-19 裁的，理由是「一个元素既在数据字典里，也在结构树中，这是非常常见的情况」）。
-    /// 条目和消息之间是复制关系（按 SecsExpress 的口径），改条目碰不到任何一条已经写好的消息。
+    /// 名字可空、可重（用户 2026-10-19 给的 SecsExpress 实测：data/list 这类数据元素既不要求名字唯一，
+    /// 也不要求非空，树里和字典里都一样；那两条只约束消息体）。传进来的名字为空就是把 Name 属性去掉。
+    /// 条目和消息之间是复制关系，改条目碰不到任何一条已经写好的消息。
     /// 必须深拷贝，理由和 <see cref="DuplicateMessage"/> 同一条：浅拷贝会让条目和消息里的
     /// 那个节点共用同一批子节点实例，之后改一边另一边跟着变，复制语义就假了。
     /// </summary>
     public DataEntry SaveEntry(string name, XElement source)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(source);
         if (source.Parent is null)
         {
@@ -336,7 +336,7 @@ public sealed class MessageLibrary
 
         var dictionary = RequireDataDictionary();
         var clone = new XElement(source);
-        clone.SetAttributeValue("Name", name.Trim());
+        SetEntryName(clone, name);
         AddEntryNode(dictionary, clone);
 
         DataEntries = ParseDataEntries(_document);
@@ -344,17 +344,18 @@ public sealed class MessageLibrary
     }
 
     /// <summary>
-    /// 在字典里新建一个空条目，内容是这个类型必然合法的默认值（和结构页「添加子项」同一套，
-    /// 建出来就不是红的）。名字必填、不查重：字典靠名字翻找，但同名的两个变量都是要留的素材。
+    /// 在字典里新建一个条目，内容是这个类型必然合法的默认值（和结构页「添加子项」同一套，
+    /// 建出来就不是红的）。名字可空可重，理由同 <see cref="SaveEntry"/>；留空就是没有 Name 属性，
+    /// 界面上那一栏空白，靠类型和内容认。
     /// <paramref name="after"/> 给定时插在那一条之后，没给就追加在末尾。
     /// </summary>
     public DataEntry NewEntry(string name, SecsItemType type, DataEntry? after = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(name);
 
         var dictionary = RequireDataDictionary();
         var entry = StructureEditor.NewElement(type);
-        entry.SetAttributeValue("Name", name.Trim());
+        SetEntryName(entry, name);
 
         if (after is null)
         {
@@ -370,15 +371,31 @@ public sealed class MessageLibrary
         return DataEntries.Single(parsed => ReferenceEquals(parsed.Element, entry));
     }
 
-    /// <summary>改条目名字。留空不收；名字不是主键，撞了别的条目也照样改。</summary>
+    /// <summary>改条目名字。留空是把 Name 属性去掉，不是拒；名字不参与任何查重。</summary>
     public DataEntry RenameEntry(DataEntry entry, string name)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(name);
         RequireCurrentEntry(entry);
 
-        entry.Element.SetAttributeValue("Name", name.Trim());
+        SetEntryName(entry.Element, name);
         DataEntries = ParseDataEntries(_document);
         return DataEntries[entry.Index];
+    }
+
+    /// <summary>
+    /// 名字落到元素上：留空就去掉 Name 属性，和 <see cref="DuplicateMessage"/>、
+    /// 树上的就地改名（<see cref="StructureEditor.SetName"/>）是同一条写法。
+    /// </summary>
+    private static void SetEntryName(XElement entry, string name)
+    {
+        var trimmed = name.Trim();
+        if (trimmed.Length == 0)
+        {
+            entry.Attribute("Name")?.Remove();
+            return;
+        }
+
+        entry.SetAttributeValue("Name", trimmed);
     }
 
     /// <summary>

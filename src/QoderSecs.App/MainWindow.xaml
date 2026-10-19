@@ -920,7 +920,7 @@
                                     <TextBox AutomationProperties.Name="条目名称"
                                              KeyDown="CommitOnEnter"
                                              IsEnabled="{Binding HasSelectedDataEntry}"
-                                             ToolTip="改名字不影响已经复制进消息的内容；字典里可以有两个同名的条目"
+                                             ToolTip="改名字不影响已经复制进消息的内容；数据元素的名字可以留空、也可以重名"
                                              Text="{Binding DataEntryName, UpdateSourceTrigger=LostFocus}" />
                                 </StackPanel>
                             </Grid>

@@ -1781,7 +1781,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public bool HasSelectedDataEntry => SelectedDataEntry is not null;
 
-    /// <summary>选中条目的名字，就地改。空名字由 Core 拒，拒了把框里的字改回存下来的那一个。</summary>
+    /// <summary>
+    /// 选中条目的名字，就地改。留空是把 Name 属性去掉——数据元素的名字可空也可重（用户给的
+    /// SecsExpress 实测，树里字典里同一档）。只有拿旧快照改名这类 Core 拒的情况才把框里的字改回去。
+    /// </summary>
     public string DataEntryName
     {
         get => _dataEntryName;
@@ -1840,10 +1843,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// 把结构页选中的那个节点存成条目。名字先取节点自己的 Name，没有就落「新条目」，
-    /// 存完直接选中它、名字框里就是那个名字，改名是下一步而不是弹窗。
-    /// 一律追加、重名也另起一条，不弹确认：字典是素材架，同名的两个变量都要留得下
-    /// （用户 2026-10-19 裁的）；条目和消息之间又是复制关系，所以存一次不可能改坏哪条消息。
+    /// 把结构页选中的那个节点存成条目。名字就取节点自己的名字，没有名字也照样存——
+    /// 数据元素的名字可空可重（用户 2026-10-19 给的 SecsExpress 实测），不是主键，也不值得为它编一个。
+    /// 一律追加、重名也另起一条、不弹确认：条目和消息之间又是复制关系，所以存一次不可能改坏哪条消息。
     /// </summary>
     private void SaveNodeAsEntry()
     {
@@ -1853,16 +1855,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var name = node.DisplayName.Trim();
-        if (name.Length == 0)
-        {
-            name = "新条目";
-        }
-
         DataEntry entry;
         try
         {
-            entry = _library.SaveEntry(name, node.Element);
+            entry = _library.SaveEntry(node.DisplayName, node.Element);
         }
         catch (Exception exception) when (exception is ArgumentException or FormatException)
         {
@@ -1871,7 +1867,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
 
         RefreshDataEntries(entry.Index);
-        StatusMessage = $"已把 {node.TypeLabel} 存为条目「{entry.Name}」。";
+        StatusMessage = entry.Name.Length == 0
+            ? $"已把 {node.TypeLabel} 存为条目（没有名字）。"
+            : $"已把 {node.TypeLabel} 存为条目「{entry.Name}」。";
     }
 
     private void CommitEntryName()
@@ -1882,8 +1880,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        var previous = entry.Name;
         var name = DataEntryName.Trim();
-        if (name == entry.Name)
+        if (name == previous)
         {
             // 只多敲了空格：把输入框显示回真正存下来的名字。
             OnPropertyChanged(nameof(DataEntryName));
@@ -1894,7 +1893,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             var updated = _library.RenameEntry(entry, name);
             RefreshDataEntries(updated.Index);
-            StatusMessage = $"已把条目改成「{updated.Name}」。";
+            StatusMessage = updated.Name.Length == 0
+                ? $"已把条目「{previous}」的名字清空。"
+                : $"已把条目改成「{updated.Name}」。";
         }
         catch (ArgumentException exception)
         {

@@ -265,15 +265,22 @@ public sealed class DataEntryTests
         Assert.AreEqual("second", renamed.Name);
     }
 
+    /// <summary>改名可以改成空：Name 属性去掉，条目还在原位、内容不动。</summary>
     [TestMethod]
-    public void RenamingAnEntry_ToItsOwnNameIsAllowedAndBlankNamesAreNot()
+    public void RenamingAnEntry_CanClearTheNameAndKeepsTheEntry()
     {
         var library = MessageLibrary.Load(LibraryWithEmptyDictionary);
         var entry = library.SaveEntry("first", SampleNode(library));
 
         Assert.AreEqual("first", library.RenameEntry(entry, "first").Name);
         Assert.AreEqual("renamed", library.RenameEntry(entry, " renamed ").Name);
-        Assert.ThrowsExactly<ArgumentException>(() => library.RenameEntry(entry, "   "));
+
+        var cleared = library.RenameEntry(entry, "   ");
+
+        Assert.AreEqual(string.Empty, cleared.Name);
+        Assert.IsNull(cleared.Element.Attribute("Name"));
+        Assert.HasCount(2, cleared.Element.Elements(), "清空名字不该连子项一起动");
+        Assert.ThrowsExactly<ArgumentNullException>(() => library.RenameEntry(entry, null!));
         Assert.HasCount(1, library.DataEntries);
     }
 
@@ -334,18 +341,21 @@ public sealed class DataEntryTests
     }
 
     [TestMethod]
-    public void SaveEntry_RejectsBlankNamesNullAndDetachedElements()
+    public void SaveEntry_RejectsNullAndDetachedElementsButNotAnEmptyName()
     {
         var library = MessageLibrary.Load(LibraryWithEmptyDictionary);
         var detached = new XElement("L", new XElement("Value", "1"));
 
-        Assert.ThrowsExactly<ArgumentException>(() => library.SaveEntry("  ", SampleNode(library)));
+        var unnamed = library.SaveEntry("  ", SampleNode(library));
+
+        Assert.AreEqual(string.Empty, unnamed.Name);
+        Assert.IsNull(unnamed.Element.Attribute("Name"), "空名字是把 Name 属性去掉，不是写一个空串进去");
         Assert.ThrowsExactly<ArgumentNullException>(() => library.SaveEntry("x", null!));
         Assert.ThrowsExactly<ArgumentException>(() => library.SaveEntry("x", detached));
         Assert.ThrowsExactly<ArgumentNullException>(() => library.RemoveEntry(null!));
-        Assert.IsEmpty(library.DataEntries);
-        // 拦下来之后那一段得还是原来那个空字典，不能被写出半截条目。
-        StringAssert.Contains(Flat(library.Export()), "\n    <DataDictionary>\n    </DataDictionary>");
+        Assert.HasCount(1, library.DataEntries);
+        // 拦下来的那两次不能留下半截条目：字典里就只有那一条没名字的 L（8 空格那一层）。
+        StringAssert.Contains(Flat(library.Export()), "\n        <L>\n");
     }
 
     /// <summary>插入到消息走功能三那套落点判断；这里验的是用户裁的「复制，拖进去就断开」。</summary>
@@ -475,15 +485,22 @@ public sealed class DataEntryTests
         }
     }
 
+    /// <summary>名字可空是数据元素的规则（SecsExpress 实测，用户 2026-10-19 给的）：留空就是没有 Name 属性。</summary>
     [TestMethod]
-    public void NewEntry_RejectsBlankAndNullNames()
+    public void NewEntry_AllowsAnEmptyNameButNotAMissingOne()
     {
         var library = MessageLibrary.Load(LibraryWithEmptyDictionary);
 
-        Assert.ThrowsExactly<ArgumentException>(() => library.NewEntry("   ", SecsItemType.U4));
+        var unnamed = library.NewEntry("   ", SecsItemType.U4);
+
+        Assert.AreEqual(string.Empty, unnamed.Name);
+        Assert.IsNull(unnamed.Element.Attribute("Name"));
         Assert.ThrowsExactly<ArgumentNullException>(() => library.NewEntry(null!, SecsItemType.U4));
-        Assert.IsEmpty(library.DataEntries);
-        StringAssert.Contains(Flat(library.Export()), "\n    <DataDictionary>\n    </DataDictionary>");
+
+        var reloaded = MessageLibrary.Load(library.Export());
+        Assert.HasCount(1, reloaded.DataEntries);
+        Assert.AreEqual("U4", reloaded.DataEntries[0].TypeLabel);
+        Assert.AreEqual("0", reloaded.DataEntries[0].Preview);
     }
 
     /// <summary>名字不是主键：同一个名字连建两次，两条都在。</summary>
