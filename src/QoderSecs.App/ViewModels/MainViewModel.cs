@@ -939,8 +939,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// 从资源管理器把文件拖到左栏。空库直接导入；库里有消息先弹确认再整体替换
-    /// （用户 2026-10-19 定，同时定了「文件→导入」不弹这个框，两条路径反应不一样是有意的）。
+    /// 从资源管理器把文件拖到左栏。空库直接导入；库里有消息先弹确认再整体替换。
+    /// 「文件」菜单导入不走这里，它不弹框，两条路径反应不一样是有意的。
     /// 后缀不对的直接拒掉，不去读文件内容。一次拖多个只取第一个，并在状态栏说清用了哪个。
     /// </summary>
     public async Task ImportDroppedFileAsync(string path, int droppedCount)
@@ -1045,8 +1045,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// 复制选中的那条，副本紧跟在原条后面。除名字以外全部照抄，名字一律换成「原名 Copy」
-    /// （用户 2026-10-19 定：命名习惯是英文，所以后缀用英文）。不做查重：连着复制两次就是「X Copy」和「X Copy Copy」。
+    /// 复制选中的那条，副本紧跟在原条后面。除名字以外全部照抄，名字一律换成「原名 Copy」，
+    /// 后缀用英文是跟着消息名的命名习惯走的。不做查重：连着复制两次就是「X Copy」和「X Copy Copy」。
     /// 名字必须和原条不同——自动回复按 Name 指向消息，两条同名之后指向落到谁身上变成看库里的顺序。
     /// 不弹确认：这一步无损，撤销这套工具本来也不做。
     /// </summary>
