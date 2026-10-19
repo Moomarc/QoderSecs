@@ -1092,14 +1092,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         try
         {
-            var entry = _library.NewMessage(1, 1, "新消息");
+            // 名字自动取一个没被占用的：连着按两次「新建」就是「新消息」「新消息 2」。
+            // 消息名必须唯一（SxFy 可以重复，名字不行），撞名不再是报错的理由。
+            var entry = _library.NewMessage(1, 1, _library.NextFreeMessageName("新消息"));
             _searchText = string.Empty;
             OnPropertyChanged(nameof(SearchText));
             RefreshMessages();
             SelectedMessage = Messages.FirstOrDefault(message => message.Index == entry.Index);
             StatusMessage = $"已新建 {entry.Signature}「{entry.Name}」。";
         }
-        catch (Exception exception) when (exception is FormatException or ArgumentOutOfRangeException)
+        catch (Exception exception) when (exception is FormatException or ArgumentOutOfRangeException or ArgumentException)
         {
             Fail($"新建消息失败：{exception.Message}");
         }
@@ -1107,8 +1109,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// 复制选中的那条，副本紧跟在原条后面。除名字以外全部照抄，名字一律换成「原名 Copy」，
-    /// 后缀用英文是跟着消息名的命名习惯走的。不做查重：连着复制两次就是「X Copy」和「X Copy Copy」。
-    /// 名字必须和原条不同——自动回复按 Name 指向消息，两条同名之后指向落到谁身上变成看库里的顺序。
+    /// 撞了就依次试「原名 Copy 2」——后缀用英文是跟着消息名的命名习惯走的。
+    /// 名字必须和原条不同、也必须非空：自动回复按 Name 指向消息，两条同名之后指向落到谁身上
+    /// 变成看库里的顺序。SxFy 相同不要紧，同一 S2F41 可以有 START、STOP、PP_SELECT 三条。
     /// 不弹确认：这一步无损，撤销这套工具本来也不做。
     /// </summary>
     private void DuplicateMessage()
@@ -1119,11 +1122,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var name = entry.Name.Length == 0 ? "Copy" : $"{entry.Name} Copy";
+        var baseName = entry.Name.Length == 0 ? "Copy" : $"{entry.Name} Copy";
         MessageEntry copy;
         try
         {
-            copy = _library.DuplicateMessage(entry, name);
+            copy = _library.DuplicateMessage(entry, _library.NextFreeMessageName(baseName));
         }
         catch (Exception exception) when (exception is ArgumentException or FormatException)
         {
@@ -1642,11 +1645,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var updated = _library.SetName(entry, name);
-        RefreshAfterMessageEdit(updated.Index);
-        StatusMessage = updated.Name.Length == 0
-            ? $"已清掉 {updated.Signature} 的名称。"
-            : $"已把 {updated.Signature} 的名称改成「{updated.Name}」。";
+        try
+        {
+            var updated = _library.SetName(entry, name);
+            RefreshAfterMessageEdit(updated.Index);
+            StatusMessage = $"已把 {updated.Signature} 的名称改成「{updated.Name}」。";
+        }
+        catch (ArgumentException exception)
+        {
+            // 空名字或者撞了别的消息：名字非空且唯一是 SecsExpress 对消息体的硬要求，
+            // 写进去同事那边打不开，所以这里拒掉并把框里的字改回存下来的那一个。
+            Fail($"改名失败：{exception.Message}");
+            SyncMessageEditor();
+        }
     }
 
     private void CommitHeader()

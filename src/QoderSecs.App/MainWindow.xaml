@@ -417,6 +417,7 @@
                                 <TextBlock Style="{StaticResource FieldLabelStyle}" Text="名称" />
                                 <TextBox AutomationProperties.Name="消息名称"
                                          KeyDown="CommitOnEnter"
+                                         ToolTip="同一个 SxFy 可以有多条消息，全靠这个名字区分（自动回复也是按它指向的）；不能留空，也不能和别的消息重名"
                                          Text="{Binding MessageName, UpdateSourceTrigger=LostFocus}" />
                             </StackPanel>
                             <!-- S、F、W 当成一个整体：WrapPanel 只按直接子元素折行，

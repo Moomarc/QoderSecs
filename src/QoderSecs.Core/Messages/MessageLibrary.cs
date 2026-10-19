@@ -95,9 +95,10 @@ public sealed class MessageLibrary
     {
         RequireRange(nameof(stream), "Stream", stream);
         RequireRange(nameof(function), "Function", function);
+        var checkedName = RequireMessageName(name, target: null);
 
         var message = new XElement("Message",
-            new XAttribute("Name", name),
+            new XAttribute("Name", checkedName),
             new XElement("Stream", stream.ToString(CultureInfo.InvariantCulture)),
             new XElement("Function", function.ToString(CultureInfo.InvariantCulture)),
             new XElement("Structure"));
@@ -122,9 +123,9 @@ public sealed class MessageLibrary
     /// <summary>
     /// 复制一条消息，插在原条后面。除名字以外全部原样带过来，包括 AutoReply、Description
     /// 和看不懂的未知子元素。
-    /// 名字必须由调用方给一个不同的值：自动回复是按 Name 指向消息的，两条同名之后
+    /// 名字必须给一个库里没有的、而且不能为空——自动回复是按 Name 指向消息的，两条同名之后
     /// 指向落到哪一条变成看库里谁排在前面（<see cref="AutoReplyResolver"/>），
-    /// 界面上的自动回复下拉框也会列出两个一样的选项。
+    /// 界面上的自动回复下拉框也会列出两个一样的选项。SxFy 想重复随便重复，名字不行。
     /// </summary>
     public MessageEntry DuplicateMessage(MessageEntry entry, string name)
     {
@@ -138,15 +139,7 @@ public sealed class MessageLibrary
 
         // 必须是深克隆：浅克隆会让副本和原条共用同一批子节点实例，改副本的结构连着改掉原条。
         var clone = new XElement(entry.Element);
-        var trimmed = name.Trim();
-        if (trimmed.Length == 0)
-        {
-            clone.Attribute("Name")?.Remove();
-        }
-        else
-        {
-            clone.SetAttributeValue("Name", trimmed);
-        }
+        clone.SetAttributeValue("Name", RequireMessageName(name, target: null));
 
         if (entry.Element.PreviousNode is XText separator && string.IsNullOrWhiteSpace(separator.Value))
         {
@@ -223,20 +216,75 @@ public sealed class MessageLibrary
         return Reparse(entry);
     }
 
-    /// <summary>改消息名称。留空就把 Name 属性去掉，读回来是空字符串。</summary>
+    /// <summary>
+    /// 改消息名称。名字非空、且不许多条消息共用（<see cref="RequireMessageName"/>），
+    /// 所以这里不再像早先那样「留空就把 Name 属性去掉」。
+    /// </summary>
     public MessageEntry SetName(MessageEntry entry, string name)
     {
+        var checkedName = RequireMessageName(name, entry.Element);
+
+        entry.Element.SetAttributeValue("Name", checkedName);
+        return Reparse(entry);
+    }
+
+    /// <summary>库里有没有这个名字的消息（首尾空格不算）。</summary>
+    public bool HasMessageName(string name)
+    {
+        var trimmed = name.Trim();
+        return trimmed.Length > 0
+            && Messages.Any(entry => string.Equals(entry.Name, trimmed, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// 取一个没被占用的消息名：先试 baseName 本身，占了就依次试「baseName 2」「baseName 3」。
+    /// 新建和复制这两个自动取名的地方要靠它——名字必须唯一，按两次「新建」不能第二次就报错。
+    /// </summary>
+    public string NextFreeMessageName(string baseName)
+    {
+        ArgumentNullException.ThrowIfNull(baseName);
+
+        var trimmed = baseName.Trim();
+        if (trimmed.Length == 0)
+        {
+            trimmed = "消息";
+        }
+
+        for (var attempt = 1; ; attempt++)
+        {
+            var candidate = attempt == 1 ? trimmed : $"{trimmed} {attempt}";
+            if (!HasMessageName(candidate))
+            {
+                return candidate;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 消息名的两条规则：非空、且不许多条共用。这是 SecsExpress 对消息体的硬要求
+    /// （用户 2026-10-19 的实测），反过来 SxFy 可以重复——同一个 S2F41 可以有 START、STOP、
+    /// PP_SELECT 三条，全靠名字区分，自动回复也按名字指向（<see cref="AutoReplyResolver"/>）。
+    /// 读入不查这一条：同事的文件里就算有同名或没名字的消息也照样得能打开、能导出回去。
+    /// </summary>
+    private string RequireMessageName(string name, XElement? target)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+
         var trimmed = name.Trim();
         if (trimmed.Length == 0)
         {
-            entry.Element.Attribute("Name")?.Remove();
-        }
-        else
-        {
-            entry.Element.SetAttributeValue("Name", trimmed);
+            throw new ArgumentException("消息必须有名字：同一个 SxFy 可以有多条，全靠名字区分。", nameof(name));
         }
 
-        return Reparse(entry);
+        var clash = Messages.Any(entry =>
+            !ReferenceEquals(entry.Element, target)
+            && string.Equals(entry.Name, trimmed, StringComparison.Ordinal));
+        if (clash)
+        {
+            throw new ArgumentException($"库里已经有名字叫「{trimmed}」的消息。SxFy 可以重复，名字不行。", nameof(name));
+        }
+
+        return trimmed;
     }
 
     /// <summary>改消息头。Stream、Function、W 位一起改，免得界面上三个框各改一次要重建三遍列表。</summary>
