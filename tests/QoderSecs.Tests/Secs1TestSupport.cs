@@ -13,8 +13,28 @@ internal sealed class PipeStream : Stream
     private readonly Channel<byte[]> _incoming = Channel.CreateUnbounded<byte[]>();
     private ReadOnlyMemory<byte> _pending;
 
-    /// <summary>每一次写出去的内容，按写的顺序一条一格。</summary>
-    public List<byte[]> Chunks { get; } = [];
+    // 写是在被测那条接收线程上发生的，断言那一头随时来数，所以这一格必须加锁读快照。
+    // 直接暴露 List 让读的一头枚举，撞上的就是「Collection was modified」（这条真撞过）。
+    private readonly List<byte[]> _chunks = [];
+    private readonly object _chunksGate = new();
+
+    /// <summary>每一次写出去的内容，按写的顺序一条一格（快照）。</summary>
+    public byte[][] WrittenChunks()
+    {
+        lock (_chunksGate)
+        {
+            return [.. _chunks];
+        }
+    }
+
+    /// <summary>数一数写出的块里有几块满足条件，加锁一次数完。</summary>
+    public int CountWritten(Func<byte[], bool> match)
+    {
+        lock (_chunksGate)
+        {
+            return _chunks.Count(match);
+        }
+    }
 
     /// <summary>对端。留空就是「有人接但没有回」，脚本测试用它盯住线上写了什么。</summary>
     public PipeStream? Peer { get; set; }
@@ -51,7 +71,7 @@ internal sealed class PipeStream : Stream
         WaitForChunkAsync(frame, twice ? 2 : 1);
 
     /// <summary>线上累计写出的字节，用来看整段握手顺序对不对。</summary>
-    public byte[] AllWritten() => [.. Chunks.SelectMany(chunk => chunk)];
+    public byte[] AllWritten() => [.. WrittenChunks().SelectMany(chunk => chunk)];
 
     private async Task<bool> WaitForChunkAsync(byte[] want, int count, TimeSpan? timeout = null)
     {
@@ -59,7 +79,7 @@ internal sealed class PipeStream : Stream
         var deadline = DateTime.UtcNow + limit;
         while (DateTime.UtcNow < deadline)
         {
-            if (Chunks.Count(chunk => chunk.AsSpan().SequenceEqual(want)) >= count)
+            if (CountWritten(chunk => chunk.AsSpan().SequenceEqual(want)) >= count)
             {
                 return true;
             }
@@ -130,7 +150,11 @@ internal sealed class PipeStream : Stream
 
     private void DeliverFrom(byte[] data)
     {
-        Chunks.Add(data);
+        lock (_chunksGate)
+        {
+            _chunks.Add(data);
+        }
+
         Peer?.Deliver(data);
     }
 }

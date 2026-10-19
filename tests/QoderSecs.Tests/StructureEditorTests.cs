@@ -890,7 +890,7 @@ public sealed class StructureEditorTests
         Assert.AreEqual(SecsSection.Dictionary, SecsSections.Of(entry), "目标条目也没换段");
     }
 
-    // ---------- 字典页拖动：跨条目给副本，条目内搬（用户 2026-10-20 定） ----------
+    // ---------- 字典页拖动：跨条目给副本，条目内搬 ----------
 
     /// <summary>
     /// 字典里搭两条条目：<c>清单(L){ 数量(U4)+Maps、标记(A) }</c> 和

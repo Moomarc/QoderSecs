@@ -8,8 +8,7 @@ public sealed class TranscriptCorrelator
 {
     /// <summary>
     /// 内存里长期保留多少条通信记录。上限按 16KB 那条分档算：正文不超过
-    /// TranscriptLog.InlineLimit 的记录会在内存里留整份 SML，5000 条最坏约 80MB。
-    /// 用户 2026-10-19 定的这个数。
+    /// TranscriptLog.InlineLimit 的记录会在内存里留整份 SML，5000 条最坏约 80MB，上限按这条算档取。
     /// </summary>
     public const int DefaultRecordCap = 5000;
 

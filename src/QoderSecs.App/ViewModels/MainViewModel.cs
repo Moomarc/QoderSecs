@@ -1663,7 +1663,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// 把行内编辑收掉。名称和值是边敲边写进 XML 的，这里没有要提交的东西，只把「正在编辑」
     /// 这个状态交出去。点到正在编辑那一行以外（树的空白处、工具栏、别的页签）走这一条——
     /// 之前只有「选中挪到别的行」和「整棵树重建」两条路会收框，点空白处不改选中，
-    /// 那个框就一直开着（用户 2026-10-20 手验反馈）。
+    /// 那个框就一直开着。
     /// </summary>
     internal void EndStructureEdit()
     {
@@ -1952,14 +1952,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// 命令只改了其中一棵树，就只重建那一棵。
     /// 字典这棵不能直接重建：条目 VM 包的是 <see cref="DataEntry"/> 那份快照，
     /// 命令改的是活文档里的 XElement，快照不重取的话「添加子项」加进去的那一层
-    /// 在树上根本不会出现（2026-10-19 自动走查撞到的）；所以先重取条目再重建。
+    /// 在树上根本不会出现；所以先重取条目再重建。
     /// </summary>
     private void RefreshTreeOf(XElement element)
     {
         if (SecsSections.Of(element) == SecsSection.Dictionary)
         {
             // 先让库把条目清单按文档重拍，再往界面上抄：拖动改的是顶层条目的先后次序，
-            // 不重拍这一步，XML 换了序、字典页还是老序（2026-10-20 发布版走查看到的）。
+            // 不重拍这一步，XML 换了序、字典页还是老序。
             _library.SyncDataEntries();
             RefreshDataEntries();
             RefreshEntryTree();
@@ -2072,8 +2072,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// 条目树整体重建，和结构树那一条同一个做法：按 XElement 身份找回展开和选中，不做增量同步。
-    /// 条目里改过结构之后必须刷，否则 DataEntry 那份快照还是旧的，名字框会把改之前的值显示回去
-    /// （2026-10-19 测 Move 时就是这么撞出来的）。
+    /// 条目里改过结构之后必须刷，否则 DataEntry 那份快照还是旧的，名字框会把改之前的值显示回去。
     /// </summary>
     private void RefreshEntryTree()
     {
@@ -2095,7 +2094,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         foreach (var entry in DataEntries)
         {
             // 从活元素重新拍一份，不能用 entry.Node：那份是条目解析时的快照，
-            // 之后在字典里加的子项、改的值都不在里面（2026-10-19 自动走查：加完子项树上一个字没变）。
+            // 之后在字典里加的子项、改的值都不在里面——旧写法就是这么让树上一个字没变的。
             EntryRootItems.Add(new StructureNodeViewModel(new StructureNode(entry.Element), null, this));
         }
 
@@ -2156,7 +2155,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// 把结构页选中的那个节点存成条目。名字就取节点自己的名字，没有名字也照样存——
-    /// 数据元素的名字可空可重（用户 2026-10-19 给的 SecsExpress 实测），不是主键，也不值得为它编一个。
+    /// 数据元素的名字可空可重（SecsExpress 实测），不是主键，也不值得为它编一个。
     /// 一律追加、重名也另起一条、不弹确认：条目和消息之间又是复制关系，所以存一次不可能改坏哪条消息。
     /// </summary>
     private void SaveNodeAsEntry()
@@ -2224,7 +2223,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private void NewEntry(SecsItemType type) => CreateEntry(type, null);
 
     /// <summary>
-    /// 建一条条目。建出来先不带名字：数据元素的名字可空也可重（用户 2026-10-19 给的 SecsExpress 实测），
+    /// 建一条条目。建出来先不带名字：数据元素的名字可空也可重（SecsExpress 实测），
     /// 空着让人在行上填，比编一个「新条目」那种假名字干净。
     /// <paramref name="after"/> 是给「在某一条目下面添加同级」用的——条目那一层的同级就是另一条条目，
     /// 必须走 Core 的 NewEntry 那条排版路（它管着条目之间那格换行和 8 空格），

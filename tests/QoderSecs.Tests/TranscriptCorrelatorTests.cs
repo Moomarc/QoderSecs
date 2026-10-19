@@ -277,7 +277,7 @@ public sealed class TranscriptCorrelatorTests
         Assert.AreEqual(RecordStatus.TimedOut, request.Status);
     }
 
-    /// <summary>上限是用户 2026-10-19 定的 5000 条；改 DefaultRecordCap 就会撞到这条。</summary>
+    /// <summary>上限是 5000 条；改 DefaultRecordCap 就会撞到这条。</summary>
     [TestMethod]
     public void DefaultCapIsFiveThousandRecords()
     {

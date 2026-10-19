@@ -161,7 +161,7 @@ public static class StructureEditor
     /// <summary>
     /// 这个节点参不参与拖动。判据就是「它有没有同级位置」：根元素的父是 &lt;Structure&gt;，
     /// &lt;Value&gt; 和 &lt;Maps&gt; 的父不是列表容器，两者都从这里拿到 false——
-    /// 正好是用户 2026-10-19 定的「根只能被落进，不参与拖动」。
+    /// 就是「根只能被落进，不参与拖动」这一条。
     /// </summary>
     public static bool CanMove(XElement element)
     {
@@ -244,7 +244,7 @@ public static class StructureEditor
     /// <summary>
     /// 放下去是搬走还是复制一份。收不收照 <see cref="DropPlacementOf"/>，这一段只判怎么办：
     /// 消息那一棵树里一律搬——那本来就是一棵有隶属关系的树。
-    /// 字典段按「跨不跨顶层条目」判（用户 2026-10-20 定的拖动口径）：条目之间相互不隶属，
+    /// 字典段按「跨不跨顶层条目」判：条目之间相互不隶属，
     /// 把别的条目里的东西落到这个条目底下，给的是副本，来源那一条一个字都不少；
     /// 同一个条目内部还是搬。顶层条目在字典那一层重排也算搬——落点容器就是它自己待的那一层。
     /// </summary>

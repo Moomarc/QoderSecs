@@ -262,7 +262,7 @@ public sealed class MessageLibrary
 
     /// <summary>
     /// 消息名的两条规则：非空、且不许多条共用。这是 SecsExpress 对消息体的硬要求
-    /// （用户 2026-10-19 的实测），反过来 SxFy 可以重复——同一个 S2F41 可以有 START、STOP、
+    /// （SecsExpress 实测），反过来 SxFy 可以重复——同一个 S2F41 可以有 START、STOP、
     /// PP_SELECT 三条，全靠名字区分，自动回复也按名字指向（<see cref="AutoReplyResolver"/>）。
     /// 读入不查这一条：同事的文件里就算有同名或没名字的消息也照样得能打开、能导出回去。
     /// </summary>
@@ -367,7 +367,7 @@ public sealed class MessageLibrary
 
     /// <summary>
     /// 把消息树里的一个节点存成条目，一律追加在末尾。
-    /// 名字可空、可重（用户 2026-10-19 给的 SecsExpress 实测：data/list 这类数据元素既不要求名字唯一，
+    /// 名字可空、可重（SecsExpress 实测：data/list 这类数据元素既不要求名字唯一，
     /// 也不要求非空，树里和字典里都一样；那两条只约束消息体）。传进来的名字为空就是把 Name 属性去掉。
     /// 条目和消息之间是复制关系，改条目碰不到任何一条已经写好的消息。
     /// 必须深拷贝，理由和 <see cref="DuplicateMessage"/> 同一条：浅拷贝会让条目和消息里的

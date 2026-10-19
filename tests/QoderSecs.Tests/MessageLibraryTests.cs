@@ -126,7 +126,7 @@ public sealed class MessageLibraryTests
 
     /// <summary>
     /// 消息名的两条规则：非空、且不许多条共用。这是 SecsExpress 对消息体的硬要求
-    /// （用户 2026-10-19 的实测），反过来 SxFy 可以重复。
+    /// （SecsExpress 实测），反过来 SxFy 可以重复。
     /// </summary>
     [TestMethod]
     public void SetName_RejectsBlankAndNamesAnotherMessageAlreadyHas()
@@ -457,7 +457,7 @@ public sealed class MessageLibraryTests
         Assert.AreEqual("消息 3", library.NextFreeMessageName("消息"));
     }
 
-    /// <summary>同一个 SxFy 摆三条、靠名字区分（用户 2026-10-19 举的 S2F41 = START/STOP/PP_SELECT）。</summary>
+    /// <summary>同一个 SxFy 摆三条、靠名字区分（同一个 S2F41 摆 START/STOP/PP_SELECT 是正常用法）。</summary>
     [TestMethod]
     public void TheSameSignatureCanRepeatButTheNameCannot()
     {

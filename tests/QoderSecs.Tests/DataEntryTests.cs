@@ -173,7 +173,7 @@ public sealed class DataEntryTests
 
     /// <summary>
     /// 名字不是主键：撞名的两条都要留得下，各按存进去的次序排在末尾。
-    /// 用户 2026-10-19 的原话——「一个元素既在数据字典里，也在结构树中，这是非常常见的情况」。
+    /// 「一个元素既在数据字典里，也在结构树中」是很常见的情况。
     /// </summary>
     [TestMethod]
     public void SaveEntry_WithTheSameNameStartsANewEntry()
@@ -485,7 +485,7 @@ public sealed class DataEntryTests
         }
     }
 
-    /// <summary>名字可空是数据元素的规则（SecsExpress 实测，用户 2026-10-19 给的）：留空就是没有 Name 属性。</summary>
+    /// <summary>名字可空是数据元素的规则（SecsExpress 实测）：留空就是没有 Name 属性。</summary>
     [TestMethod]
     public void NewEntry_AllowsAnEmptyNameButNotAMissingOne()
     {
