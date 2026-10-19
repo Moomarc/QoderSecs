@@ -128,6 +128,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         DeleteNodeCommand = new RelayCommand(DeleteNode, () => SelectedNode is not null);
         CopyNodeCommand = new RelayCommand(CopyNode, () => SelectedNode is not null);
         PasteNodeCommand = new RelayCommand(PasteNode, CanPasteNode);
+        SaveNodeAsEntryCommand = new RelayCommand(SaveNodeAsEntry, () => SelectedNode is not null);
+        InsertEntryCommand = new RelayCommand(InsertSelectedEntry, CanInsertEntry);
+        DeleteEntryCommand = new RelayCommand(DeleteEntry, () => SelectedDataEntry is not null);
         ApplySmlCommand = new RelayCommand(
             ApplyPastedSml,
             () => SelectedMessage is not null && PasteSmlText.Trim().Length > 0);
@@ -965,7 +968,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             _searchText = string.Empty;
             OnPropertyChanged(nameof(SearchText));
             RefreshMessages();
-            StatusMessage = $"已导入 {library.Messages.Count} 条消息：{Path.GetFileName(path)}{note}";
+            // 换库就是把整份文档换掉，字典条目跟着整体重取。
+            RefreshDataEntries();
+            var entriesNote = library.DataEntries.Count == 0
+                ? string.Empty
+                : $"、{library.DataEntries.Count} 个字典条目";
+            StatusMessage = $"已导入 {library.Messages.Count} 条消息{entriesNote}：{Path.GetFileName(path)}{note}";
             return true;
         }
         catch (Exception exception) when (
@@ -1040,16 +1048,30 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private void ClearLibrary()
     {
-        var count = _library.Messages.Count;
-        if (count == 0)
+        // 清空是整份文档没了，字典条目跟着一起走，所以确认框里要把两样都报出来：
+        // 只有条目、没有消息的库也算「有东西可清」，不能提前当空库放过。
+        var parts = new List<string>();
+        if (_library.Messages.Count > 0)
+        {
+            parts.Add($"{_library.Messages.Count} 条消息");
+        }
+
+        if (_library.DataEntries.Count > 0)
+        {
+            parts.Add($"{_library.DataEntries.Count} 个字典条目");
+        }
+
+        if (parts.Count == 0)
         {
             StatusMessage = "消息库已经是空的。";
             return;
         }
 
+        var summary = string.Join("、", parts);
+
         // 防误触：默认焦点落在「否」上，回车不会直接清空。
         var answer = MessageBox.Show(
-            $"确定要清空消息库里的 {count} 条消息吗？没有导出过的改动会全部丢失。",
+            $"确定要清空消息库里的 {summary} 吗？没有导出过的改动会全部丢失。",
             "清空消息库",
             MessageBoxButton.YesNo,
             MessageBoxImage.Warning,
@@ -1062,7 +1084,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _library.Clear();
         _libraryPath = string.Empty;
         RefreshMessages();
-        StatusMessage = $"已清空消息库（原有 {count} 条消息）。";
+        RefreshDataEntries();
+        StatusMessage = $"已清空消息库（原有 {summary}）。";
     }
 
     private void NewMessage()
@@ -1716,6 +1739,272 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         DeleteNodeCommand.RaiseCanExecuteChanged();
         CopyNodeCommand.RaiseCanExecuteChanged();
         PasteNodeCommand.RaiseCanExecuteChanged();
+        // 「存为条目」看的是选中的节点，「插入到消息」看的是同一个落点，
+        // 所以跟着树命令一起刷，不另找时机。
+        RaiseEntryCommandCanExecute();
+    }
+
+    // ---------- 数据字典条目：单独存起来的 data 和 list ----------
+
+    private DataEntry? _selectedDataEntry;
+    private string _dataEntryName = string.Empty;
+    private bool _loadingDataEntry;
+    private bool _refreshingEntries;
+
+    public ObservableCollection<DataEntry> DataEntries { get; } = [];
+
+    public RelayCommand SaveNodeAsEntryCommand { get; }
+
+    public RelayCommand InsertEntryCommand { get; }
+
+    public RelayCommand DeleteEntryCommand { get; }
+
+    public DataEntry? SelectedDataEntry
+    {
+        get => _selectedDataEntry;
+        set
+        {
+            // 列表重建时控件会反推一个 null 上来，那一次不算用户取消选中，和消息列表同一条处理。
+            if (_refreshingEntries && value is null)
+            {
+                return;
+            }
+
+            if (SetProperty(ref _selectedDataEntry, value))
+            {
+                OnPropertyChanged(nameof(HasSelectedDataEntry));
+                SyncDataEntryEditor();
+                RaiseEntryCommandCanExecute();
+            }
+        }
+    }
+
+    public bool HasSelectedDataEntry => SelectedDataEntry is not null;
+
+    /// <summary>选中条目的名字，就地改。撞名由 Core 拒，拒了把框里的字改回存下来的那一个。</summary>
+    public string DataEntryName
+    {
+        get => _dataEntryName;
+        set
+        {
+            if (SetProperty(ref _dataEntryName, value) && !_loadingDataEntry)
+            {
+                CommitEntryName();
+            }
+        }
+    }
+
+    public string DataEntriesHint => DataEntries.Count == 0
+        ? "字典里还没有条目：到结构页选中一个节点，右键或从菜单点「存为条目」存进来"
+        : string.Empty;
+
+    /// <summary>
+    /// 条目列表整体重建：DataEntry 是活节点的一次性快照，存、改、删之后手上那份都可能作废，
+    /// 所以和左栏消息列表用同一套做法，不做增量同步。
+    /// keepIndex 是给「刚存进去的那一条要选中」用的。
+    /// </summary>
+    private void RefreshDataEntries(int? keepIndex = null)
+    {
+        var selected = keepIndex ?? SelectedDataEntry?.Index;
+        _refreshingEntries = true;
+        try
+        {
+            DataEntries.Clear();
+            foreach (var entry in _library.DataEntries)
+            {
+                DataEntries.Add(entry);
+            }
+        }
+        finally
+        {
+            _refreshingEntries = false;
+        }
+
+        SelectedDataEntry = selected is null ? null : DataEntries.FirstOrDefault(entry => entry.Index == selected);
+        OnPropertyChanged(nameof(DataEntriesHint));
+        RaiseEntryCommandCanExecute();
+    }
+
+    /// <summary>把名字框填成选中条目那一个，带 guard，免得同步反过来又触发一次改名。</summary>
+    private void SyncDataEntryEditor()
+    {
+        _loadingDataEntry = true;
+        try
+        {
+            DataEntryName = SelectedDataEntry?.Name ?? string.Empty;
+        }
+        finally
+        {
+            _loadingDataEntry = false;
+        }
+    }
+
+    /// <summary>
+    /// 把结构页选中的那个节点存成条目。名字先取节点自己的 Name，没有就落「新条目」，
+    /// 存完直接选中它、名字框里就是那个名字，改名是下一步而不是弹窗。
+    /// 同名照旧覆盖，不弹确认：条目和消息之间是复制关系（用户 2026-10-19 按 SecsExpress 口径裁的），
+    /// 覆盖条目碰不到任何一条已经写好的消息。
+    /// </summary>
+    private void SaveNodeAsEntry()
+    {
+        var node = SelectedNode;
+        if (node is null)
+        {
+            return;
+        }
+
+        var name = node.DisplayName.Trim();
+        if (name.Length == 0)
+        {
+            name = "新条目";
+        }
+
+        DataEntry entry;
+        try
+        {
+            entry = _library.SaveEntry(name, node.Element);
+        }
+        catch (Exception exception) when (exception is ArgumentException or FormatException)
+        {
+            Fail($"存为条目失败：{exception.Message}");
+            return;
+        }
+
+        RefreshDataEntries(entry.Index);
+        StatusMessage = $"已把 {node.TypeLabel} 存为条目「{entry.Name}」。";
+    }
+
+    private void CommitEntryName()
+    {
+        var entry = SelectedDataEntry;
+        if (entry is null)
+        {
+            return;
+        }
+
+        var name = DataEntryName.Trim();
+        if (name == entry.Name)
+        {
+            // 只多敲了空格：把输入框显示回真正存下来的名字。
+            OnPropertyChanged(nameof(DataEntryName));
+            return;
+        }
+
+        try
+        {
+            var updated = _library.RenameEntry(entry, name);
+            RefreshDataEntries(updated.Index);
+            StatusMessage = $"已把条目改成「{updated.Name}」。";
+        }
+        catch (ArgumentException exception)
+        {
+            Fail($"改名失败：{exception.Message}");
+            SyncDataEntryEditor();
+        }
+    }
+
+    /// <summary>能不能插：要有选中条目，且当前消息（或选中的树节点）那一站收得下。</summary>
+    private bool CanInsertEntry()
+    {
+        var target = PasteTarget();
+        return SelectedDataEntry is not null
+            && target is not null
+            && StructureEditor.PlacementOf(target) != PastePlacement.Nowhere;
+    }
+
+    /// <summary>
+    /// 把条目插进当前消息。走的是功能三那套落点判断，和 Ctrl+V 粘贴同一站。
+    /// 插进去的是条目的一份克隆（用户 2026-10-19 定的「复制：拖进去就断开」），
+    /// 之后改消息里的这个节点，条目和别的消息都不跟着变。
+    /// 用户这会儿人在字典页、看不见树，所以提示语要把落点说全。
+    /// </summary>
+    private void InsertSelectedEntry()
+    {
+        var entry = SelectedDataEntry;
+        var target = PasteTarget();
+        if (entry is null || target is null)
+        {
+            return;
+        }
+
+        var placement = StructureEditor.PlacementOf(target);
+        if (placement == PastePlacement.Nowhere)
+        {
+            Fail("这个位置不能插入：它既不收子项，也没有同级位置。");
+            return;
+        }
+
+        var inserted = StructureEditor.PasteInto(StructureEditor.CloneSubtree(entry.Element), target);
+        if (inserted is null)
+        {
+            Fail("这个位置不能插入。");
+            return;
+        }
+
+        RefreshStructure();
+        var insertedNode = FindStructureNode(inserted);
+        if (insertedNode?.Parent is { } parent)
+        {
+            parent.IsExpanded = true;
+        }
+
+        SelectedNode = insertedNode;
+        var name = entry.Name;
+        StatusMessage = placement switch
+        {
+            PastePlacement.AsChild when target.Name.LocalName == "Structure"
+                => $"已把条目「{name}」插入为 {SelectedMessage!.Signature} 的根节点。",
+            PastePlacement.AsChild => $"已把条目「{name}」插入为 {target.Name.LocalName} 的子项。",
+            _ => $"已把条目「{name}」插入为 {target.Name.LocalName} 的同级。"
+        };
+    }
+
+    /// <summary>
+    /// 删掉选中的条目。这里弹确认，和删树节点不弹是两档：树节点删了从条目再插一份就回来，
+    /// 条目删了那份内容就没有下一个入口了。正文要说清已插入消息的那些副本不受影响，
+    /// 否则用户会以为删条目能把消息里那一坨也一起带走。
+    /// </summary>
+    private void DeleteEntry()
+    {
+        var entry = SelectedDataEntry;
+        if (entry is null)
+        {
+            return;
+        }
+
+        var answer = MessageBox.Show(
+            $"确定删除条目「{entry.Name}」？不可恢复。已经插入到消息里的那些内容不受影响。",
+            "删除条目",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning,
+            MessageBoxResult.No);
+        if (answer != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        var index = entry.Index;
+        try
+        {
+            _library.RemoveEntry(entry);
+        }
+        catch (ArgumentException exception)
+        {
+            Fail($"删除失败：{exception.Message}");
+            RefreshDataEntries();
+            return;
+        }
+
+        // 删完往下走一格，和删消息同一行为；删的是最后一条时选中变空。
+        RefreshDataEntries(index);
+        StatusMessage = $"已删除条目「{entry.Name}」。";
+    }
+
+    private void RaiseEntryCommandCanExecute()
+    {
+        SaveNodeAsEntryCommand.RaiseCanExecuteChanged();
+        InsertEntryCommand.RaiseCanExecuteChanged();
+        DeleteEntryCommand.RaiseCanExecuteChanged();
     }
 
     private void LoadEditor(ConnectionProfile profile)

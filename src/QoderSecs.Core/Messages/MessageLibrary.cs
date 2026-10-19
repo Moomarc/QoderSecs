@@ -12,9 +12,16 @@ public sealed class MessageLibrary
     {
         _document = document;
         Messages = ParseMessages(document);
+        DataEntries = ParseDataEntries(document);
     }
 
     public IReadOnlyList<MessageEntry> Messages { get; private set; }
+
+    /// <summary>
+    /// <c>DataDictionary</c> 的直接子元素，就是 SecsExpress 自己那份「单独存的 data 和 list」。
+    /// 这一段以前从不解析、整段原样保留，现在只读它和写它，不动别的段。
+    /// </summary>
+    public IReadOnlyList<DataEntry> DataEntries { get; private set; }
 
     public XDocument Document => _document;
 
@@ -77,6 +84,7 @@ public sealed class MessageLibrary
     {
         _document = CreateEmptyDocument();
         Messages = ParseMessages(_document);
+        DataEntries = ParseDataEntries(_document);
     }
 
     /// <summary>
@@ -305,6 +313,195 @@ public sealed class MessageLibrary
         {
             throw new ArgumentOutOfRangeException(argumentName, value, $"{displayName} 必须在 1 到 255 之间。");
         }
+    }
+
+    // ---------- 数据字典条目：单独存起来的 data 和 list ----------
+
+    /// <summary>字典里有没有这个名字。界面那侧灰不灰和这里查的是同一条。</summary>
+    public bool HasEntry(string name)
+    {
+        var trimmed = name.Trim();
+        return trimmed.Length > 0
+            && DataEntries.Any(entry => string.Equals(entry.Name, trimmed, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// 把消息树里的一个节点存成条目。同名就是覆盖，位置还在原来那一条上；不重名就追加在末尾。
+    /// 覆盖不弹确认：字典和消息结构之间是复制关系（用户 2026-10-19 按 SecsExpress 的口径裁的），
+    /// 改掉条目不会碰到任何一条已经写好的消息。
+    /// 必须深拷贝，理由和 <see cref="DuplicateMessage"/> 同一条：浅拷贝会让条目和消息里的
+    /// 那个节点共用同一批子节点实例，之后改一边另一边跟着变，复制语义就假了。
+    /// </summary>
+    public DataEntry SaveEntry(string name, XElement source)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(source);
+        if (source.Parent is null)
+        {
+            throw new ArgumentException("要存的必须是消息树里的一个节点，脱离树的元素没地方可去。", nameof(source));
+        }
+
+        var trimmed = name.Trim();
+        var dictionary = RequireDataDictionary();
+        var clone = new XElement(source);
+        clone.SetAttributeValue("Name", trimmed);
+
+        var existing = dictionary.Elements()
+            .FirstOrDefault(entry => string.Equals((string?)entry.Attribute("Name"), trimmed, StringComparison.Ordinal));
+        if (existing is not null)
+        {
+            // ReplaceWith 只换元素本身，它前面那段换行缩进是前一个兄弟的内容，不动，
+            // 所以覆盖一次不会把字典那一段的排版改乱。
+            existing.ReplaceWith(clone);
+        }
+        else
+        {
+            AddEntryNode(dictionary, clone);
+        }
+
+        DataEntries = ParseDataEntries(_document);
+        return DataEntries.Single(entry => ReferenceEquals(entry.Element, clone));
+    }
+
+    /// <summary>改条目名字。条目全靠名字认，所以撞名就拒。</summary>
+    public DataEntry RenameEntry(DataEntry entry, string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        RequireCurrentEntry(entry);
+
+        var trimmed = name.Trim();
+        if (!string.Equals(entry.Name, trimmed, StringComparison.Ordinal) && HasEntry(trimmed))
+        {
+            throw new ArgumentException($"字典里已经有「{trimmed}」这个条目。", nameof(name));
+        }
+
+        entry.Element.SetAttributeValue("Name", trimmed);
+        DataEntries = ParseDataEntries(_document);
+        return DataEntries[entry.Index];
+    }
+
+    /// <summary>
+    /// 删掉条目，连它前面那段换行缩进一起删，和 <see cref="RemoveMessage"/> 同一条理由：
+    /// 不留成片空行给同事比对。删完什么都不剩时留着 <c>&lt;DataDictionary&gt;</c> 换行
+    /// <c>&lt;/DataDictionary&gt;</c> 那一格不塌成自闭合——SecsExpress 自己的空字典就是写成两行的
+    /// （s2test.sxml、s6800.sxml 都是），照它来。
+    /// </summary>
+    public void RemoveEntry(DataEntry entry)
+    {
+        RequireCurrentEntry(entry);
+
+        var dictionary = _document.Root!.Element("DataDictionary")!;
+        var separator = entry.Element.PreviousNode;
+        entry.Element.Remove();
+        if (separator is XText text && string.IsNullOrWhiteSpace(text.Value))
+        {
+            text.Remove();
+        }
+
+        DataEntries = ParseDataEntries(_document);
+    }
+
+    /// <summary>参考件三份都是字典段在消息段之前，缺这一段时就按这个次序补。</summary>
+    private XElement RequireDataDictionary()
+    {
+        var root = _document.Root!;
+        var dictionary = root.Element("DataDictionary");
+        if (dictionary is not null)
+        {
+            return dictionary;
+        }
+
+        var messages = root.Element("MessageDictionary")!;
+        messages.AddBeforeSelf(dictionary = new XElement("DataDictionary"));
+        if (dictionary.PreviousNode is XText indent)
+        {
+            // 补出来的这一段还没有条目，先把它自己包起来那段缩进照着消息段抄一份，
+            // 免得 </DataDictionary> 和 <MessageDictionary> 挤在同一行。
+            dictionary.AddAfterSelf(new XText(indent.Value));
+        }
+
+        return dictionary;
+    }
+
+    private static void AddEntryNode(XElement dictionary, XElement entry)
+    {
+        var last = dictionary.Elements().LastOrDefault();
+        if (last?.PreviousNode is XText separator && dictionary.LastNode is XText tail)
+        {
+            // 沿用文件里已有的换行缩进，理由和 NewMessage 完全一样。
+            tail.AddBeforeSelf(new XText(separator.Value), entry);
+            return;
+        }
+
+        // 这一段里面没有给收尾标签用的换行缩进：刚补出来的空段、手写成 <DataDictionary/> 的、
+        // 或者条目挤在同一行的都算。先照着 SecsExpress 空字典的两行写法补一段，再走下面那一步，
+        // 否则条目就贴在 <DataDictionary> 后面写成一行，同事那边比对会莫名其妙多出一次改动。
+        var closing = dictionary.LastNode as XText;
+        if (closing is null || !closing.Value.Contains('\n'))
+        {
+            dictionary.Add(closing = new XText(LineIndent(dictionary)));
+        }
+
+        var closingIndent = closing.Value;
+        closing.Value = Deeper(closingIndent);
+        closing.AddAfterSelf(entry, new XText(closingIndent));
+    }
+
+    /// <summary>
+    /// 元素自己在文件里那一行的换行缩进。整份文件挤在一行、前面没有缩进文本时退成光秃秃一个换行，
+    /// 内容照样是对的，只是排版没人替它猜。
+    /// </summary>
+    private static string LineIndent(XElement element)
+    {
+        if (element.PreviousNode is XText text)
+        {
+            var cut = text.Value.LastIndexOfAny(['\r', '\n']);
+            if (cut >= 0)
+            {
+                return "\n" + text.Value[(cut + 1)..];
+            }
+        }
+
+        return "\n";
+    }
+
+    /// <summary>把一段换行缩进加深一级：SecsExpress 的 SXML 每级四个空格，所以把行尾那段空白再抄一遍。</summary>
+    private static string Deeper(string indent)
+    {
+        var cut = indent.LastIndexOfAny(['\r', '\n']);
+        var pad = indent[(cut + 1)..];
+        return pad.Length == 0 ? indent + "    " : indent + pad;
+    }
+
+    private void RequireCurrentEntry(DataEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+
+        var dictionary = _document.Root?.Element("DataDictionary");
+        if (dictionary is null || !ReferenceEquals(entry.Element.Parent, dictionary))
+        {
+            // DataEntry 是一次性快照：库换过、或者同一条删两次之后，手上的元素已经不在当前文档里了。
+            throw new ArgumentException("这个条目不在当前消息库里（库已换过，或者这条已经删掉了）。", nameof(entry));
+        }
+    }
+
+    private static IReadOnlyList<DataEntry> ParseDataEntries(XDocument document)
+    {
+        // 缺 DataDictionary 不算坏文件：ParseMessages 只强制要求 MessageDictionary，
+        // 参考件里也有整段是空的。当空列表处理，第一个条目存进去时再补出这一段。
+        var entries = document.Root?.Element("DataDictionary")?.Elements().ToList();
+        if (entries is null)
+        {
+            return [];
+        }
+
+        var parsed = new List<DataEntry>(entries.Count);
+        for (var index = 0; index < entries.Count; index++)
+        {
+            parsed.Add(new DataEntry(entries[index], index));
+        }
+
+        return parsed;
     }
 
     private static XDocument CreateEmptyDocument() => new(

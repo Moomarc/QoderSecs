@@ -97,6 +97,10 @@
             <MenuItem Header="粘贴"
                       InputGestureText="Ctrl+V"
                       Command="{Binding Owner.PasteNodeCommand}" />
+            <Separator />
+            <MenuItem Header="存为条目"
+                      Command="{Binding Owner.SaveNodeAsEntryCommand}"
+                      ToolTip="把这个节点整份存进数据字典，之后可以插到别的消息里；改条目不会动这条消息" />
         </ContextMenu>
     </Window.Resources>
 
@@ -484,6 +488,10 @@
                                     <MenuItem Header="粘贴"
                                               InputGestureText="Ctrl+V"
                                               Command="{Binding PasteNodeCommand}" />
+                                    <Separator />
+                                    <MenuItem Header="存为条目"
+                                              Command="{Binding SaveNodeAsEntryCommand}"
+                                              ToolTip="把这个节点整份存进数据字典，之后可以插到别的消息里；改条目不会动这条消息" />
                                 </Menu>
                                 <TreeView x:Name="StructureTree"
                                           Grid.Row="1"
@@ -857,6 +865,64 @@
                                         HorizontalAlignment="Right"
                                         Command="{Binding ApplySmlCommand}"
                                         Content="覆盖当前消息" />
+                            </Grid>
+                        </TabItem>
+                        <!-- 数据字典：单独存起来的 data 和 list，给别的消息当素材。
+                             条目和消息之间是复制关系，两边改了都不影响对方，所以这里不放就地编辑——
+                             条目内部要改就先插到消息里改，再重新存一次。 -->
+                        <TabItem Header="数据字典">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Menu Grid.Row="0" Margin="2,4,0,0" Background="Transparent">
+                                    <MenuItem Header="插入到消息"
+                                              Command="{Binding InsertEntryCommand}"
+                                              ToolTip="插到当前消息：结构页选中了节点就插进那个节点或它后面，没选中就当成这条消息的根" />
+                                    <MenuItem Header="删除条目"
+                                              Command="{Binding DeleteEntryCommand}"
+                                              ToolTip="只删字典里这一条，已经插进消息的那些副本不受影响" />
+                                </Menu>
+                                <Grid Grid.Row="1" Margin="4,0,4,4">
+                                    <ListView AutomationProperties.Name="数据字典条目"
+                                              BorderThickness="0"
+                                              ItemsSource="{Binding DataEntries}"
+                                              SelectedItem="{Binding SelectedDataEntry}">
+                                        <ListView.ItemContainerStyle>
+                                            <Style TargetType="ListViewItem">
+                                                <!-- 同结构树那一条：默认取数据项的 ToString，读屏和走查都读不出这一行是什么。 -->
+                                                <Setter Property="AutomationProperties.Name" Value="{Binding AutomationName}" />
+                                            </Style>
+                                        </ListView.ItemContainerStyle>
+                                        <ListView.View>
+                                            <GridView>
+                                                <GridViewColumn Width="160"
+                                                                Header="名称"
+                                                                DisplayMemberBinding="{Binding Name}" />
+                                                <GridViewColumn Width="64"
+                                                                Header="类型"
+                                                                DisplayMemberBinding="{Binding TypeLabel}" />
+                                                <GridViewColumn Width="240"
+                                                                Header="内容"
+                                                                DisplayMemberBinding="{Binding Preview}" />
+                                            </GridView>
+                                        </ListView.View>
+                                    </ListView>
+                                    <TextBlock HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"
+                                               Foreground="{StaticResource MutedBrush}"
+                                               Text="{Binding DataEntriesHint}" />
+                                </Grid>
+                                <StackPanel Grid.Row="2" Margin="4,0,4,6">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="条目名称" />
+                                    <TextBox AutomationProperties.Name="条目名称"
+                                             KeyDown="CommitOnEnter"
+                                             IsEnabled="{Binding HasSelectedDataEntry}"
+                                             ToolTip="条目全靠名字认，重名不让改；改名字不影响已经插入消息的内容"
+                                             Text="{Binding DataEntryName, UpdateSourceTrigger=LostFocus}" />
+                                </StackPanel>
                             </Grid>
                         </TabItem>
                     </TabControl>
