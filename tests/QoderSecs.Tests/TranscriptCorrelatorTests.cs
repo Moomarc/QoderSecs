@@ -369,6 +369,29 @@ public sealed class TranscriptCorrelatorTests
         Assert.AreEqual(0, correlator.DiscardedRecords);
     }
 
+    /// <summary>
+    /// 大正文的记录靠 SmlSequence 去 sml.log 里找正文，所以这个位置必须在记录被看见之前就有了。
+    /// 早先是先发出去再补挂，读得快的另一边拿到过一条点开没正文的记录。
+    /// </summary>
+    [TestMethod]
+    public void RecordAddedCarriesTheLogLocationItWasGiven()
+    {
+        var correlator = new TranscriptCorrelator();
+        var delivered = new List<CommunicationRecord>();
+        correlator.RecordAdded += delivered.Add;
+
+        correlator.RecordInbound(
+            Header(6, 11, false), 0x11223344, null, T0, smlSequence: 7, smlByteLength: 33_000_000);
+        correlator.RecordOutbound(
+            Header(2, 41, false), 0x55, null, T0, smlSequence: 8, smlByteLength: 120);
+
+        Assert.HasCount(2, delivered);
+        Assert.AreEqual(7, delivered[0].SmlSequence);
+        Assert.AreEqual(33_000_000, delivered[0].SmlByteLength);
+        Assert.AreEqual(8, delivered[1].SmlSequence);
+        Assert.AreEqual(120, delivered[1].SmlByteLength);
+    }
+
     private static SecsHeader Header(int stream, int function, bool replyExpected, string? name = null) =>
         new(stream, function, replyExpected, name);
 }

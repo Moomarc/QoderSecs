@@ -41,12 +41,26 @@ public sealed class TranscriptCorrelator
     /// <summary>记录被上限挤掉时通知，界面那一份集合要跟着删，不然两边条数不一致。</summary>
     public event Action<CommunicationRecord>? RecordRemoved;
 
-    public CommunicationRecord RecordOutbound(SecsHeader header, int systemBytes, string? sml, DateTimeOffset timestamp)
+    /// <summary>
+    /// 记一条发出去的消息。日志位置要在记录进列表之前就挂好：RecordAdded 一响，
+    /// 别人立刻就能读这条记录，晚一步赋值读到的就是没有正文位置的半条。
+    /// </summary>
+    public CommunicationRecord RecordOutbound(
+        SecsHeader header,
+        int systemBytes,
+        string? sml,
+        DateTimeOffset timestamp,
+        long? smlSequence = null,
+        long? smlByteLength = null)
     {
         var status = header.ReplyExpected && !header.IsSecondary
             ? RecordStatus.AwaitingSecondary
             : RecordStatus.Sent;
-        var record = Add(new CommunicationRecord(SecsDirection.Out, systemBytes, header, timestamp, sml, status));
+        var record = Add(new CommunicationRecord(SecsDirection.Out, systemBytes, header, timestamp, sml, status)
+        {
+            SmlSequence = smlSequence,
+            SmlByteLength = smlByteLength
+        });
 
         lock (_gate)
         {
@@ -63,7 +77,13 @@ public sealed class TranscriptCorrelator
         return record;
     }
 
-    public CommunicationRecord RecordInbound(SecsHeader header, int systemBytes, string? sml, DateTimeOffset timestamp)
+    public CommunicationRecord RecordInbound(
+        SecsHeader header,
+        int systemBytes,
+        string? sml,
+        DateTimeOffset timestamp,
+        long? smlSequence = null,
+        long? smlByteLength = null)
     {
         if (header.IsSecondary)
         {
@@ -82,15 +102,24 @@ public sealed class TranscriptCorrelator
 
             if (request is null)
             {
-                return Add(new CommunicationRecord(SecsDirection.In, systemBytes, header, timestamp, sml, RecordStatus.OrphanSecondary));
+                return Add(new CommunicationRecord(
+                    SecsDirection.In, systemBytes, header, timestamp, sml, RecordStatus.OrphanSecondary)
+                {
+                    SmlSequence = smlSequence,
+                    SmlByteLength = smlByteLength
+                });
             }
 
             var isLate = request.Status == RecordStatus.TimedOut;
             var record = Add(new CommunicationRecord(
                 SecsDirection.In, systemBytes, header, timestamp, sml,
-                isLate ? RecordStatus.LateSecondary : RecordStatus.PairedSecondary));
+                isLate ? RecordStatus.LateSecondary : RecordStatus.PairedSecondary)
+            {
+                SmlSequence = smlSequence,
+                SmlByteLength = smlByteLength,
+                LinkedSystemBytes = systemBytes
+            });
 
-            record.LinkedSystemBytes = systemBytes;
             request.ElapsedMilliseconds = (int)Math.Round((timestamp - request.Timestamp).TotalMilliseconds);
             if (!isLate)
             {
@@ -101,7 +130,11 @@ public sealed class TranscriptCorrelator
         }
 
         var inboundStatus = header.ReplyExpected ? RecordStatus.AwaitingReply : RecordStatus.Received;
-        var inbound = Add(new CommunicationRecord(SecsDirection.In, systemBytes, header, timestamp, sml, inboundStatus));
+        var inbound = Add(new CommunicationRecord(SecsDirection.In, systemBytes, header, timestamp, sml, inboundStatus)
+        {
+            SmlSequence = smlSequence,
+            SmlByteLength = smlByteLength
+        });
         if (inboundStatus == RecordStatus.AwaitingReply)
         {
             lock (_gate)
