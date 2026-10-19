@@ -345,8 +345,9 @@
                                      读屏软件会把整段 XML 念一遍，自动化测试也没法精确断言。 -->
                                 <Setter Property="AutomationProperties.Name">
                                     <Setter.Value>
-                                        <MultiBinding StringFormat="{}{0} {1}">
+                                        <MultiBinding StringFormat="{}{0} {1} {2}">
                                             <Binding Path="Signature" />
+                                            <Binding Path="WBitMark" />
                                             <Binding Path="Name" />
                                         </MultiBinding>
                                     </Setter.Value>
@@ -363,6 +364,23 @@
                                                FontFamily="Cascadia Mono"
                                                Foreground="{StaticResource PrimaryBrush}"
                                                Text="{Binding Signature}" />
+                                    <TextBlock Width="14"
+                                               Margin="0,0,6,0"
+                                               FontFamily="Cascadia Mono"
+                                               TextAlignment="Center"
+                                               ToolTip="这条消息要求对方回复（W-Bit）"
+                                               Text="{Binding WBitMark}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding WBit}" Value="True">
+                                                        <Setter Property="Foreground" Value="{StaticResource PrimaryBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
                                     <TextBlock Text="{Binding Name}" />
                                 </StackPanel>
                             </DataTemplate>

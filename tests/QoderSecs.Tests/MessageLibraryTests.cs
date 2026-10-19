@@ -25,9 +25,11 @@ public sealed class MessageLibraryTests
         Assert.IsNotNull(first.Structure);
         Assert.IsFalse(first.Structure!.HasElements);
         Assert.AreEqual("S1F1", first.Signature);
+        Assert.AreEqual("W", first.WBitMark);
 
         var second = library.Messages[1];
         Assert.IsFalse(second.WBit);
+        Assert.AreEqual("-", second.WBitMark);
         Assert.IsNull(second.AutoReply);
         Assert.IsNotNull(second.Structure);
 
