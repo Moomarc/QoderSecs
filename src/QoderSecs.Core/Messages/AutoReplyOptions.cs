@@ -2,7 +2,7 @@ namespace QoderSecs.Core.Messages;
 
 /// <summary>
 /// 自动回复下拉框里的一项。AutoReply 存的是目标消息的名字，但名字是人起的、
-/// 看不出它回的是哪条 SxF（用户 2026-10-20 提的第 1 条），所以显示文字一律带上目标的 SxF。
+/// 看不出它回的是哪条 SxF，所以显示文字一律带上目标的 SxF。
 /// </summary>
 /// <param name="TargetName">写进 AutoReply 元素的那个名字；「不自动回复」这一项是 null。</param>
 /// <param name="Display">下拉框那一行的文字。</param>
@@ -25,7 +25,7 @@ public static class AutoReplyOptions
     /// （空名字的目标在 <see cref="AutoReplyResolver"/> 那边等于没配）。
     /// 库里没有的名字一律不列：改名和删除都会把指着旧名的引用置空
     /// （<see cref="MessageLibrary.SetName"/>、<see cref="MessageLibrary.RemoveMessage"/>），
-    /// 所以下拉框里不该再冒出一条旧名字（用户 2026-10-20 的要求）。
+    /// 所以下拉框里不该再冒出一条旧名字。
     /// 手改文件留下的失效引用同样不列，界面显示成「不自动回复」——运行时也确实不会回。
     /// </summary>
     public static IReadOnlyList<AutoReplyOption> Build(MessageLibrary library, MessageEntry? current)

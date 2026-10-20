@@ -7,8 +7,8 @@ namespace QoderSecs.Tests;
 
 /// <summary>
 /// 随 exe 解出去的每一份样本都要过的几条。盯的是「同事拿到 exe 第一眼导入的东西能不能用」：
-/// SecsExpress 打不开样本，等于发布件是坏的——v1.2 那次就是这么翻车的，
-/// 真因和六个对照件记录在 docs/v1.3-修改意见排查与待确认.md 第 3 节。
+/// SecsExpress 打不开样本，等于发布件是坏的——上一版就是这么翻车的，
+/// 真因是缺 <c>&lt;DataDictionary&gt;</c> 那一段，单变量对照件的实测结论记在 MessageLibrary 里。
 ///
 /// 「留结构不填数据」「消息清单」那些口径是 common-commands 自己的，
 /// wafer-map 反过来靠填好的正文才有用，所以那些断言留在 SampleLibraryTests，不在这里查。

@@ -237,7 +237,7 @@ public sealed class MessageLibrary
     /// <summary>
     /// 改消息名称。名字非空、且不许多条消息共用（<see cref="RequireMessageName"/>），
     /// 所以这里不再像早先那样「留空就把 Name 属性去掉」。
-    /// 指着旧名的那些 AutoReply 一并置空（用户 2026-10-20 定的口径）：引用是按名字存的，
+    /// 指着旧名的那些 AutoReply 一并置空：引用是按名字存的，
     /// 名字一改它就指不到了，留着的话界面上看不出来、运行时也不会回，等于埋一个哑弹。
     /// </summary>
     public MessageEntry SetName(MessageEntry entry, string name)
@@ -506,8 +506,8 @@ public sealed class MessageLibrary
     private XElement RequireDataDictionary() => _document.Root!.Element("DataDictionary")!;
 
     /// <summary>
-    /// 缺 <c>&lt;DataDictionary&gt;</c> 这一段的文件，SecsExpress 直接打不开：用户 2026-10-20 拿
-    /// 单变量对照件在 SecsExpress 里实测，六份里只有删掉这一段的和我们的样例库失败，
+    /// 缺 <c>&lt;DataDictionary&gt;</c> 这一段的文件，SecsExpress 直接打不开：拿
+    /// 单变量对照件在 SecsExpress 里实测过，六份里只有删掉这一段的和我们的样例库失败，
     /// 中文描述、LF 行尾、自闭合写法都打得开。所以读进来就把它补上，导出的文件一定带这一段。
     /// 写法照抄 SecsExpress 的空字典（两行、不自闭合），换行缩进沿用 <c>&lt;MessageDictionary&gt;</c>
     /// 前面那个文本节点，好让 CRLF 的文件不会被补进 LF。位置也跟着参考件放在消息段之前。

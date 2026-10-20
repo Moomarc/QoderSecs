@@ -66,7 +66,7 @@ public sealed class SampleLibraryTests
 
     /// <summary>
     /// 条目可以没有，但 <c>&lt;DataDictionary&gt;</c> 这一段不能没有：SecsExpress 见到缺这一段的文件
-    /// 直接打不开（用户 2026-10-20 实测）。样例库是手工改的文本文件，所以盯住原文，别哪天被删掉。
+    /// 直接打不开（实测过）。样例库是手工改的文本文件，所以盯住原文，别哪天被删掉。
     /// </summary>
     [TestMethod]
     public void TheFileCarriesTheSectionSecsExpressRequires()

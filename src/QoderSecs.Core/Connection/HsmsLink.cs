@@ -301,7 +301,7 @@ public sealed class HsmsLink : IAsyncDisposable
         }
 
         // 等回复必须连着这条连接的生命周期：Secs4Net 只在回复到达或 T3 到点时落定，
-        // T3 能配到 86400 秒，不取消就把发送闸门一直握着——用户 2026-10-20 报的「按键变灰不能操作」是这条。
+        // T3 能配到 86400 秒，不取消就把发送闸门一直握着，界面会读成「按键变灰不能操作」。
         var sendCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, linkCancellation.Token);
         var header = new SecsHeader(message.S, message.F, message.ReplyExpected, message.Name);
         try

@@ -85,7 +85,7 @@ public sealed class SmlTests
 
     /// <summary>
     /// 数组要发得出去：data 元素和 wafer map 的 &lt;I2[2] 0 0&gt; 就是这个形状
-    /// （口径由用户 2026-10-20 用 SecsExpress 导出的 arrays.sxml 定死）。
+    /// （跟 SecsExpress 导出的 arrays.sxml 保持一致）。
     /// </summary>
     [TestMethod]
     public void TryToSml_WritesEveryValueOfANumericArray()

@@ -884,7 +884,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
 
         // 带 W 的消息在途时间是 T3，最长能配到一天。这段时间不写出「正在等、可以取消」，
-        // 发送按键变灰就又被读成程序卡死——用户 2026-10-20 报的第 4 条有一半是这句话没说。
+        // 发送按键变灰就又被读成程序卡死，这句提示不能省。
         SetSendWaiting(true);
         StatusMessage = entry.WBit
             ? $"正在等 {entry.Signature} 的回复（T3 {_t3Seconds} 秒），可点「取消等待」。"
@@ -1261,7 +1261,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>
     /// 删掉选中的那条消息。没有撤销（用户 2026-10-18 定），确认框是唯一防线：默认焦点落在「否」上。
     /// 正文只说两件必须说的事：不可恢复、有几条自动回复指向它。
-    /// 指着它的引用由 Core 在删除时一并置空（用户 2026-10-20 定的口径，取代早先「只提示不改」），
+    /// 指着它的引用由 Core 在删除时一并置空（不是只提示不改），
     /// 所以确认框说的是「删完之后会被置空」，不是「留着但不再命中」。
     /// </summary>
     private void DeleteMessage()

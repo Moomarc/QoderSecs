@@ -5,11 +5,10 @@ using Secs4Net;
 namespace QoderSecs.Tests;
 
 /// <summary>
-/// 上下图（S12 系列，用户 2026-10-20 的第 6 条：马上要用，且要保证稳定传输）。
-/// 素材取自用户给的 wafer map 文档：正文是一段 7482 字符的 ASCII 地图，
-/// 外面套 <c>&lt;L [4]&gt;</c>（批号、晶圆号、坐标对、地图）。
-/// 地图是合成的一张（同样的 86×87 圆片、同一套 '.'/4/M/X/n 字符），批号换成了 MASKEDLOT1，
-/// 里面不含任何真实批次或机台数据。生成脚本 <c>.tmp_analysis/make_wafer_map_fixture.py</c>。
+/// 上下图（S12 系列）：产线上马上要用，而且要求稳定传输，所以单独一组测试盯住。
+/// 素材是一段 7482 字符的 ASCII 地图正文，外面套 <c>&lt;L [4]&gt;</c>（批号、晶圆号、坐标对、地图）。
+/// 地图是合成的（同样的 86×87 圆片、同一套 '.'/4/M/X/n 字符），批号换成了 MASKEDLOT1，
+/// 里面不含任何真实批次或机台数据。
 /// </summary>
 [TestClass]
 public sealed class WaferMapTests

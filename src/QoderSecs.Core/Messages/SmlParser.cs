@@ -304,7 +304,7 @@ public static class SmlParser
 
         /// <summary>
         /// 值怎么落成一段文本：B 拼十六进制，A/J 只准一段，数值和 Boolean 把多个值用空格连起来
-        /// 存进同一个 &lt;Value&gt;（用户 2026-10-20 定的口径，数组不发明第二种 XML 形状）。
+        /// 存进同一个 &lt;Value&gt;（跟 SecsExpress 的存法一致，数组不发明第二种 XML 形状）。
         /// </summary>
         private static string ReadValueText(SecsItemType type, List<Token> values, string elementName) => type switch
         {

@@ -70,7 +70,7 @@ public sealed class MessageLibraryTests
     }
 
     /// <summary>
-    /// SecsExpress 只认带 <c>&lt;DataDictionary&gt;</c> 段的文件——用户 2026-10-20 用单变量对照件实测过，
+    /// SecsExpress 只认带 <c>&lt;DataDictionary&gt;</c> 段的文件——单变量对照件实测过，
     /// 六个变体里只有删掉这一段的那份和我们的样例库打不开。这一段是导出的硬条件，
     /// 缺了就在读的时候补上，不能等到存文件。
     /// </summary>
@@ -347,7 +347,7 @@ public sealed class MessageLibraryTests
     }
 
     /// <summary>
-    /// 2026-10-18 定的是「只提示不改」，2026-10-20 用户改成置空：目标都删了，指着它的引用
+    /// 口径是置空，不是只提示：目标都删了，指着它的引用
     /// 留在文件里也指不到，界面上还看不出来，所以整个 AutoReply 元素一起删掉。
     /// </summary>
     [TestMethod]

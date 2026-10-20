@@ -3,7 +3,7 @@ using QoderSecs.Core.Messages;
 namespace QoderSecs.Tests;
 
 /// <summary>
-/// 用户 2026-10-20 的第 1 条：自动回复那一栏光看名字没用，要看得见 S/F。
+/// 自动回复那一栏光看名字没用，要看得见目标消息的 S/F。
 /// 下拉框只显示 Core 算好的这份 Display，所以文案和配对判断都在这一档测，不在界面里测。
 /// </summary>
 [TestClass]
@@ -70,7 +70,7 @@ public sealed class AutoReplyOptionTests
     }
 
     /// <summary>
-    /// 用户 2026-10-20 改的口径：目标被改名，指着旧名的引用直接置空，
+    /// 目标被改名，指着旧名的引用直接置空，
     /// 所以候选栏里不会再冒出那条旧名字（原来这里会补一项「（库里没有这条）」）。
     /// </summary>
     [TestMethod]

@@ -17,7 +17,7 @@ public sealed class StructureNode
             .ToList();
 
         // 多个 <Value> 子元素并不存在这个模型里：SecsExpress 自己的四份 sxml 一个例子都没有，
-        // 数组一律写成单个 <Value>、各个值之间用空白分开（用户 2026-10-20 定）。
+        // 数组一律写成单个 <Value>、各个值之间用空白分开（照 SecsExpress 的存法）。
         // 读入时真碰上多个就拼成一段文本，不让它变成不可编辑的第二种形状。
         var valueElements = element.Elements("Value").ToList();
         HasValue = valueElements.Count > 0;
