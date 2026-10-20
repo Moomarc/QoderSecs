@@ -42,6 +42,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly ConnectionLink _link = new();
     private bool _isLinkBusy;
     private bool _isSendWaiting;
+    private Task? _connectInFlight;
     private LinkPhase _phase = LinkPhase.Offline;
     private CommunicationRecord? _selectedRecord;
     private readonly SemaphoreSlim _saveGate = new(1, 1);
@@ -865,6 +866,21 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public async Task ShutdownAsync()
     {
         await FlushAsync();
+
+        // 连接跑在线程池上，关窗口可能正好撞上「正在打开串口」。
+        // 不等它结束就断开，会在连接刚建好之后把端口和日志丢给一次已经跑完的收尾。
+        if (_connectInFlight is { } connecting)
+        {
+            try
+            {
+                await connecting;
+            }
+            catch (Exception)
+            {
+                // 连接失败的原因由 ConnectAsync 那边写状态栏；这里只是等它结束。
+            }
+        }
+
         await DisconnectAsync();
     }
 
@@ -899,21 +915,36 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             Records.Clear();
             OnPropertyChanged(nameof(RecordsHint));
             OnPropertyChanged(nameof(RecordsTitle));
+
+            // 这句要在 Connect 之前写：SECS-I 打开串口是同步的，连上以后阶段事件会把
+            // 「已连接」先写上去，事后再写「正在打开」就把它盖掉了。
+            StatusMessage = profile.Transport == TransportKind.Secs1
+                ? $"正在打开串口 {profile.SerialPortName}（{profile.BaudRate}，{profile.DataBits} 位数据）。"
+                : $"正在连接 {profile.IpAddress}:{profile.Port}（{profile.Mode}）。";
+
+            var connecting = Task.Run(() => _link.Connect(profile));
+            _connectInFlight = connecting;
             try
             {
-                _link.Connect(profile);
+                // 串口打开是同步调用，碰上不听话的驱动会把界面卡住；放到线程池上等，
+                // 上面那句「正在打开串口」才真能画出来。
+                await connecting;
             }
             catch (InvalidOperationException exception)
             {
                 Fail(exception.Message);
                 return;
             }
+            finally
+            {
+                if (ReferenceEquals(_connectInFlight, connecting))
+                {
+                    _connectInFlight = null;
+                }
+            }
 
             // 丢弃计数是 Core 在 Connect 里清的，这里再报一次面板标题才不会留旧数字。
             OnPropertyChanged(nameof(RecordsTitle));
-            StatusMessage = profile.Transport == TransportKind.Secs1
-                ? $"正在打开串口 {profile.SerialPortName}（{profile.BaudRate}，{profile.DataBits} 位数据）。"
-                : $"正在连接 {profile.IpAddress}:{profile.Port}（{profile.Mode}）。";
         }
         finally
         {

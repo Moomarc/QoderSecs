@@ -773,7 +773,8 @@ public sealed class Secs1Line : IAsyncDisposable
                 // 收线时的异常不往外抛：原因已经在 TraceSink 那句「接收线程异常结束」里了。
             }
         }
-        _writeGate.Dispose();
-        _transferGate.Dispose();
+
+        // 两个闸门故意不 Dispose：断开时可能还有一条发送正在 finally 里 Release，
+        // 提前销毁会让它抛 ObjectDisposedException 冒到界面上。SemaphoreSlim 不持有系统句柄，放着不碍事。
     }
 }
