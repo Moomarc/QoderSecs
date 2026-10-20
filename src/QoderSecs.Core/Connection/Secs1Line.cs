@@ -753,6 +753,12 @@ public sealed class Secs1Line : IAsyncDisposable
         }
 
         cts?.Cancel();
+
+        // 先关流再等读线程：串口的 ReadAsync 是同步包异步，取消令牌要等下一个字节才生效。
+        // 只取消不关流，读线程会一直挂在 Read 上，断开窗口就永远关不掉。
+        // 内存管道上先关也一样：读那边会拿到取消或 ObjectDisposed，PumpAsync 自己收住。
+        _stream.Dispose();
+
         if (pump is not null)
         {
             try
@@ -767,8 +773,6 @@ public sealed class Secs1Line : IAsyncDisposable
                 // 收线时的异常不往外抛：原因已经在 TraceSink 那句「接收线程异常结束」里了。
             }
         }
-
-        _stream.Dispose();
         _writeGate.Dispose();
         _transferGate.Dispose();
     }

@@ -9,7 +9,7 @@ namespace QoderSecs.Core.Connection;
 /// 一条 HSMS 连接。Role 只影响 profile 里的配置，Host 和 Equipment 走同一套代码。
 /// 通信记录来自 Secs4Net 的收发回调，因此孤立和迟到的 Secondary 也能看到。
 /// </summary>
-public sealed class HsmsLink : IAsyncDisposable
+public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
 {
     /// <summary>
     /// 发送成功的状态文本一律以这个词开头，其余（超时、发送失败）都是坏消息。
@@ -19,8 +19,20 @@ public sealed class HsmsLink : IAsyncDisposable
 
     private readonly object _gate = new();
     private readonly SemaphoreSlim _sendGate = new(1, 1);
-    private readonly SecsSession _session = new();
+    private readonly SecsSession _session;
     private bool _slotTaken;
+
+    public HsmsLink()
+        : this(new SecsSession())
+    {
+    }
+
+    /// <summary>ConnectionLink 把同一份会话交给 HSMS 和 SECS-I 共用，记录和日志才不会分成两摞。</summary>
+    internal HsmsLink(SecsSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        _session = session;
+    }
 
     /// <summary>本端正在主动断开。Secs4Net 会把断开时的取消当错误报上来，靠这个区分措辞。</summary>
     private bool _closing;
