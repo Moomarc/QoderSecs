@@ -39,7 +39,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private static readonly Brush StatusErrorBrush = Frozen("#DC2626");
 
     private readonly ConnectionSettingsStore _settingsStore;
-    private readonly HsmsLink _link = new();
+    private readonly ConnectionLink _link = new();
     private bool _isLinkBusy;
     private bool _isSendWaiting;
     private LinkPhase _phase = LinkPhase.Offline;
@@ -82,10 +82,20 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private IReadOnlyList<AutoReplyOption> _autoReplyCandidates = [AutoReplyOptions.None];
     private EndpointRole _role;
     private ConnectionMode _mode;
+    private TransportKind _transport;
     private string _ipAddress = string.Empty;
     private int _port;
+    private string _serialPortName = string.Empty;
+    private int _baudRate;
+    private int _dataBits;
+    private SerialParity _parity;
+    private SerialStopBits _stopBits;
+    private SerialFlowControl _flowControl;
     private int _deviceId;
+    private int _t1Seconds;
+    private int _t2Seconds;
     private int _t3Seconds;
+    private int _t4Seconds;
     private int _t5Seconds;
     private int _t6Seconds;
     private int _t7Seconds;
@@ -153,6 +163,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public IReadOnlyList<EndpointRole> EndpointRoles { get; } = Enum.GetValues<EndpointRole>();
 
     public IReadOnlyList<ConnectionMode> ConnectionModes { get; } = Enum.GetValues<ConnectionMode>();
+
+    public IReadOnlyList<TransportKind> Transports { get; } = Enum.GetValues<TransportKind>();
+
+    public IReadOnlyList<SerialParity> SerialParities { get; } = Enum.GetValues<SerialParity>();
+
+    public IReadOnlyList<SerialStopBits> SerialStopBitOptions { get; } = Enum.GetValues<SerialStopBits>();
+
+    public IReadOnlyList<SerialFlowControl> SerialFlowControls { get; } = Enum.GetValues<SerialFlowControl>();
 
     public AsyncRelayCommand CloseConfigPanelCommand { get; }
 
@@ -501,6 +519,26 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         set => SetEditorProperty(ref _mode, value);
     }
 
+    public TransportKind Transport
+    {
+        get => _transport;
+        set
+        {
+            if (SetEditorProperty(ref _transport, value))
+            {
+                OnPropertyChanged(nameof(HsmsSettingsVisibility));
+                OnPropertyChanged(nameof(Secs1SettingsVisibility));
+            }
+        }
+    }
+
+    /// <summary>参数面板按传输方式分成两套，同一时刻只露一套。</summary>
+    public Visibility HsmsSettingsVisibility =>
+        _transport == TransportKind.Hsms ? Visibility.Visible : Visibility.Collapsed;
+
+    public Visibility Secs1SettingsVisibility =>
+        _transport == TransportKind.Secs1 ? Visibility.Visible : Visibility.Collapsed;
+
     public string IpAddress
     {
         get => _ipAddress;
@@ -513,16 +551,70 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         set => SetEditorProperty(ref _port, value);
     }
 
+    public string SerialPortName
+    {
+        get => _serialPortName;
+        set => SetEditorProperty(ref _serialPortName, value);
+    }
+
+    public int BaudRate
+    {
+        get => _baudRate;
+        set => SetEditorProperty(ref _baudRate, value);
+    }
+
+    public int DataBits
+    {
+        get => _dataBits;
+        set => SetEditorProperty(ref _dataBits, value);
+    }
+
+    public SerialParity Parity
+    {
+        get => _parity;
+        set => SetEditorProperty(ref _parity, value);
+    }
+
+    public SerialStopBits StopBits
+    {
+        get => _stopBits;
+        set => SetEditorProperty(ref _stopBits, value);
+    }
+
+    public SerialFlowControl FlowControl
+    {
+        get => _flowControl;
+        set => SetEditorProperty(ref _flowControl, value);
+    }
+
     public int DeviceId
     {
         get => _deviceId;
         set => SetEditorProperty(ref _deviceId, value);
     }
 
+    public int T1Seconds
+    {
+        get => _t1Seconds;
+        set => SetEditorProperty(ref _t1Seconds, value);
+    }
+
+    public int T2Seconds
+    {
+        get => _t2Seconds;
+        set => SetEditorProperty(ref _t2Seconds, value);
+    }
+
     public int T3Seconds
     {
         get => _t3Seconds;
         set => SetEditorProperty(ref _t3Seconds, value);
+    }
+
+    public int T4Seconds
+    {
+        get => _t4Seconds;
+        set => SetEditorProperty(ref _t4Seconds, value);
     }
 
     public int T5Seconds
@@ -562,8 +654,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>顶栏上一眼能看到当前要连哪儿；详细参数在「连接参数」面板里改。</summary>
-    public string ConfigurationSummary =>
-        $"{Role} · {Mode} · {IpAddress}:{Port} · Dev {DeviceId} · T3 {T3Seconds}s";
+    public string ConfigurationSummary => _transport == TransportKind.Secs1
+        ? $"{Role} · SECS-I {SerialPortName} {BaudRate} · Dev {DeviceId} · T3 {T3Seconds}s"
+        : $"{Role} · HSMS {Mode} · {IpAddress}:{Port} · Dev {DeviceId} · T3 {T3Seconds}s";
 
     public string StatusMessage
     {
@@ -818,7 +911,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
             // 丢弃计数是 Core 在 Connect 里清的，这里再报一次面板标题才不会留旧数字。
             OnPropertyChanged(nameof(RecordsTitle));
-            StatusMessage = $"正在连接 {profile.IpAddress}:{profile.Port}（{profile.Mode}）。";
+            StatusMessage = profile.Transport == TransportKind.Secs1
+                ? $"正在打开串口 {profile.SerialPortName}（{profile.BaudRate}，{profile.DataBits} 位数据）。"
+                : $"正在连接 {profile.IpAddress}:{profile.Port}（{profile.Mode}）。";
         }
         finally
         {
@@ -895,7 +990,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             var outcome = await _link.SendAsync(message);
 
             // 发出去了和没发出去（T3 超时、发送失败）都是这一句返回值，靠开头那个词分开。
-            if (outcome.StartsWith(HsmsLink.SentPrefix, StringComparison.Ordinal))
+            if (outcome.StartsWith(ConnectionLink.SentPrefix, StringComparison.Ordinal))
             {
                 StatusMessage = outcome;
             }
@@ -2366,10 +2461,20 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             Role = profile.Role;
             Mode = profile.Mode;
+            Transport = profile.Transport;
             IpAddress = profile.IpAddress;
             Port = profile.Port;
+            SerialPortName = profile.SerialPortName;
+            BaudRate = profile.BaudRate;
+            DataBits = profile.DataBits;
+            Parity = profile.Parity;
+            StopBits = profile.StopBits;
+            FlowControl = profile.FlowControl;
             DeviceId = profile.DeviceId;
+            T1Seconds = profile.T1Seconds;
+            T2Seconds = profile.T2Seconds;
             T3Seconds = profile.T3Seconds;
+            T4Seconds = profile.T4Seconds;
             T5Seconds = profile.T5Seconds;
             T6Seconds = profile.T6Seconds;
             T7Seconds = profile.T7Seconds;
@@ -2449,10 +2554,20 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             Role = Role,
             Mode = Mode,
+            Transport = Transport,
             IpAddress = IpAddress,
             Port = Port,
+            SerialPortName = SerialPortName,
+            BaudRate = BaudRate,
+            DataBits = DataBits,
+            Parity = Parity,
+            StopBits = StopBits,
+            FlowControl = FlowControl,
             DeviceId = DeviceId,
+            T1Seconds = T1Seconds,
+            T2Seconds = T2Seconds,
             T3Seconds = T3Seconds,
+            T4Seconds = T4Seconds,
             T5Seconds = T5Seconds,
             T6Seconds = T6Seconds,
             T7Seconds = T7Seconds,

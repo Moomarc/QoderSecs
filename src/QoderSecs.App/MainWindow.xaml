@@ -370,6 +370,25 @@
                                               SelectedItem="{Binding Role}" />
                                 </StackPanel>
                                 <StackPanel Width="145">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="传输方式" />
+                                    <ComboBox ItemsSource="{Binding Transports}"
+                                              SelectedItem="{Binding Transport}" />
+                                </StackPanel>
+                                <StackPanel Width="105">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="Device ID" />
+                                    <TextBox Text="{Binding DeviceId}" />
+                                </StackPanel>
+                                <StackPanel Width="90">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="T3 (s)" />
+                                    <TextBox Text="{Binding T3Seconds}" />
+                                </StackPanel>
+                            </WrapPanel>
+
+                            <!-- HSMS 那一套：网络四元组加 T5–T8 和 Linktest。 -->
+                            <WrapPanel Margin="0,8,0,0"
+                                       IsEnabled="{Binding AreParametersEditable}"
+                                       Visibility="{Binding HsmsSettingsVisibility}">
+                                <StackPanel Width="145">
                                     <TextBlock Style="{StaticResource FieldLabelStyle}" Text="模式" />
                                     <ComboBox ItemsSource="{Binding ConnectionModes}"
                                               SelectedItem="{Binding Mode}" />
@@ -382,17 +401,10 @@
                                     <TextBlock Style="{StaticResource FieldLabelStyle}" Text="Port" />
                                     <TextBox Text="{Binding Port}" />
                                 </StackPanel>
-                                <StackPanel Width="105">
-                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="Device ID" />
-                                    <TextBox Text="{Binding DeviceId}" />
-                                </StackPanel>
                             </WrapPanel>
                             <WrapPanel Margin="0,8,0,0"
-                                       IsEnabled="{Binding AreParametersEditable}">
-                                <StackPanel Width="90">
-                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="T3 (s)" />
-                                    <TextBox Text="{Binding T3Seconds}" />
-                                </StackPanel>
+                                       IsEnabled="{Binding AreParametersEditable}"
+                                       Visibility="{Binding HsmsSettingsVisibility}">
                                 <StackPanel Width="90">
                                     <TextBlock Style="{StaticResource FieldLabelStyle}" Text="T5 (s)" />
                                     <TextBox Text="{Binding T5Seconds}" />
@@ -421,6 +433,55 @@
                                                  Text="{Binding LinkTestIntervalSeconds}" />
                                         <TextBlock VerticalAlignment="Center" Text="秒" />
                                     </StackPanel>
+                                </StackPanel>
+                            </WrapPanel>
+
+                            <!-- SECS-I 那一套：串口参数加 T1/T2/T4。 -->
+                            <WrapPanel Margin="0,8,0,0"
+                                       IsEnabled="{Binding AreParametersEditable}"
+                                       Visibility="{Binding Secs1SettingsVisibility}">
+                                <StackPanel Width="120">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="串口" />
+                                    <TextBox Text="{Binding SerialPortName, UpdateSourceTrigger=LostFocus}" />
+                                </StackPanel>
+                                <StackPanel Width="110">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="波特率" />
+                                    <TextBox Text="{Binding BaudRate}" />
+                                </StackPanel>
+                                <StackPanel Width="90">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="数据位" />
+                                    <TextBox Text="{Binding DataBits}" />
+                                </StackPanel>
+                                <StackPanel Width="100">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="校验" />
+                                    <ComboBox ItemsSource="{Binding SerialParities}"
+                                              SelectedItem="{Binding Parity}" />
+                                </StackPanel>
+                                <StackPanel Width="110">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="停止位" />
+                                    <ComboBox ItemsSource="{Binding SerialStopBitOptions}"
+                                              SelectedItem="{Binding StopBits}" />
+                                </StackPanel>
+                                <StackPanel Width="120">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="流控" />
+                                    <ComboBox ItemsSource="{Binding SerialFlowControls}"
+                                              SelectedItem="{Binding FlowControl}" />
+                                </StackPanel>
+                            </WrapPanel>
+                            <WrapPanel Margin="0,8,0,0"
+                                       IsEnabled="{Binding AreParametersEditable}"
+                                       Visibility="{Binding Secs1SettingsVisibility}">
+                                <StackPanel Width="90">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="T1 (s)" />
+                                    <TextBox Text="{Binding T1Seconds}" />
+                                </StackPanel>
+                                <StackPanel Width="90">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="T2 (s)" />
+                                    <TextBox Text="{Binding T2Seconds}" />
+                                </StackPanel>
+                                <StackPanel Width="90">
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="T4 (s)" />
+                                    <TextBox Text="{Binding T4Seconds}" />
                                 </StackPanel>
                             </WrapPanel>
                         </StackPanel>
