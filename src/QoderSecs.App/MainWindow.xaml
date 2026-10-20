@@ -772,6 +772,7 @@
                                           PreviewMouseLeftButtonDown="NodeTreePreviewMouseLeftButtonDown"
                                           MouseMove="NodeTreeMouseMove"
                                           DragOver="NodeTreeDragOver"
+                                          DragLeave="NodeTreeDragLeave"
                                           Drop="NodeTreeDrop"
                                           MouseDoubleClick="NodeTreeMouseDoubleClick"
                                           PreviewKeyDown="NodeTreePreviewKeyDown">
@@ -1027,6 +1028,7 @@
                                               PreviewMouseLeftButtonDown="NodeTreePreviewMouseLeftButtonDown"
                                               MouseMove="NodeTreeMouseMove"
                                               DragOver="NodeTreeDragOver"
+                                              DragLeave="NodeTreeDragLeave"
                                               Drop="NodeTreeDrop"
                                               MouseDoubleClick="NodeTreeMouseDoubleClick"
                                               PreviewKeyDown="NodeTreePreviewKeyDown" />

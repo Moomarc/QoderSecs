@@ -1646,27 +1646,27 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// 拖动时这个落点收不收、以什么方式收（搬走还是复制一份）。光标形状和放下去那一步都问它，
-    /// 界面那层不再判第二遍。
+    /// 界面那层不再判第二遍。zone 是目标行的上/中/下三段。
     /// </summary>
-    public DropWay NodeDropWay(StructureNodeViewModel dragged, StructureNodeViewModel target) =>
-        StructureEditor.DropWayOf(dragged.Element, target.Element);
+    public DropWay NodeDropWay(StructureNodeViewModel dragged, StructureNodeViewModel target, DropZone zone) =>
+        StructureEditor.DropWayOf(dragged.Element, target.Element, zone);
 
-    /// <summary>把 dragged 放到 target 上。搬还是复制由 Core 判，界面只看它给的答案。</summary>
-    public void DropNode(StructureNodeViewModel dragged, StructureNodeViewModel target)
+    /// <summary>把 dragged 放到 target 的上段、中段或下段。搬还是复制由 Core 判，界面只看它给的答案。</summary>
+    public void DropNode(StructureNodeViewModel dragged, StructureNodeViewModel target, DropZone zone)
     {
         ArgumentNullException.ThrowIfNull(dragged);
         ArgumentNullException.ThrowIfNull(target);
 
-        switch (StructureEditor.DropWayOf(dragged.Element, target.Element))
+        switch (StructureEditor.DropWayOf(dragged.Element, target.Element, zone))
         {
             case DropWay.Move:
-                MoveNode(dragged, target);
+                MoveNode(dragged, target, zone);
                 return;
             case DropWay.Copy:
-                CopyNodeInto(dragged, target);
+                CopyNodeInto(dragged, target, zone);
                 return;
             default:
-                Fail(DropRefusalReason(dragged.Element, target.Element));
+                Fail(DropRefusalReason(dragged.Element, target.Element, zone));
                 return;
         }
     }
@@ -1675,11 +1675,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// 字典页跨条目那一种落点：在落点插一份克隆，来源那一条不动。
     /// 状态栏要说清这是复制，不然人会以为原来那条被挪走了。
     /// </summary>
-    private void CopyNodeInto(StructureNodeViewModel dragged, StructureNodeViewModel target)
+    private void CopyNodeInto(StructureNodeViewModel dragged, StructureNodeViewModel target, DropZone zone)
     {
         // 落点要在动之前问：插完之后 target 那一档可能就变了，照插完的状态会说错话。
-        var placement = StructureEditor.DropPlacementOf(dragged.Element, target.Element);
-        var copy = StructureEditor.CopyForDrop(dragged.Element, target.Element);
+        var placement = StructureEditor.DropPlacementOf(dragged.Element, target.Element, zone);
+        var copy = StructureEditor.CopyForDrop(dragged.Element, target.Element, zone);
         if (copy is null)
         {
             Fail("这个位置不收：复制一份也插不进去。");
@@ -1688,20 +1688,25 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         RefreshTreeOf(copy);
         SelectDropped(FindNode(copy));
-        StatusMessage = placement == PastePlacement.AsChild
-            ? $"已把 {dragged.TypeLabel} 复制一份放进 {target.TypeLabel} 里，原来那一条没动。"
-            : $"已把 {dragged.TypeLabel} 复制一份排到 {target.TypeLabel} 后面，原来那一条没动。";
+        StatusMessage = placement switch
+        {
+            PastePlacement.AsChild =>
+                $"已把 {dragged.TypeLabel} 复制一份放进 {target.TypeLabel} 里，原来那一条没动。",
+            PastePlacement.AsSiblingBefore =>
+                $"已把 {dragged.TypeLabel} 复制一份插到 {target.TypeLabel} 前面，原来那一条没动。",
+            _ => $"已把 {dragged.TypeLabel} 复制一份排到 {target.TypeLabel} 后面，原来那一条没动。"
+        };
     }
 
-    /// <summary>把 dragged 搬到 target 上。落点不收时树不动，状态栏说清为什么。</summary>
-    private void MoveNode(StructureNodeViewModel dragged, StructureNodeViewModel target)
+    /// <summary>把 dragged 搬到 target 的上段、中段或下段。落点不收时树不动，状态栏说清为什么。</summary>
+    private void MoveNode(StructureNodeViewModel dragged, StructureNodeViewModel target, DropZone zone)
     {
         // 落点要在搬之前问：搬完之后 target 那一档可能就变了（往空 <Structure> 里放一个节点，
         // 它就不再接收了），照搬完的状态会说错话。
-        var placement = StructureEditor.DropPlacementOf(dragged.Element, target.Element);
-        if (!StructureEditor.Move(dragged.Element, target.Element))
+        var placement = StructureEditor.DropPlacementOf(dragged.Element, target.Element, zone);
+        if (!StructureEditor.Move(dragged.Element, target.Element, zone))
         {
-            Fail(DropRefusalReason(dragged.Element, target.Element));
+            Fail(DropRefusalReason(dragged.Element, target.Element, zone));
             return;
         }
 
@@ -1710,6 +1715,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         StatusMessage = placement switch
         {
             PastePlacement.AsChild => $"已把 {dragged.TypeLabel} 放进 {target.TypeLabel} 里。",
+            PastePlacement.AsSiblingBefore => $"已把 {dragged.TypeLabel} 移到 {target.TypeLabel} 前面。",
             _ => $"已把 {dragged.TypeLabel} 移到 {target.TypeLabel} 后面。"
         };
     }
@@ -1728,8 +1734,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>
     /// 拒绝原因。判断顺序照 Core 的 DropPlacementOf：先能不能动，再是不是自己身上，
     /// 再是不是自己的子树，然后是不是跨段，最后才是这个位置两档都不收。
+    /// 上段和下段还要多一句：根元素没有同级位置。
     /// </summary>
-    private static string DropRefusalReason(XElement dragged, XElement target)
+    private static string DropRefusalReason(XElement dragged, XElement target, DropZone zone)
     {
         if (!StructureEditor.CanMove(dragged))
         {
@@ -1752,6 +1759,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (SecsSections.Of(dragged) != SecsSections.Of(target))
         {
             return "消息结构和数据字典之间不能拖，用右键的复制和粘贴。";
+        }
+
+        if (zone != DropZone.Middle && !StructureEditor.CanAddSibling(target))
+        {
+            return zone == DropZone.Top
+                ? "它上面没有同级位置：根元素不能再加兄弟。"
+                : "它下面没有同级位置：根元素不能再加兄弟。";
         }
 
         return "这个位置不收：它既不能当父项，也没有同级位置。";
