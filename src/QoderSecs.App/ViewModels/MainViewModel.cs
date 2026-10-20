@@ -953,6 +953,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             StatusMessage = phase switch
             {
                 LinkPhase.Online => $"已连接 {_link.Profile?.Label}。",
+                LinkPhase.PeerLost when _link.Profile?.Transport == TransportKind.Secs1 =>
+                    "串口不再有数据：对端已断开或端口被拔掉。点「断开」收尾后再重连。",
                 LinkPhase.PeerLost => "对方已断开；本端还在等对方回来，等不及就点「断开」再重连。",
                 LinkPhase.Retrying => "还没连上，正在按 T5 重试。",
                 _ => StatusMessage

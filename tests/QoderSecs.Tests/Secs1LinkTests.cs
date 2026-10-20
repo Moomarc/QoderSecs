@@ -13,6 +13,30 @@ namespace QoderSecs.Tests;
 [TestClass]
 public sealed class Secs1LinkTests
 {
+    /// <summary>串口那头没了（对端关端口或 USB 转接头被拔）要把阶段改成「对方断开」，不能一直挂在「在线」。</summary>
+    [TestMethod]
+    public async Task StreamEndingMarksTheLinkAsPeerLost()
+    {
+        var (hostStream, _) = PipeStream.CreatePair();
+        var directory = NewSessionDirectory();
+        try
+        {
+            await using var host = new Secs1Link(Session(directory)) { StreamFactory = _ => hostStream };
+            host.Connect(Profile(isEquipment: false));
+            await WaitForAsync(() => host.Phase == LinkPhase.Online, "没上线");
+
+            hostStream.DeliverEnd();
+
+            await WaitForAsync(() => host.Phase == LinkPhase.PeerLost, "线路结束后没报对方断开");
+            var detail = await ReadDetailLogAsync(directory);
+            StringAssert.Contains(detail, "串口不再有数据");
+        }
+        finally
+        {
+            DeleteQuietly(directory);
+        }
+    }
+
     [TestMethod]
     public async Task AutoReplyComesBackOverTheLineAndBothSidesAreRecorded()
     {

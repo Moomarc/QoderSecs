@@ -1,4 +1,5 @@
 using System.IO.Ports;
+using System.Threading.Channels;
 using QoderSecs.Core.Messages;
 using QoderSecs.Core.Profiles;
 using Secs4Net;
@@ -431,6 +432,16 @@ public sealed class Secs1Link : IAsyncDisposable, ISecsTransportLink
         }
         catch (OperationCanceledException)
         {
+        }
+        catch (ChannelClosedException)
+        {
+            // 线路自己结束了（对端把串口关了、USB 转接头被拔掉），不是本端在断开。
+            // 不把阶段改过来，界面会一直显示「在线」，下一次发送才莫名其妙地失败。
+            if (!cancellation.IsCancellationRequested)
+            {
+                _session.Log?.EnqueueDetail("串口不再有数据：对端已断开或端口被拔掉。");
+                _session.SetPhase(LinkPhase.PeerLost);
+            }
         }
         catch (ObjectDisposedException)
         {
