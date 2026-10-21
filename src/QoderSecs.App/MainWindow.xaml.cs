@@ -7,6 +7,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using QoderSecs.App.ViewModels;
 using QoderSecs.Core.Connection;
 using QoderSecs.Core.Messages;
@@ -233,6 +234,19 @@ public partial class MainWindow : Window
             return;
         }
 
+        // 行内编辑的文本框不收换行，回车冒泡到这里：收框、把 B 类负数转掉，
+        // 焦点交给整棵树，接着按 F2 / Delete 都不用再点一下。
+        if (e.Key == Key.Enter && viewModel.EndStructureEdit())
+        {
+            if (sender is TreeView treeView)
+            {
+                treeView.Focus();
+            }
+
+            e.Handled = true;
+            return;
+        }
+
         // 就地编辑的输入框里 Ctrl+C / Ctrl+V 是复制粘贴文本，不能抢成节点的复制粘贴。
         if (e.OriginalSource is not TextBox && e.KeyboardDevice.Modifiers.HasFlag(ModifierKeys.Control))
         {
@@ -313,7 +327,8 @@ public partial class MainWindow : Window
     /// <summary>
     /// 按下去的位置不在正在编辑那一行里面，就把行内编辑收掉。
     /// 树的空白处、工具栏、别的页签都算「行外」；右键菜单在自己的弹出窗口里，走不到这一条，
-    /// 不需要在这里放过它。名称和值是边敲边写的，收框不用提交，也不回滚。
+    /// 不需要在这里放过它。名称和值是边敲边写的，但 B 类的负数要等收框才换成十六进制。
+    /// 消息头那几个框是失焦才写库的，点空白处不会移走焦点，所以这里顺手提交一次。
     /// 这里不 Handled，选中、展开和起拖照旧。
     /// </summary>
     private void WindowPreviewMouseDown(object sender, MouseButtonEventArgs e)
@@ -335,6 +350,48 @@ public partial class MainWindow : Window
         }
 
         viewModel.EndStructureEdit();
+        CommitPendingTextInput();
+    }
+
+    /// <summary>
+    /// 把当前文本框里还没失焦的值写回绑定。点在同一个框里是在挪光标，不能打断；
+    /// 写回之后再交掉键盘焦点，界面上那个框就真正结束编辑了。
+    /// </summary>
+    private void CommitPendingTextInput()
+    {
+        if (Keyboard.FocusedElement is not TextBox textBox || textBox.IsMouseOver)
+        {
+            return;
+        }
+
+        var viewModel = DataContext as MainViewModel;
+        viewModel?.DeferMessageListRefresh();
+
+        textBox.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+        if (textBox.DataContext is StructureNodeViewModel node)
+        {
+            node.CommitValue();
+        }
+
+        Keyboard.ClearFocus();
+
+        if (viewModel is not null)
+        {
+            // 这次点击还在 PreviewMouseDown 里：等 ListBox 把选中处理完再重建左栏，
+            // 否则被点的行会在选中落地之前被换掉，点击就丢了。
+            Dispatcher.BeginInvoke(
+                DispatcherPriority.Input,
+                new Action(viewModel.FlushDeferredMessageListRefresh));
+        }
+    }
+
+    /// <summary>结构值框失焦时收掉 B 类负数，Tab、点工具栏、切到别的程序都走这一条。</summary>
+    private void StructureValueLostFocus(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: StructureNodeViewModel node })
+        {
+            node.CommitValue();
+        }
     }
 
     // ---------- 结构树拖动：搬过去，或者留一份、放下去的是副本 ----------

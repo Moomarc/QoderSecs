@@ -17,6 +17,9 @@ using QoderSecs.Core.Profiles;
 
 namespace QoderSecs.App.ViewModels;
 
+/// <summary>传输方式下拉框的一行。显示文字和枚举分开，界面上写「SECS I」，代码里仍是 TransportKind.Secs1。</summary>
+public sealed record TransportOption(TransportKind Kind, string Display);
+
 public sealed class MainViewModel : ObservableObject, IDisposable
 {
     /// <summary>详情区一次最多灌这么多字符，再多 TextBox 就画不动了；剩下的指路到 sml.log。</summary>
@@ -75,7 +78,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _pasteSmlText = string.Empty;
     private bool _loadingMessageEditor;
     private bool _refreshingMessages;
+    private bool _deferMessageListRefresh;
+    private int? _deferredMessageIndex;
     private string _messageName = string.Empty;
+    private string _messageDescription = string.Empty;
     private string _streamText = string.Empty;
     private string _functionText = string.Empty;
     private bool _messageWBit;
@@ -165,7 +171,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public IReadOnlyList<ConnectionMode> ConnectionModes { get; } = Enum.GetValues<ConnectionMode>();
 
-    public IReadOnlyList<TransportKind> Transports { get; } = Enum.GetValues<TransportKind>();
+    public IReadOnlyList<TransportOption> TransportOptions { get; } =
+    [
+        new(TransportKind.Hsms, "HSMS"),
+        new(TransportKind.Secs1, "SECS I")
+    ];
 
     public IReadOnlyList<SerialParity> SerialParities { get; } = Enum.GetValues<SerialParity>();
 
@@ -759,6 +769,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    public string MessageDescription
+    {
+        get => _messageDescription;
+        set
+        {
+            if (SetProperty(ref _messageDescription, value) && !_loadingMessageEditor)
+            {
+                CommitDescription();
+            }
+        }
+    }
+
     public string StreamText
     {
         get => _streamText;
@@ -1177,11 +1199,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             CheckFileExists = true
         };
 
-        // 这次会话还没导入过东西时，把对话框停在样本库目录（启动时从程序里解出来的那份），
-        // 用户不用自己去 exe 旁边翻。导入过了就按系统记住的位置走，别每次都跳回来。
+        // 这次会话还没导入过东西时，把对话框停在样本库所在的数据目录
+        // （启动时从程序里解出来的那份和 settings.json 并排）。
+        // 导入过了就按系统记住的位置走，别每次都跳回来。
         if (_libraryPath.Length == 0)
         {
-            var samples = Path.Combine(AppContext.BaseDirectory, AppDataPaths.SampleSubdirectoryName);
+            var samples = new AppDataPaths(AppContext.BaseDirectory).SampleDirectory;
             if (Directory.Exists(samples))
             {
                 dialog.InitialDirectory = samples;
@@ -1854,17 +1877,20 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// 把行内编辑收掉。名称和值是边敲边写进 XML 的，这里没有要提交的东西，只把「正在编辑」
     /// 这个状态交出去。点到正在编辑那一行以外（树的空白处、工具栏、别的页签）走这一条——
     /// 之前只有「选中挪到别的行」和「整棵树重建」两条路会收框，点空白处不改选中，
-    /// 那个框就一直开着。
+    /// 那个框就一直开着。行内按回车也走这一条，返回值让调用方知道确实是收了一个框。
     /// </summary>
-    internal void EndStructureEdit()
+    internal bool EndStructureEdit()
     {
         if (_editingNode is not { } editing)
         {
-            return;
+            return false;
         }
 
+        // B 类的负数到这一下才转十六进制：逐字输入时转换会把刚敲的 '-' 当成完整值。
+        editing.CommitValue();
         editing.IsEditing = false;
         _editingNode = null;
+        return true;
     }
 
     /// <summary>
@@ -1972,6 +1998,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             var entry = SelectedMessage;
             MessageName = entry?.Name ?? string.Empty;
+            MessageDescription = entry?.Description ?? string.Empty;
             StreamText = entry?.Stream.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
             FunctionText = entry?.Function.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
             MessageWBit = entry?.WBit ?? false;
@@ -2018,6 +2045,29 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             Fail($"改名失败：{exception.Message}");
             SyncMessageEditor();
         }
+    }
+
+    private void CommitDescription()
+    {
+        var entry = SelectedMessage;
+        if (entry is null)
+        {
+            return;
+        }
+
+        var description = MessageDescription.Trim();
+        if (description == entry.Description)
+        {
+            // 只多了首尾空格：把框里的字改回存下来的那一份。
+            OnPropertyChanged(nameof(MessageDescription));
+            return;
+        }
+
+        var updated = _library.SetDescription(entry, description);
+        RefreshAfterMessageEdit(updated.Index);
+        StatusMessage = description.Length == 0
+            ? $"已清空 {updated.Signature} 的描述。"
+            : $"已更新 {updated.Signature} 的描述。";
     }
 
     /// <summary>
@@ -2092,11 +2142,41 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
+    /// 鼠标按下时提交消息头，提交原本会立刻重建左栏；重建发生在 ListBox 处理这次点击之前，
+    /// 被点的行会被换掉，点击就丢了。先把重建压到这次输入事件处理完之后再做。
+    /// </summary>
+    internal void DeferMessageListRefresh() => _deferMessageListRefresh = true;
+
+    /// <summary>把推迟的重建补上；没有待办就只把开关落回去。</summary>
+    internal void FlushDeferredMessageListRefresh()
+    {
+        _deferMessageListRefresh = false;
+        if (_deferredMessageIndex is not { } index)
+        {
+            return;
+        }
+
+        _deferredMessageIndex = null;
+        RefreshAfterMessageEditCore(index);
+    }
+
+    /// <summary>
     /// MessageEntry 是一次性快照，改完属性必须重建列表，左栏的名字和 SxFy 才会跟着变。
     /// 改名或改头可能让这条消息不再匹配搜索词——用户正盯着它编辑，
     /// 让它从列表里消失太莫名，所以清掉搜索词再找回来。
     /// </summary>
     private void RefreshAfterMessageEdit(int index)
+    {
+        if (_deferMessageListRefresh)
+        {
+            _deferredMessageIndex = index;
+            return;
+        }
+
+        RefreshAfterMessageEditCore(index);
+    }
+
+    private void RefreshAfterMessageEditCore(int index)
     {
         RefreshMessages();
         if (SelectedMessage is not null)

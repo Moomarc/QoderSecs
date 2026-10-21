@@ -66,6 +66,13 @@ public sealed class Secs1LinkTests
             Assert.AreEqual(outbound.SystemBytes, inbound.SystemBytes);
             Assert.AreEqual(RecordStatus.PairedSecondary, inbound.Status);
 
+            // 对端把回复写完才会把那条入站记录从 AwaitingReply 改成 Answered，
+            // 这个动作可能比本端收到 Secondary 晚一线，等一下再读记录。
+            await WaitForAsync(
+                () => eqp.Transcript.Records.Any(record =>
+                    record.Direction == SecsDirection.In
+                    && record.Status == RecordStatus.Answered),
+                "自动回复没记成已回答");
             var answered = eqp.Transcript.Records.Single(record => record.Direction == SecsDirection.In);
             Assert.AreEqual(RecordStatus.Answered, answered.Status);
             Assert.AreEqual("S1F1W", answered.Signature);
