@@ -563,14 +563,34 @@
                         <TextBlock Margin="0,0,8,0"
                                    Style="{StaticResource SectionTitleStyle}"
                                    Text="{Binding LibraryHeader}"
-                                   TextTrimming="CharacterEllipsis"
-                                   ToolTip="{Binding LibraryHeader}" />
+                                   TextTrimming="CharacterEllipsis" />
                     </DockPanel>
-                    <TextBox Grid.Row="1"
-                             Margin="10,0,10,8"
-                             AutomationProperties.Name="搜索消息"
-                             Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                             ToolTip="按名称过滤，或直接输入 SxFy，例如 S10F3" />
+                    <!-- 灰色引导：WPF 的 TextBox 没有占位符，只能叠一层只显文字、
+                         不吃鼠标的 TextBlock，空串时才露出来。 -->
+                    <Grid Grid.Row="1" Margin="10,0,10,8">
+                        <TextBox Margin="0"
+                                 AutomationProperties.Name="搜索消息"
+                                 Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="按名称过滤，或直接输入 SxFy，例如 S10F3" />
+                        <TextBlock Margin="9,0,9,0"
+                                   VerticalAlignment="Center"
+                                   FontSize="12"
+                                   Foreground="{StaticResource MutedBrush}"
+                                   IsHitTestVisible="False"
+                                   Text="按名称或 SxFy 搜索，S10F3 / 10F3 均可"
+                                   TextTrimming="CharacterEllipsis">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding SearchText}" Value="">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
                     <ListBox x:Name="MessageList"
                              Grid.Row="2"
                              Margin="6,0,6,6"
