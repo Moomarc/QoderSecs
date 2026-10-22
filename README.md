@@ -78,6 +78,7 @@ src/
 └─ QoderSecs.App/     WPF 界面与 ViewModel
 tests/
 └─ QoderSecs.Tests/   单元测试、契约测试和 HSMS 回环集成测试
+release/             单文件发布产物，唯一发布落点（不进版本库）
 ```
 
 Host 和 Equipment 是同一套代码，角色只是配置里的一个字段。
@@ -93,6 +94,8 @@ dotnet publish src/QoderSecs.App/QoderSecs.App.csproj \
   --self-contained false \
   -p:PublishSingleFile=true
 ```
+
+发布产物固定落在仓库根的 `release\`（`PublishDir` 写在 csproj 里），不要再 `-o` 到 `artifacts\` 或 `bin\...\publish`。`src\...\bin\Release\` 只是编译缓存，不是可分发版本；发布前先关掉正在运行的实例。
 
 第一次启动时，程序会在 `QoderSecsData/` 里解出一份 `common-commands.sxml`，`settings.json` 和 `logs/` 也在同一个目录里，所以 exe 所在目录必须可写。解出来的样本只是普通文件，改它、删它、换成自己的都不受影响。启动后消息库是空的，样本不自动加载，要用的自己导入或拖进左栏。
 
