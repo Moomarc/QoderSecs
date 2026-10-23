@@ -715,7 +715,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string LibraryHeader
     {
         // 只报条数：左栏被右侧两个按钮挤得只剩一百多像素，
-        // 带上文件名就会被截成半截，还不如不显示（2026-10-22 用户定）。
+        // 带上文件名就会被截成半截，还不如不显示。
         get => $"消息库（{_library.Messages.Count} 条）";
     }
 
