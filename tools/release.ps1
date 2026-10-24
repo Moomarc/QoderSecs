@@ -9,7 +9,9 @@
 
     The public worktree must be clean and identical to origin/main. The script
     builds, runs all tests, publishes the framework-dependent single-file exe,
-    creates an annotated tag, pushes the tag, and uploads the exe with gh.
+    mirrors the exe and symbols into the private workspace's release folder for
+    local testing, creates an annotated tag, pushes the tag, and uploads the
+    exe with gh.
 
 .PARAMETER Version
     Release tag, for example v1.4.0.
@@ -24,7 +26,8 @@
     Release title. Defaults to <Version>-net8-win64.
 
 .PARAMETER DryRun
-    Build, test and publish, print the release details, do not tag or upload.
+    Build, test and publish, mirror the local release, print the release details,
+    do not tag or upload.
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File tools\release.ps1 -Version v1.4.0 -DryRun
@@ -88,8 +91,10 @@ if ($LASTEXITCODE -ne 0) {
     Fail 'gh is not logged in. Run: gh auth login --hostname github.com --git-protocol ssh --web'
 }
 
-$publicRoot = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'QoderSecs-Public'
+$privateRoot = Split-Path -Parent $PSScriptRoot
+$publicRoot = Join-Path (Split-Path -Parent $privateRoot) 'QoderSecs-Public'
 if (-not (Test-Path $publicRoot)) { Fail "Public repository not found: $publicRoot" }
+$localRelease = Join-Path $privateRoot 'release'
 
 if ($NotesFile) {
     $NotesFile = (Resolve-Path $NotesFile).Path
@@ -126,11 +131,31 @@ if ($LASTEXITCODE -ne 0) { Fail 'Tests failed.' }
 dotnet publish src/QoderSecs.App/QoderSecs.App.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true
 if ($LASTEXITCODE -ne 0) { Fail 'Publish failed.' }
 
-$exe = Join-Path $publicRoot 'release\QoderSecs.App.exe'
+$publicRelease = Join-Path $publicRoot 'release'
+$exe = Join-Path $publicRelease 'QoderSecs.App.exe'
 if (-not (Test-Path $exe)) { Fail "Publish output missing: $exe" }
 
 $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
 $size = (Get-Item $exe).Length
+
+# The public build is the one we upload; mirror the same bytes into the private
+# workspace so the exe the user double-clicks for local testing is never stale.
+$localExe = Join-Path $localRelease 'QoderSecs.App.exe'
+try {
+    New-Item -ItemType Directory -Force -Path $localRelease | Out-Null
+    Copy-Item -Path $exe -Destination $localExe -Force -ErrorAction Stop
+    foreach ($pdbName in @('QoderSecs.App.pdb', 'QoderSecs.Core.pdb')) {
+        $pdb = Join-Path $publicRelease $pdbName
+        if (Test-Path $pdb) {
+            Copy-Item -Path $pdb -Destination (Join-Path $localRelease $pdbName) -Force -ErrorAction Stop
+        }
+    }
+} catch {
+    Fail "Local release copy failed (close the running QoderSecs.App.exe and retry): $($_.Exception.Message)"
+}
+$localHash = (Get-FileHash $localExe -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($localHash -ne $hash) { Fail 'Local release copy does not match the published artifact.' }
+Write-Host "Local release updated: $localExe"
 
 if (-not $Notes) {
     $Notes = "Framework-dependent single-file exe (win-x64). Requires .NET 8 Windows Desktop Runtime.`n`nSHA256: $hash`nSize: $size bytes"
@@ -140,6 +165,7 @@ if ($DryRun) {
     Write-Host 'Dry run OK.'
     Write-Host "  tag:     $Version"
     Write-Host "  exe:     $exe"
+    Write-Host "  local:   $localExe"
     Write-Host "  sha256:  $hash"
     Write-Host "  size:    $size bytes"
     Write-Host "  release: gh release create $Version <exe> --repo Moomarc/QoderSecs --title $Title"
