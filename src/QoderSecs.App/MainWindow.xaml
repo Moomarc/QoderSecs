@@ -775,12 +775,21 @@
             </Setter>
         </Style>
 
-        <!-- 提示条：默认那种灰底黑边在浅色界面上很扎眼，换成白卡片细描边。 -->
+        <!-- 提示条：默认那种灰底黑边在浅色界面上很扎眼，换成白卡片细描边。
+             内容必须换行：日志目录是整条绝对路径，不换行时超出 MaxWidth 的
+             session 后缀会被裁掉，恰好是最有用的一段。 -->
         <Style TargetType="ToolTip">
             <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="Padding" Value="9,6" />
             <Setter Property="MaxWidth" Value="460" />
+            <Setter Property="ContentTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ToolTip">
@@ -2430,8 +2439,22 @@
                                                  AutomationProperties.Name="通信记录筛选"
                                                  FontSize="12"
                                                  KeyDown="RecordFilterKeyDown"
-                                                 Text="{Binding RecordFilterText, UpdateSourceTrigger=PropertyChanged}"
-                                                 ToolTip="输入 S6F11、6 11，或只写 S6 / 6，回车筛选；Esc 取消筛选" />
+                                                 Text="{Binding RecordFilterText, UpdateSourceTrigger=PropertyChanged}">
+                                            <TextBox.Style>
+                                                <!-- 写法被回车拒绝时就地描红，提示条也换成错误文案；
+                                                     状态栏在最底下，光靠它用户得把视线挪出输入区。 -->
+                                                <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+                                                    <Setter Property="ToolTip"
+                                                            Value="输入 S6F11、6 11，或只写 S6 / 6，回车筛选；Esc 取消筛选" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding RecordFilterHasError}" Value="True">
+                                                            <Setter Property="BorderBrush" Value="{StaticResource DangerBrush}" />
+                                                            <Setter Property="ToolTip" Value="筛选写法不对，例如 S6 或 S6F11。" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBox.Style>
+                                        </TextBox>
                                         <TextBlock Margin="9,0,8,0"
                                                    VerticalAlignment="Center"
                                                    FontSize="12"
@@ -2643,10 +2666,17 @@
                         </Grid>
                     </Grid>
                 </Border>
+                <!-- 两个方向都 Stretch 时 ResizeDirection=Auto 会判成拖列，
+                     而这里只有一列，等于整条中缝点了没反应。必须显式写 Rows。 -->
                 <GridSplitter Grid.Row="1"
-                              VerticalAlignment="Stretch"
+                              AutomationProperties.AutomationId="RecordDetailSplitter"
+                              AutomationProperties.Name="调整通信记录与详情高度"
+                              Background="Transparent"
+                              Cursor="SizeNS"
                               HorizontalAlignment="Stretch"
-                              Background="Transparent" />
+                              ResizeBehavior="PreviousAndNext"
+                              ResizeDirection="Rows"
+                              VerticalAlignment="Stretch" />
                 <Border Grid.Row="2" Style="{StaticResource PanelStyle}">
                     <Grid>
                         <Grid.RowDefinitions>

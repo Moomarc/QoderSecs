@@ -52,6 +52,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private CommunicationRecord? _selectedRecord;
     private readonly ListCollectionView _recordsView;
     private string _recordFilterText = string.Empty;
+    private bool _recordFilterHasError;
     private int? _filterStream;
     private int? _filterFunction;
     private int _visibleRecordCount;
@@ -399,9 +400,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             if (SetProperty(ref _recordFilterText, value))
             {
+                // 一改字就把红框撤掉：红框只标记「刚才回车那一版写法不对」，
+                // 留着不放会让人以为新输入也还没生效。
+                RecordFilterHasError = false;
                 ApplyRecordFilterCommand.RaiseCanExecuteChanged();
             }
         }
+    }
+
+    /// <summary>筛选框刚被回车校验拒绝。视图据此描红并改提示条文案。</summary>
+    public bool RecordFilterHasError
+    {
+        get => _recordFilterHasError;
+        private set => SetProperty(ref _recordFilterHasError, value);
     }
 
     /// <summary>只给 Stream 的筛选（S6 / 6）时 Function 为 null，视图按「整个 Stream」过滤。</summary>
@@ -1214,10 +1225,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var text = RecordFilterText.Trim();
         if (!MessageLibrary.TryParseSignatureOrStream(text, out var stream, out var function))
         {
+            RecordFilterHasError = true;
             Fail("筛选写法不对，例如 S6 或 S6F11。");
             return;
         }
 
+        RecordFilterHasError = false;
         _filterStream = stream;
         _filterFunction = function;
         RecordFilterText = function is { } f ? $"S{stream}F{f}" : $"S{stream}";
@@ -1240,6 +1253,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private void ClearRecordFilter(bool announce)
     {
         var wasActive = IsRecordFilterActive;
+        RecordFilterHasError = false;
         _filterStream = null;
         _filterFunction = null;
         _recordsView.Filter = null;
