@@ -37,7 +37,7 @@
 - SML 页签可预览整条消息，也可以粘贴一条 SML 覆盖当前消息的头和结构。
 
 **数据字典**
-- 结构页把任意节点「存为条目」，字典页当素材库用。
+- 结构页把任意节点「存入字典」，字典页当素材库用。
 - 菜单：新增数据（选类型）、删除条目、复制、粘贴；条目内部可以就地改名称和值、加子项、删某一层，操作和结构页同一套。
 - 条目之间互不隶属；条目和消息之间是复制关系，改哪一边都不影响对方。
 - 从字典拖不进消息，跨段只能复制粘贴。
@@ -68,7 +68,7 @@
 - 文本框的显示上限（预览 256KB、详情一次 512KB）只是显示限制，超出部分指向 `sml.log`。
 
 **数据位置**
-- 都在 exe 旁的 `QoderSecsData/`：`settings.json`、`common-commands.sxml` 和 `logs/<配置 Id>/<时间_进程号>/`。
+- 都在 exe 旁的 `QoderSecsData/`：`settings.json`、`rich-set.sxml`、`raw-set.sxml` 和 `logs/<配置 Id>/<时间_进程号>/`。
 - 日志目录带进程号，多个实例不互相覆盖；参数文件共用一份，谁后保存谁生效。
 
 ## 项目结构
@@ -99,9 +99,11 @@ dotnet publish src/QoderSecs.App/QoderSecs.App.csproj \
 
 发布产物固定落在仓库根的 `release\`（`PublishDir` 写在 csproj 里），不要再 `-o` 到 `artifacts\` 或 `bin\...\publish`。`src\...\bin\Release\` 只是编译缓存，不是可分发版本；发布前先关掉正在运行的实例。
 
-第一次启动时，程序会在 `QoderSecsData/` 里解出一份 `common-commands.sxml`，`settings.json` 和 `logs/` 也在同一个目录里，所以 exe 所在目录必须可写。解出来的样本只是普通文件，改它、删它、换成自己的都不受影响。启动后消息库是空的，样本不自动加载，要用的自己导入或拖进左栏。
+第一次启动时，程序会在 `QoderSecsData/` 里解出 `rich-set.sxml` 和 `raw-set.sxml` 两份样本，`settings.json` 和 `logs/` 也在同一个目录里，所以 exe 所在目录必须可写。解出来的样本只是普通文件，改它、删它、换成自己的都不受影响。启动后消息库是空的，样本不自动加载，要用的自己导入或拖进左栏。
 
-`common-commands.sxml` 里是 29 条 GEM 常用命令的骨架：结构留着、变量名按标准填（`SVID`、`RPTID`、`CEID`、`CEED`、`RCMD`、`PPID`、`TID`、`MAP_XY`、`WAFER_MAP` 这些），数值一律空着，编号和取值按你手上那台机填。消息名不再带 `SxFy_` 前缀，SxFy 照旧单独存；每条都带中文 `Description`，左栏悬停就能看到。上下线（S1F15–S1F18）和日期时间（S2F31、S2F32）这几条也在里面。S12 上下图那两条（S12F9、S12F16）同样只给形状，图正文粘进去就能发。S10F3 的 TID 和 TEXT 在样本里留空，发之前先填，TID 一般写 `00`。数据字典不在样本里预置，要用在「数据字典」页自己加。
+`rich-set.sxml` 里是 29 条 GEM 常用命令的骨架：结构留着、变量名按标准填（`SVID`、`RPTID`、`CEID`、`CEED`、`RCMD`、`PPID`、`TID`、`MAP_XY`、`WAFER_MAP` 这些），数值一律空着，编号和取值按你手上那台机填。消息名不再带 `SxFy_` 前缀，SxFy 照旧单独存；每条都带中文 `Description`，左栏悬停就能看到。上下线（S1F15–S1F18）和日期时间（S2F31、S2F32）这几条也在里面。S12 上下图那两条（S12F9、S12F16）同样只给形状，图正文粘进去就能发。S10F3 的 TID 和 TEXT 在样本里留空，发之前先填，TID 一般写 `00`。数据字典不在样本里预置，要用在「数据字典」页自己加。
+
+`raw-set.sxml` 只留 S1F1/2、S1F13/14 四条：两条请求都配了自动回复，`MDLN`、`SOFTREV`、`COMMACK` 填着默认值，两边都导入这一份就能直接走完一轮，不用先改数据。
 
 本机测一对 HSMS 连接：开两个 exe 实例，一个填 Active、一个填 Passive，地址用 `127.0.0.1`，先点 Passive 那边再点 Active。程序只提供 `127.0.0.1` 的默认参数，不含任何真实设备信息。
 

@@ -146,6 +146,10 @@ public sealed class CommunicationRecord : INotifyPropertyChanged
 
     public string SystemBytesText => SystemBytes.ToString("X8");
 
+    /// <summary>行提示的完整文本。SystemBytes 不再占列，但值还得能查到；
+    /// 不在 XAML 里用 StringFormat 拼，那个写法在标记扩展里会被吞掉只剩裸值。</summary>
+    public string SystemBytesTooltip => $"SystemBytes {SystemBytesText}";
+
     public string TimeText => Timestamp.ToLocalTime().ToString("HH:mm:ss.fff");
 
     /// <summary>

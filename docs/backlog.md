@@ -125,3 +125,51 @@
 3. 要不要用修饰键区分两种手势（按住某键强制同级／强制子级）。
 
 代价：中。落点判定要从「哪一行」改成「哪一行的哪一段」，`DropPlacementOf` 要收一个显式的落点档，`DropWayOf`（搬还是复制）跟着它判；树的行模板要加插入线。拖动只能真鼠标手验，脚本给的是合成直线。
+
+## 需求十：元素支持描述（记于 2026-10-27，以后做）
+
+原话：「为元素添加"描述"属性。在secsexpress中,支持元素添加描述。在我的构想里.元素描述的编辑框很小。元素描述的展示很轻(灰色小字体),鼠标悬停可见.若描述为空,悬停也不可见。起到一个辅助识别含义的作用。」
+
+用户 2026-10-27 定：这次不做，以后再做。
+
+现状（2026-10-27 核对代码）：消息级 `Description` 已经有了——`MessageEntry.Description`、`MessageLibrary.SetDescription`，界面在中栏「描述」框编辑、左栏悬停显示。元素级（结构树节点、数据字典条目）没有任何读取、编辑或显示；SXML 里元素上的 `Description` 现在会不会原样导入导出、会不会在别的操作里被丢掉，都还没验。
+
+用户提供的 SecsExpress 元素描述格式（原样存这里备用）：
+
+```xml
+<SXML>
+    <DataDictionary>
+        <L Name="name1" Description="d1">
+            <U4 Name="name2" Description="d2">
+                <Value>0</Value>
+            </U4>
+        </L>
+        <L Name="name3" Description="d3">
+        </L>
+        <A Name="name4" Description="d4">
+            <Value>0000</Value>
+        </A>
+    </DataDictionary>
+    <MessageDictionary>
+        <Message Name="123" Description="">
+            <Stream>1</Stream>
+            <Function>1</Function>
+            <Structure/>
+        </Message>
+        <Message Name="123123" Description="adasdasd">
+            <Stream>1</Stream>
+            <Function>3</Function>
+            <WBit>1</WBit>
+            <Structure>
+                <L Name="name1" Description="d1">
+                    <U4 Name="name2" Description="d2">
+                        <Value>0</Value>
+                    </U4>
+                </L>
+            </Structure>
+        </Message>
+    </MessageDictionary>
+</SXML>
+```
+
+将来动手前要定的点（未决，别替用户选）：描述存在 SXML 元素属性还是程序自己的附加文件；编辑入口放哪（就地编辑那一行，还是底部属性区）；「编辑框很小」具体多宽；导出时怎么保证没改过的描述原样保留（SecsExpress 兼容是硬口径）。
