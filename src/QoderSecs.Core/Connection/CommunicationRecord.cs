@@ -133,7 +133,8 @@ public sealed class CommunicationRecord : INotifyPropertyChanged
         _ => _status.ToString()
     };
 
-    public string ElapsedText => ElapsedMilliseconds is { } ms ? $"{ms} ms" : string.Empty;
+    /// <summary>只给格子里填数字，单位在表头「耗时(ms)」上，列宽才收得下来。</summary>
+    public string ElapsedText => ElapsedMilliseconds is { } ms ? ms.ToString() : string.Empty;
 
     public string Signature => Header.Signature;
 

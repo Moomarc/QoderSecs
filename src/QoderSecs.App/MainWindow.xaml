@@ -81,6 +81,7 @@
             <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
+        <app:MinWidthToVisibilityConverter x:Key="MinWidthToVisibilityConverter" />
         <!-- 左缩进 10 = 输入框 9 内边距 + 1 边框：标签要和框里的文字同一条竖线，
              只看外框会显得标签比正文更靠左。横向并排的标签自己覆盖 Margin。 -->
         <Style x:Key="FieldLabelStyle" TargetType="TextBlock">
@@ -268,10 +269,10 @@
             </Setter>
         </Style>
 
-        <!-- 类型子菜单：15 种元素排成单列会拖到屏幕外，这里 3 列 × 5 行。
-             定宽 120 保证三列等宽，列内文字左对齐；弹层宽 366（360 + 左右内边距 4）。 -->
+        <!-- 类型子菜单：只写元素代号后一格 76 就够，15 个类型排 5 列 × 3 行。
+             定宽 76 保证五列等宽，列内文字左对齐；弹层宽 388（380 + 左右内边距 4）。 -->
         <ItemsPanelTemplate x:Key="TypeMenuPanelTemplate">
-            <WrapPanel Width="366" Orientation="Horizontal" />
+            <WrapPanel Width="380" Orientation="Horizontal" />
         </ItemsPanelTemplate>
 
         <!-- 顶栏那颗开着参数面板的开关按钮：按下态用浅强调底色，和主按钮区分开。 -->
@@ -579,7 +580,7 @@
 
         <!-- ============================ 菜单 ============================
              一套模板管住四种 Role：顶栏的「文件」是 TopLevelHeader，右键菜单里的行是
-             SubmenuItem，「添加子项 / 添加同级」那种带下级的行是 SubmenuHeader。
+             SubmenuItem，「+子项 / +同级」那种带下级的行是 SubmenuHeader。
              Role 触发器决定弹层往哪边开、要不要画右箭头，删掉的话子菜单就展不开了。 -->
         <Style x:Key="MenuRowStyle" TargetType="MenuItem">
             <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
@@ -665,7 +666,7 @@
                                 <Setter TargetName="Arrow" Property="Visibility" Value="Visible" />
                             </Trigger>
                             <!-- 没有快捷键的行要把它彻底拿掉：这个 TextBlock 留着 28 的左边距，
-                                 空着也占位，会把「U1 无符号整数」这类长标题截掉最后一个字。 -->
+                                 空着也占位，会在 76 宽的类型格里把 Boolean 挤出去。 -->
                             <Trigger Property="InputGestureText" Value="">
                                 <Setter TargetName="Gesture" Property="Visibility" Value="Collapsed" />
                             </Trigger>
@@ -689,9 +690,12 @@
              往前找——那会落到系统主题样式上（深色主题下菜单字是白的，落在白底上就看不见了）。 -->
         <Style TargetType="MenuItem" BasedOn="{StaticResource MenuRowStyle}" />
 
-        <!-- 类型选项网格：15 个类型排 3 列 × 5 行，单列那一长串会把弹层拉到屏幕外。 -->
+        <!-- 类型选项网格：15 个类型排 5 列 × 3 行，单列那一长串会把弹层拉到屏幕外。
+             一格 76×28，上下各留 1 的间距：行与行之间空 2px，悬停底色不会连成一片。 -->
         <Style x:Key="TypeSubmenuItemStyle" TargetType="MenuItem" BasedOn="{StaticResource MenuRowStyle}">
-            <Setter Property="Width" Value="120" />
+            <Setter Property="Width" Value="76" />
+            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="Margin" Value="0,1" />
             <!-- 外层操作栏压到 12 号，展开的类型网格仍按正文 13 号，不跟着变小。 -->
             <Setter Property="FontSize" Value="13" />
             <Setter Property="Padding" Value="10,0" />
@@ -1022,6 +1026,14 @@
             </Setter>
         </Style>
 
+        <!-- 数值型列：表头跟着单元格一起靠右，否则标题贴左、数字贴右，
+             中间空一大片，读起来像两列。 -->
+        <Style x:Key="RightAlignedColumnHeaderStyle"
+               TargetType="GridViewColumnHeader"
+               BasedOn="{StaticResource {x:Type GridViewColumnHeader}}">
+            <Setter Property="HorizontalContentAlignment" Value="Right" />
+        </Style>
+
         <!-- ============================ 滚动条 ============================
              没有箭头、没有凹槽，只有一根 6px 的圆角滑块。
              竖向和横向用两套模板：翻页按钮的命令方向不一样，共用一套会让横向条上下翻。 -->
@@ -1120,7 +1132,7 @@
              两个添加项按节点类型收掉：非列表元素加不了子项、根元素没有同级，
              留着只会让人点下去看状态栏报错。 -->
         <ContextMenu x:Key="NodeContextMenu">
-            <MenuItem Header="添加子项"
+            <MenuItem Header="+子项"
                       Visibility="{Binding AddChildVisibility}"
                       ItemsPanel="{StaticResource TypeMenuPanelTemplate}"
                       ItemsSource="{Binding Owner.ItemTypeOptions}">
@@ -1133,7 +1145,7 @@
                     </Style>
                 </MenuItem.ItemContainerStyle>
             </MenuItem>
-            <MenuItem Header="添加同级"
+            <MenuItem Header="+同级"
                       Visibility="{Binding AddSiblingVisibility}"
                       ItemsPanel="{StaticResource TypeMenuPanelTemplate}"
                       ItemsSource="{Binding Owner.ItemTypeOptions}">
@@ -2022,12 +2034,12 @@
                                     <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
                                 <StackPanel Margin="0,0,0,6" Orientation="Horizontal">
-                                    <app:TypePicker Text="添加子项"
+                                    <app:TypePicker Text="+子项"
                                                     ToggleStyle="{StaticResource TabToolbarButtonStyle}"
                                                     IsEnabled="{Binding HasAddChildTarget}"
                                                     ItemsSource="{Binding ItemTypeOptions}"
                                                     Command="{Binding AddChildCommand}" />
-                                    <app:TypePicker Text="添加同级"
+                                    <app:TypePicker Text="+同级"
                                                     ToggleStyle="{StaticResource TabToolbarButtonStyle}"
                                                     IsEnabled="{Binding HasAddSiblingTarget}"
                                                     ItemsSource="{Binding ItemTypeOptions}"
@@ -2424,13 +2436,18 @@
                                 Style="{StaticResource PanelHeaderBorderStyle}">
                             <DockPanel LastChildFill="True">
                                 <!-- 筛选和日志都塞在栏头这一行：表格上方的 36px 是唯一不占
-                                     记录可视高度的地方，再起一行工具栏会把十行压成九行。 -->
-                                <StackPanel DockPanel.Dock="Right"
-                                            VerticalAlignment="Center"
-                                            Orientation="Horizontal">
-                                    <Grid Width="108" Margin="0,0,2,0">
+                                     记录可视高度的地方，再起一行工具栏会把十行压成九行。
+                                     筛选框写成可收缩的星号列：窗口压到下限时先收它，
+                                     四个控件也不会挤掉或被裁。 -->
+                                <Grid DockPanel.Dock="Right" VerticalAlignment="Center">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" MinWidth="72" MaxWidth="108" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid>
                                         <TextBox x:Name="RecordFilterBox"
-                                                 Width="108"
                                                  Height="28"
                                                  MinHeight="0"
                                                  Margin="0"
@@ -2445,7 +2462,7 @@
                                                      状态栏在最底下，光靠它用户得把视线挪出输入区。 -->
                                                 <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
                                                     <Setter Property="ToolTip"
-                                                            Value="输入 S6F11、6 11，或只写 S6 / 6，回车筛选；Esc 取消筛选" />
+                                                            Value="S6F11、6 11 或 S6；回车同「筛选」" />
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding RecordFilterHasError}" Value="True">
                                                             <Setter Property="BorderBrush" Value="{StaticResource DangerBrush}" />
@@ -2474,47 +2491,62 @@
                                             </TextBlock.Style>
                                         </TextBlock>
                                     </Grid>
-                                    <!-- 取消入口只在筛选生效时出现，平时不占位置。 -->
-                                    <Button Width="24"
+                                    <!-- 筛选是这一组的主操作，给实心主色；取消是退路，用描边按钮。
+                                         两个命令自带 CanExecute：框空时「筛选」灰，没筛选时「取消」灰，
+                                         用户不用记 Enter / Esc 也知道该点哪。 -->
+                                    <Button Grid.Column="1"
                                             Height="28"
                                             MinHeight="0"
-                                            Margin="2,0,0,0"
-                                            Padding="0"
-                                            AutomationProperties.AutomationId="RecordFilterClear"
-                                            AutomationProperties.Name="取消筛选"
-                                            Command="{Binding ClearRecordFilterCommand}"
-                                            ToolTip="取消筛选">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource TabToolbarButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsRecordFilterActive}" Value="False">
-                                                        <Setter Property="Visibility" Value="Collapsed" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                        <TextBlock FontFamily="{StaticResource IconFontFamily}"
-                                                   FontSize="12"
-                                                   Foreground="{StaticResource MutedBrush}"
-                                                   Text="&#xE711;" />
-                                    </Button>
-                                    <Button Height="28"
+                                            Margin="6,0,0,0"
+                                            Padding="10,0"
+                                            AutomationProperties.AutomationId="RecordFilterApply"
+                                            AutomationProperties.Name="筛选"
+                                            Command="{Binding ApplyRecordFilterCommand}"
+                                            Content="筛选"
+                                            FontSize="12"
+                                            Style="{StaticResource PrimaryButtonStyle}"
+                                            ToolTip="只看匹配的 SxFy" />
+                                    <Button Grid.Column="2"
+                                            Height="28"
                                             MinHeight="0"
                                             Margin="6,0,0,0"
-                                            Padding="6,0"
+                                            Padding="10,0"
+                                            AutomationProperties.AutomationId="RecordFilterCancel"
+                                            AutomationProperties.Name="取消筛选"
+                                            Command="{Binding ClearRecordFilterCommand}"
+                                            Content="取消"
+                                            FontSize="12"
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            ToolTip="显示全部记录（Esc）" />
+                                    <!-- 和筛选组之间留 16：不加边框的「查看日志」贴着输入框时
+                                         会被读成筛选的一部分，有分隔才看得出一组是筛选、一组是工具。 -->
+                                    <Button Grid.Column="3"
+                                            Height="28"
+                                            MinHeight="0"
+                                            Margin="16,0,0,0"
+                                            Padding="10,0"
                                             AutomationProperties.AutomationId="ViewLogFolder"
                                             AutomationProperties.Name="查看日志"
                                             Command="{Binding OpenLogFolderCommand}"
                                             Content="查看日志"
-                                            Style="{StaticResource TabToolbarButtonStyle}"
+                                            FontSize="12"
+                                            Style="{StaticResource SecondaryButtonStyle}"
                                             ToolTip="{Binding LogFolderHint}"
                                             ToolTipService.ShowOnDisabled="True" />
-                                </StackPanel>
+                                </Grid>
+                                <!-- 栏头窄到放不下标题时（窗口压到下限）把标题收掉：
+                                     留半个字贴在按钮旁边比没有标题更像坏掉。 -->
                                 <TextBlock Margin="0,0,8,0"
-                                           Style="{StaticResource SectionTitleStyle}"
                                            Text="{Binding RecordsTitle}"
                                            TextTrimming="CharacterEllipsis"
-                                           ToolTip="{Binding RecordsTitle}" />
+                                           ToolTip="{Binding RecordsTitle}">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource SectionTitleStyle}">
+                                            <Setter Property="Visibility"
+                                                    Value="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=DockPanel}, Converter={StaticResource MinWidthToVisibilityConverter}, ConverterParameter=340}" />
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
                             </DockPanel>
                         </Border>
                         <Grid Grid.Row="1" Margin="0,2,0,0">
@@ -2584,9 +2616,9 @@
                                                 </DataTemplate>
                                             </GridViewColumn.CellTemplate>
                                         </GridViewColumn>
-                                        <!-- 消息列 200：默认窗宽下 "S2F41W NewMessage" 这种短名完整显示；
+                                        <!-- 消息列 216：默认窗宽下 "S2F41W NewMessage" 这种短名完整显示；
                                              名称才是这一行的重点，SxFy 用等宽、名称用正文半粗。 -->
-                                        <GridViewColumn Header="消息" Width="200">
+                                        <GridViewColumn Header="消息" Width="216">
                                             <GridViewColumn.CellTemplate>
                                                 <DataTemplate>
                                                     <!-- 不用 Run 拼两段字：带 TextTrimming 的多 Run TextBlock
@@ -2644,9 +2676,12 @@
                                                 </DataTemplate>
                                             </GridViewColumn.CellTemplate>
                                         </GridViewColumn>
-                                        <!-- 耗时列 84：T3 到点后是 "45005 ms"，56 时最后半个字
-                                             会被裁；T3 配成一天的极端值是 8 位数，84 才够。 -->
-                                        <GridViewColumn Header="耗时" Width="84">
+                                        <!-- 耗时列 68，单位只写在表头：每格重复 " ms" 白占 3 个字宽。
+                                             11.5 号 Cascadia Mono 一格 6.9，"86400000"（T3 配到
+                                             一天的极端值）是 8 位 55.2，加两侧内缩 12 正好收得下。 -->
+                                        <GridViewColumn Width="68"
+                                                        Header="耗时(ms)"
+                                                        HeaderContainerStyle="{StaticResource RightAlignedColumnHeaderStyle}">
                                             <GridViewColumn.CellTemplate>
                                                 <DataTemplate>
                                                     <TextBlock HorizontalAlignment="Stretch"
@@ -2674,6 +2709,7 @@
                               Background="Transparent"
                               Cursor="SizeNS"
                               HorizontalAlignment="Stretch"
+                              PreviewLostKeyboardFocus="RecordDetailSplitterPreviewLostKeyboardFocus"
                               ResizeBehavior="PreviousAndNext"
                               ResizeDirection="Rows"
                               VerticalAlignment="Stretch" />

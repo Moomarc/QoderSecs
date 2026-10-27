@@ -203,6 +203,18 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>
+    /// GridSplitter 失去键盘焦点时会撤销正在进行的拖动，把行高还原；
+    /// 通信中焦点被别处拿走就表现为"拖不动"。拖动期间把焦点锁在分栏条上。
+    /// </summary>
+    private void RecordDetailSplitterPreviewLostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (sender is UIElement { IsMouseCaptured: true })
+        {
+            e.Handled = true;
+        }
+    }
+
     /// <summary>WPF 的 TreeViewItem 右键不会自动选中，不补这一步右键菜单就会作用在旧选中项上。</summary>
     private void SelectNodeOnRightClick(object sender, MouseButtonEventArgs e)
     {
@@ -320,7 +332,7 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// 树自己的快捷键：Delete 直接删选中节点；F2 就地编辑选中那一行；Insert 打开选中节点的右键菜单，
-    /// 键盘用户从那里进「添加子项 / 添加同级」的类型二级菜单。
+    /// 键盘用户从那里进「+子项 / +同级」的类型二级菜单。
     /// Ctrl+C / Ctrl+V 在窗口那一层收，切了页签也照样能按。
     /// </summary>
     private void NodeTreePreviewKeyDown(object sender, KeyEventArgs e)

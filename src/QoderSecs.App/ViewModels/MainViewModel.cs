@@ -340,7 +340,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string StructureHint => SelectedMessage is null
         ? "选择或新建消息后编辑结构"
         : StructureRootItems.Count == 0
-            ? "无消息体；用「添加子项」添加根节点"
+            ? "无消息体；用「+子项」添加根节点"
             : string.Empty;
 
     /// <summary>
