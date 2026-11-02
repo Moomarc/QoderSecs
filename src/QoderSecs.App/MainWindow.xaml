@@ -1400,7 +1400,9 @@
                                   VerticalAlignment="Center"
                                   AutomationProperties.Name="节点值"
                                   ItemsSource="{Binding BooleanOptions}"
-                                  SelectedItem="{Binding EditValue}">
+                                  PreviewTextInput="BooleanComboTextInput"
+                                  SelectedItem="{Binding EditValue}"
+                                  ToolTip="下拉选，或直接按 0 / 1">
                             <ComboBox.Style>
                                 <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
                                     <Setter Property="Visibility" Value="Collapsed" />
@@ -2352,7 +2354,7 @@
                                                 <DataTrigger Binding="{Binding ShowsValueEditor}" Value="True">
                                                     <Setter Property="Visibility" Value="Visible" />
                                                 </DataTrigger>
-                                                <DataTrigger Binding="{Binding IsMultiLineValue}" Value="True">
+                                                <DataTrigger Binding="{Binding IsTallValueEditor}" Value="True">
                                                     <Setter Property="Height" Value="64" />
                                                     <Setter Property="VerticalContentAlignment" Value="Top" />
                                                 </DataTrigger>
@@ -2369,7 +2371,9 @@
                                           VerticalAlignment="Center"
                                           AutomationProperties.Name="节点值"
                                           ItemsSource="{Binding BooleanOptions}"
-                                          SelectedItem="{Binding EditValue}">
+                                          PreviewTextInput="BooleanComboTextInput"
+                                          SelectedItem="{Binding EditValue}"
+                                          ToolTip="下拉选，或直接按 0 / 1；0=False，1=True">
                                     <ComboBox.Style>
                                         <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
                                             <Setter Property="VerticalContentAlignment" Value="Center" />

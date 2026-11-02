@@ -510,6 +510,18 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
+    /// <summary>
+    /// Boolean 的下拉框不接受手输，但按 0 和 1 该有用：这里直接换成 False / True。
+    /// 别的键不拦，留着下拉自己的逐项检索。
+    /// </summary>
+    private void BooleanComboTextInput(object sender, TextCompositionEventArgs e)
+    {
+        if (sender is ComboBox { DataContext: StructureNodeViewModel node } && node.TryApplyBooleanKey(e.Text))
+        {
+            e.Handled = true;
+        }
+    }
+
     // ---------- 大值：不进输入框，整段替换 ----------
 
     private static bool TryGetTextData(IDataObject data, out string text)
