@@ -484,6 +484,16 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>属性栏名称框失焦：去掉首尾空格并在状态栏说明存成了什么。回车靠移焦点走同一条。</summary>
+    private void StructureNameLostFocus(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: StructureNodeViewModel node }
+            && DataContext is MainViewModel viewModel)
+        {
+            viewModel.CommitNodeName(node);
+        }
+    }
+
     /// <summary>单行值框按回车就收框；A / J 的换行框要留给换行，不能抢。</summary>
     private void StructureValueKeyDown(object sender, KeyEventArgs e)
     {

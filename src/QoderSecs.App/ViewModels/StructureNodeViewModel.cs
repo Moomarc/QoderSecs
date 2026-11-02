@@ -290,6 +290,26 @@ public sealed class StructureNodeViewModel : ObservableObject
     }
 
     /// <summary>
+    /// 收框或失焦时去掉名字首尾的空格。不能放进 EditName 的 setter 逐字 trim：
+    /// 刚敲下的那个空格是下一个词的开头，逐字 trim 会把「A B」打成「AB」。
+    /// 返回 trim 之后的名字，没去成任何东西时返回 null，调用方据此决定要不要说一句话。
+    /// </summary>
+    public string? CommitName()
+    {
+        var stored = Node.Name ?? string.Empty;
+        var trimmed = stored.Trim();
+        if (trimmed.Length == stored.Length)
+        {
+            return null;
+        }
+
+        StructureEditor.SetName(Element, trimmed);
+        RefreshSnapshot();
+        Owner.OnStructureEdited(this);
+        return trimmed;
+    }
+
+    /// <summary>
     /// 整段替换值。给大值用：正文不经过输入框绑定，直接写进 XML，
     /// 免得 WPF 先把它塞进 TextBox 再排版。B 的 0x 前缀在这里就去掉，导出的 SXML 保持原格式。
     /// </summary>
