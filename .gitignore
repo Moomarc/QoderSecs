@@ -485,3 +485,9 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Agent 会话交接：治理产物，不进对外发布链
+交接.md
+
+# 用户送来的修改建议原件：里面的通信日志带真实产线 IP 与配方名，不进版本库
+QoderSECS修改建议.zip
