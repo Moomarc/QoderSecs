@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.Extensions.Options;
 using QoderSecs.Core.Messages;
 using QoderSecs.Core.Profiles;
@@ -48,6 +49,14 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
     private Task? _receiveTask;
     private SecsMessage? _inFlightMessage;
     private int? _inFlightSystemBytes;
+
+    // Secs4Net 3.1.0 拒收 DeviceId 不符的入站消息、回 S9F1，且不把那条回复交给等待中的发送；
+    // DeviceId 是只读属性，跟随对端只能改它的 backing field。版本一变这里就是 null。
+    private static readonly FieldInfo? PeerDeviceIdField = typeof(SecsGem).GetField(
+        "<DeviceId>k__BackingField",
+        BindingFlags.Instance | BindingFlags.NonPublic);
+
+    private bool _followFailureLogged;
 
     public TranscriptCorrelator Transcript => _session.Transcript;
 
@@ -539,6 +548,49 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
                     _inFlightSystemBytes = systemBytes;
                 }
             }
+
+            FollowPeerDeviceId(message);
+        }
+    }
+
+    /// <summary>
+    /// HSMS 下 DeviceId 不寻址，机台各填各的，所以本端跟随对端而不是拒收。
+    /// 对端的值只能从 Secs4Net 自动回出的那条 S9F1 正文里读：正文就是被拒消息的 10 字节报文头。
+    /// </summary>
+    private void FollowPeerDeviceId(SecsMessage message)
+    {
+        if (message is not { S: 9, F: 1, SecsItem.Format: SecsFormat.Binary }
+            || message.SecsItem.GetMemory<byte>() is not { Length: >= 10 } header)
+        {
+            return;
+        }
+
+        var peerDeviceId = (ushort)(((header.Span[0] & 0x7F) << 8) | header.Span[1]);
+
+        lock (_gate)
+        {
+            if (_gem is null || peerDeviceId == _gem.DeviceId)
+            {
+                return;
+            }
+
+            if (PeerDeviceIdField is null)
+            {
+                if (!_followFailureLogged)
+                {
+                    _followFailureLogged = true;
+                    Log?.EnqueueDetail(
+                        $"对端 DeviceId={peerDeviceId}，本端 {_gem.DeviceId}；当前 Secs4Net 版本不支持自动跟随，" +
+                        "请把连接参数里的 DeviceId 改成对端的值。");
+                }
+
+                return;
+            }
+
+            var configured = _gem.DeviceId;
+            PeerDeviceIdField.SetValue(_gem, peerDeviceId);
+            Log?.EnqueueDetail(
+                $"对端 DeviceId={peerDeviceId}，本端原为 {configured}，已跟随对端；后续收发都用 {peerDeviceId}。");
         }
     }
 
