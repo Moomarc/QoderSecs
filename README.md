@@ -107,9 +107,9 @@ dotnet publish src/QoderSecs.App/QoderSecs.App.csproj \
 
 第一次启动时，程序会在 `QoderSecsData/` 里解出 `rich-set.sxml` 和 `raw-set.sxml` 两份样本，`settings.json` 和 `logs/` 也在同一个目录里，所以 exe 所在目录必须可写。解出来的样本只是普通文件，改它、删它、换成自己的都不受影响。启动后消息库是空的，样本不自动加载，要用的自己导入或拖进左栏。
 
-`rich-set.sxml` 里是 40 条 GEM 常用命令的骨架：结构留着、变量名按标准填（`SVID`、`RPTID`、`CEID`、`CEED`、`RCMD`、`PPID`、`TID`、`MAP_XY`、`WAFER_MAP` 这些），数值一律空着，编号和取值按你手上那台机填。消息名不再带 `SxFy_` 前缀，SxFy 照旧单独存；不写 `Description`——应答和回包属于常识。带 W 的请求都配好了 `AutoReply`，包括 S7F3/4、S7F5/6 和按 E5 配对的 S12F9→F10、S12F15→F16。S10F3 的 TID 和 TEXT 在样本里留空，发之前先填，TID 一般写 `00`。数据字典不在样本里预置，要用在「数据字典」页自己加。
+`rich-set.sxml` 里是 42 条 GEM 常用命令，结构和变量名按 SEMI E5 填（`SVID`、`RPTID`、`CEID`、`CEED`、`RCMD`、`PPID`、`TID`、`MID`、`IDTYP`、`STRP`、`BINLT`、`OBJID`、`ATTRID` 这些），数值也都填好了：应答码一律 `00`，编号给的是占位值（SVID/CEID/RPTID 用 `1`，PPID 用 `RECIPE01`，MID 用 `WAFER01`），改数字就能发，不用先搭结构。S2F41 拆成三条：`START`、`STOP`、`PP_SELECT`，各配自己的 S2F42。S12 只收 F5/6（发图许可握手）和 F15/16（要图／给图）；S14F1/2 是对象服务，样本按传 StripMap 填，`OBJTYPE`/`ATTRID` 的取值以机台 GEM 手册为准。消息名不带 `SxFy_` 前缀，SxFy 照旧单独存；不写 `Description`——应答和回包属于常识。带 W 的请求都配好了 `AutoReply`。数据字典不在样本里预置，要用在「数据字典」页自己加。
 
-`raw-set.sxml` 只有最常见的五对：S1F1/2、S1F13/14、S2F41/42、S5F1/2、S6F11/12。请求都配了自动回复，`MDLN`、`SOFTREV`、`COMMACK`、`RCMD`、`HCACK`、`ALCD`/`ALID`/`ALTX`、`DATAID`/`CEID`/`RPTID` 和各个 ACK 都填着默认值，两边都导入这一份就能直接走完一轮，不用先改数据。
+`raw-set.sxml` 是较小的子集，14 条：S1F1/2、S1F13/14、S2F41/42 的三条命令、S5F1/2、S6F11/12。默认值和 rich-set 一致，两边都导入这一份就能直接走完一轮，不用先改数据。
 
 本机测一对 HSMS 连接：开两个 exe 实例，一个填 Active、一个填 Passive，地址用 `127.0.0.1`，先点 Passive 那边再点 Active。程序只提供 `127.0.0.1` 的默认参数，不含任何真实设备信息。
 
