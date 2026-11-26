@@ -786,6 +786,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public void ShowStartupNotice(string notice) => StatusMessage = notice;
 
     /// <summary>
+    /// 大值整段替换后的回执。粘贴、拖放、按钮三条路共用这一句，
+    /// 各写一份就会有的报有的不报。
+    /// </summary>
+    public void ShowValueReplaced(string typeLabel, string source, int characterCount) =>
+        StatusMessage = $"已整段替换 {typeLabel} 节点的值（{source}，{characterCount:N0} 个字符）。";
+
+    /// <summary>
     /// 关窗口时程序要落盘再断开，这期间整窗是禁用的。
     /// 不写一句，用户看到的就是一秒钟的灰窗，和卡死分不出来。
     /// </summary>
