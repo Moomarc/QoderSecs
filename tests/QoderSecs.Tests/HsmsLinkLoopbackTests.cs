@@ -237,7 +237,7 @@ public sealed class HsmsLinkLoopbackTests
     }
 
     /// <summary>
-    /// 用户 2026-11-26 要求两份样本库都填成即用。这里拿新的 rich-set 走一遍新增和改过的命令：
+    /// 两份样本库都填成即用。这里拿新的 rich-set 走一遍新增和改过的命令：
     /// S2F41 三条、S12F5/6、S14F1/2，验证结构真能发出去、应答按 SystemBytes 配上、
     /// 应答码是填好的 00 而不是空。
     /// </summary>
@@ -1144,7 +1144,7 @@ public sealed class HsmsLinkLoopbackTests
         link.Profile is null ? throw new InvalidOperationException("尚未连接") : link.Profile.Port;
 
     /// <summary>
-    /// 两端都是本程序、DeviceId 各填各的（用户 2026-11-27 手工验的场景）。
+    /// 两端都是本程序、DeviceId 各填各的。
     /// Secs4Net 3.1.0 的校验写成 `S != 9 &amp;&amp; F != 1`，把所有 F=1 都豁免了，
     /// 所以 S1F1 请求不会被拒、被拒的是本端回出去的那条 S1F2——发 S9 的是收回复那一端，不是 Host。
     /// 那条回复被上游丢掉、不交给等待中的发送，所以首发不能挂满 T3，要立刻说明原因。

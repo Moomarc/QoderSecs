@@ -139,7 +139,7 @@ public sealed class SampleLibraryTests
     }
 
     /// <summary>
-    /// 用户 2026-11-26 定的口径：两份库都填成即用，导入后只改编号不改结构。
+    /// 两份库都填成即用，导入后只改编号不改结构。
     /// 应答码一律 00（「接受」），空着发出去对面解析不到结果。
     /// </summary>
     [TestMethod]
@@ -227,7 +227,7 @@ public sealed class SampleLibraryTests
 
     /// <summary>
     /// 无正文和 L:0 在 SECS-II 上是两回事，别混：S1F1/S7F19 只有报文头，
-    /// S1F13 的 Host 格式是空列表，S1F14 的 Host 格式是 L2{COMMACK, L0}（用户 2026-11-26 指定）。
+    /// S1F13 的 Host 格式是空列表，S1F14 的 Host 格式是 L2{COMMACK, L0}。
     /// </summary>
     [TestMethod]
     public void HeaderOnlyAndEmptyListMessagesAreNotConfused()

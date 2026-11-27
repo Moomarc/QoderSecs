@@ -10,7 +10,7 @@ namespace QoderSecs.Tests;
 /// SecsExpress 打不开样本，等于发布件是坏的——上一版就是这么翻车的，
 /// 真因是缺 <c>&lt;DataDictionary&gt;</c> 那一段，单变量对照件的实测结论记在 MessageLibrary 里。
 ///
-/// 两份都填成即用（用户 2026-11-26 定）：rich-set 是全量 GEM 常用命令，raw-set 是较小的子集
+/// 两份都填成即用：rich-set 是全量 GEM 常用命令，raw-set 是较小的子集
 /// （S1F1/2、S1F13/14、S2F41/42 三条命令、S5F1/2、S6F11/12），变量都带能直接发出去的默认值。
 /// S12 上下图那套带正文的素材留在 TestData/wafer-map.sxml，由 WaferMapTests 和回环测试盯，
 /// 不再随 exe 发出去。
