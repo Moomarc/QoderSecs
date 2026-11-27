@@ -1624,6 +1624,16 @@
                                 </StackPanel>
                             </WrapPanel>
 
+                            <!-- 跟随对端后才有这一行。参数框里始终是用户填的值，实际在用的值在这里说，
+                                 两个数都看得到。连接中参数是锁着的，所以这一行不跟着 IsEnabled 走。 -->
+                            <TextBlock AutomationProperties.AutomationId="DeviceIdFollowNote"
+                                       Margin="10,6,0,0"
+                                       FontSize="12"
+                                       Foreground="{StaticResource MutedBrush}"
+                                       TextWrapping="Wrap"
+                                       Text="{Binding DeviceIdFollowNote}"
+                                       Visibility="{Binding DeviceIdFollowNoteVisibility}" />
+
                             <!-- HSMS 那一套：网络四元组加 T5–T8 和 Linktest。 -->
                             <WrapPanel Margin="0,8,0,0"
                                        IsEnabled="{Binding AreParametersEditable}"

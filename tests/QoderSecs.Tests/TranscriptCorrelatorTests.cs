@@ -213,6 +213,30 @@ public sealed class TranscriptCorrelatorTests
         Assert.AreEqual("←", received.DirectionGlyph);
     }
 
+    /// <summary>
+    /// 回复被协议层丢弃时，配对已经发生过、待等表里没这条了，所以改的是那条发出记录本身。
+    /// 列里要看得见「回复被丢弃」，不能停在留空的「收到回复」。
+    /// </summary>
+    [TestMethod]
+    public void DiscardedReplyOverwritesThePairedStatusOnTheOutboundRecord()
+    {
+        var correlator = new TranscriptCorrelator();
+        var request = correlator.RecordOutbound(Header(1, 1, true), 0x40, "S1F1", T0);
+        correlator.RecordInbound(Header(1, 2, false), 0x40, "S1F2", T0.AddMilliseconds(12));
+        Assert.AreEqual(RecordStatus.SecondaryReceived, request.Status);
+
+        correlator.MarkReplyDiscarded(0x40);
+
+        Assert.AreEqual(RecordStatus.ReplyDiscarded, request.Status);
+        Assert.AreEqual("回复被丢弃", request.StatusColumnText);
+        StringAssert.Contains(request.RowTooltip, "回复被丢弃");
+
+        // 别的记录不受影响，SystemBytes 对不上时什么都不改。
+        var other = correlator.RecordOutbound(Header(1, 1, true), 0x41, "S1F1", T0);
+        correlator.MarkReplyDiscarded(0x99);
+        Assert.AreEqual(RecordStatus.AwaitingSecondary, other.Status);
+    }
+
     [TestMethod]
     public void ClearPendingForgetsWaitingRequestsButKeepsTheHistory()
     {

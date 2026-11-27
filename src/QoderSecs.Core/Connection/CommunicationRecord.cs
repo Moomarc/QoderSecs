@@ -132,6 +132,7 @@ public sealed class CommunicationRecord : INotifyPropertyChanged
         RecordStatus.OrphanSecondary => "无人等待的回复",
         RecordStatus.LinkClosed => "连接已断开",
         RecordStatus.WaitAbandoned => "已取消等待",
+        RecordStatus.ReplyDiscarded => "回复被丢弃",
         _ => _status.ToString()
     };
 

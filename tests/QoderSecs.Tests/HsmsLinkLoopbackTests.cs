@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
@@ -1141,6 +1142,81 @@ public sealed class HsmsLinkLoopbackTests
 
     private static int PortOf(HsmsLink link) =>
         link.Profile is null ? throw new InvalidOperationException("尚未连接") : link.Profile.Port;
+
+    /// <summary>
+    /// 两端都是本程序、DeviceId 各填各的（用户 2026-11-27 手工验的场景）。
+    /// Secs4Net 3.1.0 的校验写成 `S != 9 &amp;&amp; F != 1`，把所有 F=1 都豁免了，
+    /// 所以 S1F1 请求不会被拒、被拒的是本端回出去的那条 S1F2——发 S9 的是收回复那一端，不是 Host。
+    /// 那条回复被上游丢掉、不交给等待中的发送，所以首发不能挂满 T3，要立刻说明原因。
+    /// </summary>
+    [TestMethod]
+    public async Task DiscardedReplyEndsTheWaitAtOnceAndEffectiveDeviceIdIsReported()
+    {
+        var hostDirectory = NewSessionDirectory();
+        var equipmentDirectory = NewSessionDirectory();
+        try
+        {
+            var port = ReservePort();
+            await using var host = new HsmsLink
+            {
+                LibraryProvider = SampleLibrary,
+                SessionDirectoryFactory = _ => hostDirectory
+            };
+            await using var equipment = new HsmsLink
+            {
+                LibraryProvider = SampleLibrary,
+                SessionDirectoryFactory = _ => equipmentDirectory
+            };
+            host.Connect(Active(port) with { DeviceId = 11, T3Seconds = 30 });
+            equipment.Connect(Passive(port) with { DeviceId = 22, T3Seconds = 30 });
+            await WaitFor("两端就绪", () => host.Phase == LinkPhase.Online && equipment.Phase == LinkPhase.Online);
+
+            var stopwatch = Stopwatch.StartNew();
+            string outcome;
+            using (var request = new SecsMessage(1, 1, replyExpected: true))
+            {
+                outcome = await equipment.SendAsync(request);
+            }
+
+            stopwatch.Stop();
+            StringAssert.Contains(outcome, "回复被协议层丢弃");
+            StringAssert.Contains(outcome, "请重发");
+            Assert.IsLessThan(
+                10_000, stopwatch.ElapsedMilliseconds,
+                $"首发挂了 {stopwatch.ElapsedMilliseconds} ms，T3 是 30 秒，说明还在空等。");
+
+            var sent = equipment.Transcript.Records.Single(
+                record => record.Direction == SecsDirection.Out && record.Signature == "S1F1W");
+            Assert.AreEqual(
+                RecordStatus.ReplyDiscarded, sent.Status,
+                "回复被丢弃了，记录不能停在「收到回复」。");
+
+            // 配置里填的那个不动，实际在用的单独报一份，界面两个都要显示。
+            Assert.AreEqual(22, equipment.Profile!.DeviceId);
+            Assert.AreEqual(11, equipment.EffectiveDeviceId);
+            Assert.IsNull(host.EffectiveDeviceId, "Host 没拒过谁，不该报跟随。");
+
+            // 发 S9 的是收回复那一端。Host 只收到，不发出。
+            Assert.HasCount(1, equipment.Transcript.Records.Where(
+                record => record.Direction == SecsDirection.Out && record.Signature == "S9F1").ToList());
+            Assert.HasCount(0, host.Transcript.Records.Where(
+                record => record.Direction == SecsDirection.Out && record.Signature == "S9F1").ToList());
+
+            // 跟随之后重发就落定，不再出现 S9。
+            using (var retry = new SecsMessage(1, 1, replyExpected: true))
+            {
+                StringAssert.Contains(await equipment.SendAsync(retry), "收到 S1F2");
+            }
+
+            Assert.HasCount(1, equipment.Transcript.Records.Where(record => record.Signature == "S9F1").ToList());
+            StringAssert.Contains(await ReadDetailLogAsync(equipmentDirectory), "回复被丢弃 S1F1W");
+        }
+        finally
+        {
+            DeleteQuietly(hostDirectory);
+            DeleteQuietly(equipmentDirectory);
+        }
+    }
 
     /// <summary>样例库里 S1F1 配了 AutoReply 指向 S1F2_OnlineData，其余消息都没配。</summary>
     private static MessageLibrary SampleLibrary() => MessageLibrary.Load(
