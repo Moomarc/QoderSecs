@@ -84,6 +84,7 @@
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
         <app:MinWidthToVisibilityConverter x:Key="MinWidthToVisibilityConverter" />
+        <app:MessageDescriptionVisibilityConverter x:Key="MessageDescriptionVisibilityConverter" />
         <!-- 左缩进 10 = 输入框 9 内边距 + 1 边框：标签要和框里的文字同一条竖线，
              只看外框会显得标签比正文更靠左。横向并排的标签自己覆盖 Margin。 -->
         <Style x:Key="FieldLabelStyle" TargetType="TextBlock">
@@ -1506,6 +1507,7 @@
                               Grid.Column="2"
                               VerticalAlignment="Center"
                               IsChecked="{Binding IsConfigPanelOpen, Mode=TwoWay}"
+                              PreviewMouseLeftButtonDown="ConfigPanelTogglePreviewMouseLeftButtonDown"
                               Style="{StaticResource TopBarButtonStyle}"
                               Content="连接参数 ▾" />
 
@@ -2015,7 +2017,7 @@
                         <!-- 这一行的灰化条件各管各的：两个输入块跟着「有没有选中消息」走，
                              右边两个按钮不挂这条——取消等待自己的条件是「有没有等待可取消」，
                              整行一起灰会出现「消息在途、取消选中这条消息就再也点不动取消」。 -->
-                        <Grid Grid.Row="1" Margin="0,10,0,0">
+                        <Grid x:Name="MessageEditorActionsRow" Grid.Row="1" Margin="0,10,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
@@ -2051,7 +2053,20 @@
                                          AutomationProperties.Name="消息描述"
                                          KeyDown="CommitOnEnter"
                                          ToolTip="用途说明；显示在左栏悬停"
-                                         Text="{Binding MessageDescription, UpdateSourceTrigger=LostFocus}" />
+                                         Text="{Binding MessageDescription, UpdateSourceTrigger=LostFocus}">
+                                    <TextBox.Style>
+                                        <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+                                            <Setter Property="Visibility">
+                                                <Setter.Value>
+                                                    <MultiBinding Converter="{StaticResource MessageDescriptionVisibilityConverter}">
+                                                        <Binding ElementName="MessageEditorActionsRow" Path="ActualWidth" />
+                                                        <Binding Path="CancelSendVisibility" />
+                                                    </MultiBinding>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </TextBox.Style>
+                                </TextBox>
                             </StackPanel>
                             <!-- 带 W 的消息在途时发送按键必然变灰（一次只发一条），
                                  没有这个按钮的话等待只能靠 T3 到点，观感就是程序卡死。 -->
@@ -2699,7 +2714,7 @@
                                         </GridViewColumn>
                                         <!-- 消息列 216：默认窗宽下 "S2F41W NewMessage" 这种短名完整显示；
                                              名称才是这一行的重点，SxFy 用等宽、名称用正文半粗。 -->
-                                        <GridViewColumn Header="消息" Width="216">
+                                        <GridViewColumn x:Name="MessageColumn" Header="消息" Width="216">
                                             <GridViewColumn.CellTemplate>
                                                 <DataTemplate>
                                                     <!-- 不用 Run 拼两段字：带 TextTrimming 的多 Run TextBlock
@@ -2718,7 +2733,7 @@
                                                                    Margin="6,0,0,0"
                                                                    FontSize="13"
                                                                    FontWeight="SemiBold"
-                                                                   Text="{Binding Header.Name}"
+                                                                   Text="{Binding DisplayName}"
                                                                    TextTrimming="CharacterEllipsis" />
                                                     </Grid>
                                                 </DataTemplate>

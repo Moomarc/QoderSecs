@@ -78,6 +78,23 @@ public sealed class MessageLibraryQueryTests
     }
 
     [TestMethod]
+    public void FindName_UsesFirstNonEmptyNameForTheSignature()
+    {
+        var library = MessageLibrary.Load("""
+            <SXML>
+                <MessageDictionary>
+                    <Message Name=""><Stream>2</Stream><Function>41</Function><Structure/></Message>
+                    <Message Name="First"><Stream>2</Stream><Function>41</Function><Structure/></Message>
+                    <Message Name="Second"><Stream>2</Stream><Function>41</Function><Structure/></Message>
+                </MessageDictionary>
+            </SXML>
+            """);
+
+        Assert.AreEqual("First", library.FindName(2, 41));
+        Assert.IsNull(library.FindName(2, 42));
+    }
+
+    [TestMethod]
     public void Query_OnClearedLibraryReturnsNothing()
     {
         var library = Sample();

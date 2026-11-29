@@ -37,6 +37,8 @@ public partial class MainWindow : Window
         InitializeComponent();
 
         ConfigPanelPopup.CustomPopupPlacementCallback = PlaceConfigPanel;
+        RecordList.Loaded += (_, _) => UpdateMessageColumnWidth();
+        RecordList.SizeChanged += (_, _) => UpdateMessageColumnWidth();
 
         // Insert 键开菜单时临时改成贴着节点弹；关掉后恢复跟鼠标，
         // 否则右键菜单会跑到节点下面去，不像右键菜单。
@@ -82,6 +84,77 @@ public partial class MainWindow : Window
                 PopupPrimaryAxis.None),
             new CustomPopupPlacement(new Point(-shadowKeepOut, y), PopupPrimaryAxis.None)
         };
+    }
+
+    private void UpdateMessageColumnWidth()
+    {
+        const double fixedColumnsWidth = 96 + 40 + 112 + 68;
+        var viewportWidth = RecordList.ActualWidth;
+        if (FindVisualChild<ScrollViewer>(RecordList) is { } viewer
+            && viewer.ComputedVerticalScrollBarVisibility == Visibility.Visible)
+        {
+            viewportWidth -= SystemParameters.VerticalScrollBarWidth;
+        }
+
+        MessageColumn.Width = Math.Max(96, viewportWidth - fixedColumnsWidth);
+    }
+
+    private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T match)
+            {
+                return match;
+            }
+
+            if (FindVisualChild<T>(child) is { } nested)
+            {
+                return nested;
+            }
+        }
+
+        return null;
+    }
+
+    private void ConfigPanelTogglePreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!ConfigPanelPopup.IsOpen)
+        {
+            return;
+        }
+
+        // StaysOpen=True 后点触发键不再被 light-dismiss 抢先收起，这里看到的就是开着的
+        // 状态：手动收起并吃掉这次点击，免得 ToggleButton 鼠标抬起时又把它翻开。
+        if (DataContext is MainViewModel viewModel)
+        {
+            viewModel.IsConfigPanelOpen = false;
+        }
+        else
+        {
+            ConfigPanelPopup.IsOpen = false;
+        }
+
+        e.Handled = true;
+    }
+
+    private bool IsWithinConfigPanel(DependencyObject source)
+    {
+        if (ConfigPanelPopup.Child is not DependencyObject root)
+        {
+            return false;
+        }
+
+        for (DependencyObject? node = source; node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (ReferenceEquals(node, root))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -310,8 +383,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        // Esc 关连接参数弹层。它是 StaysOpen 的 Popup，WPF 不会自己收，
-        // 原先只有再点一次「连接参数」这一条关闭路径。
+        // Esc 关连接参数弹层；点窗外由 WindowPreviewMouseDown 收，触发键的再次点击在它的 Preview 里收。
         if (e.Key == Key.Escape && viewModel.IsConfigPanelOpen)
         {
             viewModel.IsConfigPanelOpen = false;
@@ -468,6 +540,17 @@ public partial class MainWindow : Window
         if (DataContext is not MainViewModel viewModel)
         {
             return;
+        }
+
+        // 弹层 StaysOpen=True，点窗外由这里收。触发键自己那颗交给它的 Preview；
+        // 弹层内部控件即便把点击路由回主窗口，也要按「在弹层子树里」放过，不能误关。
+        if (viewModel.IsConfigPanelOpen
+            && e.OriginalSource is DependencyObject clickSource
+            && !ReferenceEquals(clickSource, ConfigPanelToggle)
+            && !ConfigPanelToggle.IsAncestorOf(clickSource)
+            && !IsWithinConfigPanel(clickSource))
+        {
+            viewModel.IsConfigPanelOpen = false;
         }
 
         if (e.OriginalSource is Visual source)

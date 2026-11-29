@@ -35,6 +35,11 @@ public sealed class MessageLibrary
 
     public string Export() => _document.ToString(SaveOptions.DisableFormatting);
 
+    public string? FindName(int stream, int function) => Messages.FirstOrDefault(entry =>
+        entry.Stream == stream
+        && entry.Function == function
+        && !string.IsNullOrWhiteSpace(entry.Name))?.Name;
+
     public IReadOnlyList<MessageEntry> Query(string? search)
     {
         var sorted = Messages
