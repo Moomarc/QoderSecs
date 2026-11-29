@@ -1239,6 +1239,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         OnUiThread(() =>
         {
+            record.SetInferredName(_library.FindName(record.Header.Stream, record.Header.Function));
             Records.Add(record);
             if (RecordMatchesFilter(record))
             {
@@ -1247,6 +1248,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
             OnPropertyChanged(nameof(RecordsHint));
         });
+    }
+
+    private void RefreshRecordNames()
+    {
+        var names = new Dictionary<(int Stream, int Function), string>();
+        foreach (var entry in _library.Messages)
+        {
+            if (!string.IsNullOrWhiteSpace(entry.Name))
+            {
+                names.TryAdd((entry.Stream, entry.Function), entry.Name);
+            }
+        }
+
+        foreach (var record in Records)
+        {
+            record.SetInferredName(names.GetValueOrDefault((record.Header.Stream, record.Header.Function)));
+        }
     }
 
     /// <summary>
@@ -1479,6 +1497,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             var library = await LibraryFile.LoadAsync(path);
             _library = library;
             _libraryPath = path;
+            RefreshRecordNames();
             _searchText = string.Empty;
             OnPropertyChanged(nameof(SearchText));
             RefreshMessages();
@@ -1598,6 +1617,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         _library.Clear();
         _libraryPath = string.Empty;
+        RefreshRecordNames();
         RefreshMessages();
         RefreshDataEntries();
         RefreshEntryTree();
@@ -2492,6 +2512,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private void RefreshAfterMessageEditCore(int index)
     {
         RefreshMessages();
+        RefreshRecordNames();
         if (SelectedMessage is not null)
         {
             return;

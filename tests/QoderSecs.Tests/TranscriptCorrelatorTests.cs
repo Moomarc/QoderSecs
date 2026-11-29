@@ -300,6 +300,43 @@ public sealed class TranscriptCorrelatorTests
         Assert.AreEqual("收到", record.DirectionText);
     }
 
+    [TestMethod]
+    public void InferredNameUpdatesTheRowWithoutChangingTheWireHeader()
+    {
+        var correlator = new TranscriptCorrelator();
+        var record = correlator.RecordInbound(Header(2, 41, false), 0x0A, "S2F41", T0);
+        var changes = new List<string?>();
+        record.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+
+        record.SetInferredName("RemoteCommand");
+
+        Assert.AreEqual("S2F41 RemoteCommand", record.MessageText);
+        Assert.AreEqual("RemoteCommand", record.DisplayName);
+        Assert.IsNull(record.Header.Name);
+        Assert.IsTrue(record.HasInferredName);
+        StringAssert.Contains(record.RowTooltip, "名称按 SxFy 从本端消息库补全");
+        CollectionAssert.Contains(changes, nameof(CommunicationRecord.DisplayName));
+        CollectionAssert.Contains(changes, nameof(CommunicationRecord.MessageText));
+
+        record.SetInferredName(null);
+
+        Assert.AreEqual("S2F41", record.MessageText);
+        Assert.IsFalse(record.HasInferredName);
+    }
+
+    [TestMethod]
+    public void InferredNameNeverOverridesANameAlreadyOnTheWire()
+    {
+        var correlator = new TranscriptCorrelator();
+        var record = correlator.RecordInbound(Header(1, 2, false, "WireName"), 0x0B, "S1F2", T0);
+
+        record.SetInferredName("LocalName");
+
+        Assert.AreEqual("WireName", record.DisplayName);
+        Assert.IsFalse(record.HasInferredName);
+        Assert.AreEqual("S1F2 WireName", record.MessageText);
+    }
+
     /// <summary>断线时还挂着的记录要落到终态，不然界面上永远显示「等待回复」。</summary>
     [TestMethod]
     public void ClearPendingMarksTheStillWaitingRecordsAsLinkClosed()

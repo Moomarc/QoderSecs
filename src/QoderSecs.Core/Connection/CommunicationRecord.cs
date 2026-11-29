@@ -9,6 +9,8 @@ public sealed class CommunicationRecord : INotifyPropertyChanged
     private RecordStatus _status;
     private int? _elapsedMilliseconds;
     private int? _linkedSystemBytes;
+    private string? _displayName;
+    private bool _hasInferredName;
 
     public CommunicationRecord(
         SecsDirection direction,
@@ -24,6 +26,7 @@ public sealed class CommunicationRecord : INotifyPropertyChanged
         Timestamp = timestamp;
         Sml = sml;
         _status = status;
+        _displayName = header.Name;
     }
 
     public SecsDirection Direction { get; }
@@ -149,10 +152,35 @@ public sealed class CommunicationRecord : INotifyPropertyChanged
 
     public string Signature => Header.Signature;
 
+    public string? DisplayName => _displayName;
+
+    public bool HasInferredName => _hasInferredName;
+
+    public void SetInferredName(string? name)
+    {
+        if (!string.IsNullOrWhiteSpace(Header.Name))
+        {
+            return;
+        }
+
+        var inferred = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
+        if (_displayName == inferred && _hasInferredName == (inferred is not null))
+        {
+            return;
+        }
+
+        _displayName = inferred;
+        _hasInferredName = inferred is not null;
+        OnPropertyChanged(nameof(DisplayName));
+        OnPropertyChanged(nameof(HasInferredName));
+        OnPropertyChanged(nameof(MessageText));
+        OnPropertyChanged(nameof(RowTooltip));
+    }
+
     /// <summary>列表里「消息」那一列：没有名称时只显示 SxFy。</summary>
-    public string MessageText => string.IsNullOrWhiteSpace(Header.Name)
+    public string MessageText => string.IsNullOrWhiteSpace(_displayName)
         ? Signature
-        : $"{Signature} {Header.Name}";
+        : $"{Signature} {_displayName}";
 
     public string DirectionText => Direction == SecsDirection.Out ? "发出" : "收到";
 
@@ -166,7 +194,8 @@ public sealed class CommunicationRecord : INotifyPropertyChanged
     public string SystemBytesTooltip => $"SystemBytes {SystemBytesText}";
 
     /// <summary>状态列留空的那几种，全词只能在这里看到。</summary>
-    public string RowTooltip => $"{SystemBytesTooltip}  {StatusText}";
+    public string RowTooltip => $"{SystemBytesTooltip}  {StatusText}" +
+        (_hasInferredName ? "  名称按 SxFy 从本端消息库补全" : string.Empty);
 
     public string TimeText => Timestamp.ToLocalTime().ToString("HH:mm:ss.fff");
 

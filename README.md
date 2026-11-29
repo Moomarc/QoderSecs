@@ -1,104 +1,76 @@
 # QoderSecs
 
-自用的 SECS/GEM 模拟器，Windows 桌面版，界面只有中文。可以做 Host 去测真实机台的参数，也可以做 Equipment 来测 CIM 系统。
+自用的 SECS/GEM 模拟器，Windows 桌面版，界面为中文。可作为 Host 测试机台参数，也可作为 Equipment 测试 CIM；两种角色使用同一套核心代码。
 
-传输层现状：
+![QoderSecs 主界面](docs/design/screenshots/main-window.png)
 
-- **HSMS-SS（TCP）**：主要模式，也是默认模式，完整可用，日常在用的就是这条。
-- **SECS-I（串行块传输）**：串口、会话层和界面入口都已接上，界面上能选；块格式、ENQ/EOT/ACK/NAK 握手、多块拼消息、T1/T2/T4 都有自动化测试。只做点对点；控制块（SELECT、ENABLE 那一类）和多点共线没做。真串口上的时序还要接对端实测。
+## 获取与运行
 
-<p align="center">
-  <img src="docs/design/screenshots/main-window.png" alt="QoderSecs 主界面：左边消息库，中间消息编辑（结构 / SML 两个页签），右边通信记录和详情" width="860">
-</p>
+- 下载 [v1.6.0](https://github.com/Moomarc/QoderSecs/releases/tag/v1.6.0) 的 `QoderSecs.App.exe`。
+- 目标机需要 .NET 8 Windows Desktop Runtime（x64）；exe 为框架依赖单文件，不包含运行时。
+- exe 所在目录必须可写，配置、样本和日志都保存在旁边的 `QoderSecsData/`。
+- 一个进程运行一条连接；需要多条连接时打开多个实例。
 
-## 功能
+## 快速上手
 
-**连接**
-- 传输方式可选 `HSMS` 或 `SECS I`，默认 HSMS；选 SECS I 时参数区换成串口参数。
-- Role（Host / Equipment）和 Active / Passive 是两个独立设置。
-- HSMS 可填 IP、Port、Dev ID 和 T3/T5/T6/T7/T8；SECS I 可填串口号、波特率、数据位、校验、停止位、流控和 T1/T2/T4，两端参数要一致。改动自动落盘，连接期间锁定；参数弹层按 Esc 或再点一次「连接参数」收起。
-- 两端 Dev ID 填得不一样也能通：收到对端的 S9F1 后自动跟随对端的 DeviceId，之后收发都用它。参数框保留你填的值，旁边标出实际在用值，顶栏摘要同步；断开后回到填的值，不写回 `settings.json`。
-- 一个进程跑一条连接，要两条就开两个实例。
+1. 启动后消息库为空。导入 `.sxml`，或把 `.sxml` / `.xml` 拖到左栏；库非空时会先确认替换。
+2. 打开「连接参数」，选择 HSMS 或 SECS I，再设置 Role 和 Active/Passive。Role 与 Active/Passive 相互独立。
+3. 本机 HSMS 联调用两个实例：一个 Active、一个 Passive，地址填 `127.0.0.1`，端口一致；先连接 Passive，再连接 Active。
+4. 在左栏选消息，中栏编辑结构或直接粘贴 SML，检查无误后发送。带 W 的请求会等待回复，可取消等待或断开连接。
+5. 需要自动回复时，在目标 Primary 消息上选择 `AutoReply`。默认不开启，程序不内置回复规则。
 
-**消息库**
-- 导入导出 SecsExpress 的 `.sxml`；也可以把 `.sxml` / `.xml` 直接拖到左栏，库里已有消息时先确认再整体替换。
-- 以原始 XML 为权威数据，只局部改写编辑过的节点；DataDictionary、Maps、未知元素和属性、注释、消息顺序都保留。
-- 消息行的 SxFy 后面带 W 位记号：`W` 表示需要回复，`-` 表示不需要。
-- 搜索支持消息名、`S10F3`、`10 3`；消息按 SxFy 升序排列。
-- 消息名必须非空且不能重名；SxFy 可以重复——三条 `S2F41` 分别叫 START、STOP、PP_SELECT 是正常用法。
-- 消息头第二行把「消息描述」和自动回复、发送并成一行，描述框跟着栏子伸缩；按回车或点到空白处就保存。左栏鼠标停在消息上会显示描述，描述为空则不弹。
-- 条目可新建、复制、删除。复制出来的除名字外全部照抄，名字取「原名 Copy」，紧跟原条之后；删除前弹确认，并报出有几条自动回复指向它——删完这些引用一并置空。不做撤销。
+偶数 F 的消息是应答，必须作为某条 W 请求的回复并沿用请求的 SystemBytes；不要把它当普通消息单独发送。
 
-**结构编辑**
-- 树状编辑 L、A、B、Boolean、I1/I2/I4/I8、U1/U2/U4/U8、F4/F8。类型菜单和选择弹层只列这些代号，不写中文解释；15 格排成 3 行 5 列，Boolean 缩成 BOOL，色块和结构树同色，方向键可走；字典页的「新增数据」用同一套。
-- 数值和 Boolean 支持数组，`<I2> 0 0` 这种一个元素多个值可以直接编辑也能发出去；值框里多个值用空格分隔，存进 SXML 就是同一个 `<Value>` 里空格分开，和 SecsExpress 导出的写法一致。A、J、B 的 `[个数]` 是字节数，正文按一段对待。
-- B 类值可以照日志里的写法带 `0x`，提交时自动去掉（`0x00 0X1F 2A` → `00 1F 2A`）；填 `-1` 到 `-127` 之间的负数时按二补码换成两位十六进制（`-45` → `D3`），超出这个范围照旧算不合法。这些转换只在提交时做，打字过程中不动输入。
-- Boolean 认 `0` 和 `1`：值框里写、下拉框上直接按 0/1、粘贴的 SML 里用 0/1 都收，提交时统一换成 `False` / `True` 存进 SXML，发送时也一样。粘进来的 Boolean 写法（`true`、`TRUE`）同样顺手改成 SecsExpress 那种首字母大写。
-- A、J 的值框一行高；只有值里真带换行才给两行，在框里按回车当场长出来。
-- 「+子项」「+同级」、复制、粘贴、存入字典、删除都在工具栏；右键菜单里也有，Insert 就地打开这个菜单。Delete 删除、F2 或在那一行双击改名和值（焦点先进值框，名称框在它左边），边敲边校验，按回车、点到别的行或点到空白处都收框并保存。名字首尾的空格在收框时去掉，中间的空格照留。
-- 「结构描述」在底部属性栏里、和元素名称同一行编辑，框跟着栏子伸缩、最宽 180；不显示在树行上，鼠标停在元素上才看得到，没写描述就不弹。描述按元素写进 SXML，不参与发送。
-- 节点可以复制粘贴，也可以拖动：结构页里拖动是搬动，字典页里拖进别的条目放下去的是副本、原来那一条不动（条目互不隶属），顶层条目之间拖动是排队。值不合法时标红并禁止发送。
-- SML 页签可预览整条消息，也可以粘贴一条 SML 覆盖当前消息的头和结构。
+## 功能概览
 
-**数据字典**
-- 结构页把任意节点「存入字典」，字典页当素材库用。
-- 菜单：新增数据（选类型）、删除条目、复制、粘贴；条目内部可以就地改名称和值、加子项、删某一层，操作和结构页同一套。选中哪一层，底部那条属性栏就改哪一层——和结构页共用，不再单给字典一条。
-- 条目之间互不隶属；条目和消息之间是复制关系，改哪一边都不影响对方。
-- 从字典拖不进消息，跨段只能复制粘贴。
+| 模块 | 能力 |
+|---|---|
+| 连接 | HSMS-SS（TCP）与 SECS-I 点对点；Host/Equipment、Active/Passive 独立配置；DeviceId 不一致时跟随对端 S9F1 |
+| 消息库 | SecsExpress SXML 导入导出；保留 Maps、DataDictionary、未知节点、注释和消息顺序；支持搜索、复制、删除 |
+| 结构编辑 | L、A、B、Boolean、整数、浮点及数组；类型菜单、右键、复制粘贴、拖动、数据字典和就地校验 |
+| 收发配对 | SystemBytes 严格配对；T3 超时、迟到回复、无人等待应答、取消等待和断线均有明确状态 |
+| 自动回复 | 只使用消息库的 `AutoReply` 字段，按消息名精确引用；可检查断指、自引用和重名问题 |
+| 记录与日志 | 方向箭头、S+F 筛选、按 SxFy 补显示名、分栏详情；`sml.log` 与 `detail.log` 可按 seq 对照 |
+| 大消息 | 不设 4KB 应用层上限；长值折叠、整段替换、异步日志；1MB / 10MB B 数据收发不阻塞界面 |
 
-**收发与配对**
-- W-bit 请求的 Secondary 严格按 SystemBytes 配对，不按 SxFy 或到达时间猜。
-- T3 超时明确显示；超时后才到的回复标成迟到回复；没有人等待的 Secondary 明确报出来。
-- 回复被协议层丢弃（DeviceId 不符）时立刻结束等待，不等满 T3：记录标「回复被丢弃」，状态栏说明原因并请重发。不自动重发。
-- 等回复期间可以点「取消等待」，发送按键立刻放开；点「断开」同样会叫停在途的等待。取消掉的只是「等」这件事——消息已经发出去了，对方后来真回了会记成迟到回复。
+连接参数修改会自动保存，连接期间锁定。回复因 DeviceId 不符被协议层丢弃时，程序按 SystemBytes 结束等待并提示重发，不自动重发。
 
-**自动回复**
-- 唯一来源是库里那条 SxFy 上配的 `AutoReply` 字段，值是另一条消息的 Name。
-- 收到带 W 的 Primary 时把它的结构发出去，W 位强制为 0；没配、找不到或发不出去就不回复，并记录未自动回复。
-- 默认不开启，不内置任何规则，不按 `SxF(y+1)` 推导。
-- 那一栏的候选写成「SxF · 名字」，字段标题带上本条的 SxF 和 W 位；只支持指向一条消息，当前选中是哪条看下拉框自己的高亮，候选上不再附加配对标记。程序始终按名字精确回。
-- 引用按名字存，所以目标被改名或删除时指着它的 `AutoReply` 一并置空，候选栏里也不再出现旧名字；状态栏会写明置空了哪几条。
-- 「文件 → 检查自动回复…」扫一遍整库，报四种问题：目标不存在、指向自己、同 SxFy 有多条配置只认第一条、目标名对应多条消息；只报不改。
+## 内置样本
 
-**通信记录与日志**
-- 方向用箭头（`→` 发出 / `←` 收到），记录 SxFy、名称、SystemBytes、状态和耗时，请求与回复的配对关系直接可见；两个区域各自智能滚动。
-- 状态列只显有信息量的状态，已发送／已收到／配对回复／收到回复留空；全词和 SystemBytes 在行提示里。
-- 栏头筛选框按 S+F 过滤：`S6`、`S6F11`、`10 3` 都认。写法不对就地标红提示，不弹窗。筛选只改列表视图，期间到达的记录照样进集合，点「取消」全部回来。
-- 右栏上下两块之间的分栏条可以拖，通信进行中也能拖；「查看日志」打开当前会话的日志目录，没连过时按钮是灰的。
-- 内存里保留最近 5000 条，超出的最早的被丢掉，标题上说明丢了几条。
-- 磁盘上 `sml.log` 是完整 SML，`detail.log` 是连接事件、协议头、SystemBytes、耗时、异常和回复来源。
-- 每个配置保留最近 20 个会话日志目录。
+首次启动会在 `QoderSecsData/` 解出两份样本，它们是普通文件，可修改、删除或替换；解出后不会自动加载。
 
-**大消息**
-- 不设 4KB 那类应用层上限；列表只长期持有轻量元数据并开启虚拟化，大 SML 默认折叠。
-- 1MB 和 10MB 的 B 数据双向收发验证过，界面不冻结。
-- 单个值超过 256K 字符时，树行和输入框都不展开正文，只报大小（B 按字节数算）。要换正文就把整段复制到剪贴板后点「用剪贴板替换…」，或者直接把文本拖进那一栏；正文绕开输入框整段写进去，状态栏报来源与字符数。普通尺寸的值照旧就地编辑。
-- 值输入框高度固定、不自动换行，长正文不会把中间栏撑开；树行也不再被超长值撑宽。
-- 文本框的显示上限（预览 256KB、详情一次 512KB）只是显示限制，超出部分指向 `sml.log`。
+- `rich-set.sxml`：42 条 GEM 常用命令，包含 S1、S2、S5、S6、S7、S10、S12、S14 等常用流程。
+- `raw-set.sxml`：14 条精简单集，适合快速联调。
 
-**数据位置**
-- 都在 exe 旁的 `QoderSecsData/`：`settings.json`、`rich-set.sxml`、`raw-set.sxml` 和 `logs/<配置 Id>/<时间_进程号>/`。
-- 日志目录带进程号，多个实例不互相覆盖；参数文件共用一份，谁后保存谁生效。
+样本已填写示例结构和默认值，应答码统一为 `00`；编号、机台名和配方名都是占位值，不是真实设备数据。带 W 的请求已配置对应 `AutoReply`。
 
-## 项目结构
+## 数据与日志
 
-```
-QoderSecs.sln
-src/
-├─ QoderSecs.Core/    协议、消息库、自动回复、配置和日志（不引用 WPF）
-└─ QoderSecs.App/     WPF 界面与 ViewModel
-tests/
-└─ QoderSecs.Tests/   单元测试、契约测试和 HSMS 回环集成测试
-release/             单文件发布产物，唯一发布落点（不进版本库）
+```text
+QoderSecsData/
+├─ settings.json
+├─ rich-set.sxml
+├─ raw-set.sxml
+└─ logs/<配置 Id>/<时间_进程号>/
+   ├─ effective-profile.json
+   ├─ sml.log
+   └─ detail.log
 ```
 
-Host 和 Equipment 是同一套代码，角色只是配置里的一个字段。
+内存保留最近 5000 条通信记录，每个配置保留最近 20 个会话日志目录。日志目录带进程号，多实例不会互相覆盖；`settings.json` 为实例共用，最后保存者生效。
 
-## 上手
+## 开发
 
-发布产物是单个 `QoderSecs.App.exe`，Releases 里可以直接下载。目标机需要 [.NET 8 Windows Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)（x64，框架依赖，exe 里不含运行时）。自己构建：
+技术栈：C# / .NET 8、WPF + MVVM、Secs4Net 3.1.0、Secs4Net.Sml 3.1.0。
 
+```bash
+dotnet build QoderSecs.sln --configuration Release
+dotnet test QoderSecs.sln --configuration Release --no-build
 ```
+
+发布单文件 exe：
+
+```bash
 dotnet publish src/QoderSecs.App/QoderSecs.App.csproj \
   --configuration Release \
   --runtime win-x64 \
@@ -106,42 +78,15 @@ dotnet publish src/QoderSecs.App/QoderSecs.App.csproj \
   -p:PublishSingleFile=true
 ```
 
-发布产物固定落在仓库根的 `release\`（`PublishDir` 写在 csproj 里），不要再 `-o` 到 `artifacts\` 或 `bin\...\publish`。`src\...\bin\Release\` 只是编译缓存，不是可分发版本；发布前先关掉正在运行的实例。
+产物固定在仓库根的 `release/`。项目分为不依赖 WPF 的 `QoderSecs.Core`、WPF 界面 `QoderSecs.App` 和测试项目 `QoderSecs.Tests`。完整产品约束见 [产品规格](docs/v1-spec.md)。
 
-第一次启动时，程序会在 `QoderSecsData/` 里解出 `rich-set.sxml` 和 `raw-set.sxml` 两份样本，`settings.json` 和 `logs/` 也在同一个目录里，所以 exe 所在目录必须可写。解出来的样本只是普通文件，改它、删它、换成自己的都不受影响。启动后消息库是空的，样本不自动加载，要用的自己导入或拖进左栏。
+## 范围边界
 
-`rich-set.sxml` 里是 42 条 GEM 常用命令，结构和变量名按 SEMI E5 填（`SVID`、`RPTID`、`CEID`、`CEED`、`RCMD`、`PPID`、`TID`、`MID`、`IDTYP`、`STRP`、`BINLT`、`OBJID`、`ATTRID` 这些），数值也都填好了：应答码一律 `00`，编号给的是占位值（SVID/CEID/RPTID 用 `1`，PPID 用 `RECIPE01`，MID 用 `WAFER01`），改数字就能发，不用先搭结构。S2F41 拆成三条：`START`、`STOP`、`PP_SELECT`，各配自己的 S2F42。S12 只收 F5/6（发图许可握手）和 F15/16（要图／给图）；S14F1/2 是对象服务，样本按传 StripMap 填，`OBJTYPE`/`ATTRID` 的取值以机台 GEM 手册为准。消息名不带 `SxFy_` 前缀，SxFy 照旧单独存；不写 `Description`——应答和回包属于常识。带 W 的请求都配好了 `AutoReply`。数据字典不在样本里预置，要用在「数据字典」页自己加。
+SECS-I 只做点对点，不实现 SELECT/ENABLE 等控制块和多点共线。程序不包含完整 GEM 数据模型与状态机、条件自动回复、脚本、变量、流程编排、手动回复、独立 hex 面板、单进程多连接或全局撤销。
 
-`raw-set.sxml` 是较小的子集，14 条：S1F1/2、S1F13/14、S2F41/42 的三条命令、S5F1/2、S6F11/12。默认值和 rich-set 一致，两边都导入这一份就能直接走完一轮，不用先改数据。
+## 致谢与许可
 
-本机测一对 HSMS 连接：开两个 exe 实例，一个填 Active、一个填 Passive，地址用 `127.0.0.1`，先点 Passive 那边再点 Active。程序只提供 `127.0.0.1` 的默认参数，不含任何真实设备信息。
+- SecsExpress：消息库格式与使用习惯的主要参考。
+- [Secs4Net](https://github.com/mkjeff/secs4net)（MIT）：SECS/GEM 协议实现。
 
-本机测一对 SECS I 连接：需要先有一对虚拟串口（例如 com0com，装好后在设备管理器里能看到成对的两个 COM 号）。两个实例都选 `SECS I`，分别填这一对的两个 COM 号，波特率、数据位、校验、停止位、流控保持一样，先开 Passive 再开 Active。虚拟串口能验块格式、握手、会话和日志，验不了真实线缆下的 T1/T2/T4 时序。
-
-偶数 F 的消息（S12F16、S1F2 这类）在 SECS 里是应答，必须作为某条 W 请求的回复、沿用那条请求的 SystemBytes。把它当普通消息手动发出去时，对端一般按「无人等待的应答」丢掉；要测回复方向，让对面发请求、这边用 AutoReply 回。
-
-## 没做
-
-SECS-I 的控制块（SELECT、ENABLE 那一类）和多点共线；完整 GEM 数据模型和状态机；条件自动回复、脚本、变量和流程编排；内置自动回复规则和按 `SxF(y+1)` 推导；多候选自动回复选择；手动回复；独立 hex 面板；单进程多连接；撤销。
-
-## 开发
-
-```
-dotnet build QoderSecs.sln --configuration Release
-dotnet test  QoderSecs.sln --configuration Release --no-build
-```
-
-回环测试在 `127.0.0.1` 上起一对 Active / Passive 实例互连，覆盖 SystemBytes 配对、T3 超时、迟到回复、自动回复、终端显示（S10F3/S10F4）和断开清理。SECS-I 的自动化测试跑在内存双向管道上，覆盖块格式、握手、多块拼消息和会话收发；真正走串口的那一段要虚拟串口或两台机器，自动化测试替不了。
-
-依赖：Secs4Net 3.1.0、Secs4Net.Sml 3.1.0（协议）、System.IO.Ports 8.0.0（串口）、MSTest 4.0.2（只在测试里）。C# / .NET 8，WPF + MVVM。
-
-这个项目推荐用 AI Agent 来写、来读：核心逻辑不碰 WPF、测试一条命令跑完、模块职责单一，Agent 拿到一句话需求就能定位到该改的地方。
-
-## 致谢
-
-- SecsExpress —— 日常测试中一直在用的 SECS/GEM 模拟器。本项目的消息库格式、命令组织和使用习惯都重点参考了它。
-- [Secs4Net](https://github.com/mkjeff/secs4net)（MIT）—— SECS/GEM 协议实现。
-
-## 许可证
-
-MIT，见 [LICENSE](LICENSE)。
+本项目采用 [MIT](LICENSE) 许可。
