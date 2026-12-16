@@ -537,6 +537,21 @@ public partial class MainWindow : Window
     /// </summary>
     private void WindowPreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
+        // 放行来自 ComboBox 下拉弹出列表的点击，避免提前关闭连接参数面板
+        if (e.OriginalSource is DependencyObject popupOrigin)
+        {
+            for (DependencyObject? node = popupOrigin; node != null;)
+            {
+                if (node is System.Windows.Controls.Primitives.Popup ||
+                    node is System.Windows.Controls.ComboBoxItem)
+                {
+                    return;
+                }
+                node = (node is Visual || node is System.Windows.Media.Media3D.Visual3D)
+                    ? VisualTreeHelper.GetParent(node) ?? LogicalTreeHelper.GetParent(node)
+                    : LogicalTreeHelper.GetParent(node);
+            }
+        }
         if (DataContext is not MainViewModel viewModel)
         {
             return;
