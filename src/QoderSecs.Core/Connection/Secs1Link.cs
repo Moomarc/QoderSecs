@@ -3,6 +3,7 @@ using System.Threading.Channels;
 using QoderSecs.Core.Messages;
 using QoderSecs.Core.Profiles;
 using Secs4Net;
+using QoderSecs.Core.Localization;
 
 namespace QoderSecs.Core.Connection;
 
@@ -83,7 +84,10 @@ public sealed class Secs1Link : IAsyncDisposable, ISecsTransportLink
         ArgumentNullException.ThrowIfNull(profile);
         if (profile.Transport != TransportKind.Secs1)
         {
-            throw new ArgumentException("这份连接参数不是 SECS-I 的。", nameof(profile));
+            throw new ArgumentException(Loc.T(
+                "这份连接参数不是 SECS-I 的。",
+                "These connection settings are not for SECS-I.",
+                "이 연결 설정은 SECS-I용이 아닙니다."), nameof(profile));
         }
 
         var errors = ConnectionProfileValidator.Validate(profile);
@@ -96,7 +100,10 @@ public sealed class Secs1Link : IAsyncDisposable, ISecsTransportLink
         {
             if (_slotTaken)
             {
-                throw new InvalidOperationException("当前已经有一条连接，请先断开。");
+                throw new InvalidOperationException(Loc.T(
+                    "当前已经有一条连接，请先断开。",
+                    "A connection is already active; disconnect first.",
+                    "이미 연결이 하나 있습니다. 먼저 연결을 끊으세요."));
             }
 
             // 串口要在会话打开之后才动，先占位，免得两次点击同时进来。
@@ -108,9 +115,13 @@ public sealed class Secs1Link : IAsyncDisposable, ISecsTransportLink
             _session.Open(
                 profile,
                 "SECS-I",
-                $"角色={profile.Role} 串口={profile.SerialPortName} " +
+                Loc.T($"角色={profile.Role} 串口={profile.SerialPortName} ",
+                    $"Role={profile.Role} Port={profile.SerialPortName} ",
+                    $"역할={profile.Role} 포트={profile.SerialPortName} ") +
                 $"{profile.BaudRate} {profile.DataBits}{ParityLetter(profile.Parity)}{StopBitsText(profile.StopBits)} " +
-                $"流控={FlowControlText(profile.FlowControl)} DeviceId={profile.DeviceId} " +
+                Loc.T($"流控={FlowControlText(profile.FlowControl)} DeviceId={profile.DeviceId} ",
+                    $"Flow={FlowControlText(profile.FlowControl)} DeviceId={profile.DeviceId} ",
+                    $"흐름={FlowControlText(profile.FlowControl)} DeviceId={profile.DeviceId} ") +
                 $"T1={profile.T1Seconds}s T2={profile.T2Seconds}s T3={profile.T3Seconds}s T4={profile.T4Seconds}s");
             _session.SetPhase(LinkPhase.Connecting);
 
@@ -137,7 +148,7 @@ public sealed class Secs1Link : IAsyncDisposable, ISecsTransportLink
 
             var line = new Secs1Line(stream, options)
             {
-                TraceSink = detail => _session.Log?.EnqueueDetail($"线路 {detail}")
+                TraceSink = detail => _session.Log?.EnqueueDetail(Loc.T($"线路 {detail}", $"Line {detail}", $"회선 {detail}"))
             };
             var cts = new CancellationTokenSource();
 
@@ -173,7 +184,10 @@ public sealed class Secs1Link : IAsyncDisposable, ISecsTransportLink
                 Profile = null;
             }
 
-            _session.AbortOpenAsync($"会话开始失败：{ex.Message}").AsTask().GetAwaiter().GetResult();
+            _session.AbortOpenAsync(Loc.T(
+                $"会话开始失败：{ex.Message}",
+                $"Failed to start session: {ex.Message}",
+                $"세션 시작 실패: {ex.Message}")).AsTask().GetAwaiter().GetResult();
             _session.SetPhase(LinkPhase.Offline);
             _ = CleanupDetachedLineAsync(failedPort, failedLine, failedCts, failedReceiveTask);
             throw new InvalidOperationException(DescribeStartFailure(profile, ex), ex);
@@ -273,7 +287,10 @@ public sealed class Secs1Link : IAsyncDisposable, ISecsTransportLink
         {
             if (_line is null || _cts is null || Profile is null)
             {
-                throw new InvalidOperationException("尚未连接，不能发送。");
+                throw new InvalidOperationException(Loc.T(
+                "尚未连接，不能发送。",
+                "Not connected; cannot send.",
+                "연결되어 있지 않아 보낼 수 없습니다."));
             }
 
             line = _line;
@@ -320,13 +337,22 @@ public sealed class Secs1Link : IAsyncDisposable, ISecsTransportLink
                 RemoveWaiter(systemBytes, waiter);
                 _session.Transcript.MarkSendFailed(record);
                 _session.Log?.EnqueueDetail(
-                    $"未发出 {header.Signature} sys={systemBytes:X8}：{outcome.Detail}");
-                return $"{header.Signature} 发送失败：{outcome.Detail}";
+                    Loc.T(
+                    $"未发出 {header.Signature} sys={systemBytes:X8}：{outcome.Detail}",
+                    $"Not sent {header.Signature} sys={systemBytes:X8}: {outcome.Detail}",
+                    $"미송신 {header.Signature} sys={systemBytes:X8}: {outcome.Detail}"));
+                return Loc.T(
+                    $"{header.Signature} 发送失败：{outcome.Detail}",
+                    $"{header.Signature} send failed: {outcome.Detail}",
+                    $"{header.Signature} 전송 실패: {outcome.Detail}");
             }
 
             if (waiter is null)
             {
-                return $"{SecsSession.SentPrefix} {header.Signature}。";
+                return Loc.T(
+                    $"{SecsSession.SentPrefix} {header.Signature}。",
+                    $"{SecsSession.SentPrefix} {header.Signature}.",
+                    $"{SecsSession.SentPrefix} {header.Signature}.");
             }
 
             using var waitCancellation = CancellationTokenSource.CreateLinkedTokenSource(sendCancellation.Token);
@@ -334,15 +360,24 @@ public sealed class Secs1Link : IAsyncDisposable, ISecsTransportLink
             try
             {
                 var replyHeader = await waiter.Task.WaitAsync(waitCancellation.Token).ConfigureAwait(false);
-                return $"{SecsSession.SentPrefix} {header.Signature}，收到 {replyHeader.Signature}。";
+                return Loc.T(
+                    $"{SecsSession.SentPrefix} {header.Signature}，收到 {replyHeader.Signature}。",
+                    $"{SecsSession.SentPrefix} {header.Signature}, received {replyHeader.Signature}.",
+                    $"{SecsSession.SentPrefix} {header.Signature}, {replyHeader.Signature} 수신.");
             }
             catch (OperationCanceledException) when (!sendCancellation.IsCancellationRequested)
             {
                 RemoveWaiter(systemBytes, waiter);
                 _session.Transcript.MarkTimedOut(systemBytes, DateTimeOffset.Now);
                 _session.Log?.EnqueueDetail(
-                    $"T3 超时 {header.Signature} sys={systemBytes:X8}：等待回复超过 {profile.T3Seconds} 秒");
-                return $"{header.Signature} 等待回复超时（T3 {profile.T3Seconds} 秒）。";
+                    Loc.T(
+                        $"T3 超时 {header.Signature} sys={systemBytes:X8}：等待回复超过 {profile.T3Seconds} 秒",
+                        $"T3 timeout {header.Signature} sys={systemBytes:X8}: waited over {profile.T3Seconds}s for reply",
+                        $"T3 타임아웃 {header.Signature} sys={systemBytes:X8}: 응답 대기 {profile.T3Seconds}초 초과"));
+                return Loc.T(
+                    $"{header.Signature} 等待回复超时（T3 {profile.T3Seconds} 秒）。",
+                    $"{header.Signature} reply timed out (T3 {profile.T3Seconds}s).",
+                    $"{header.Signature} 응답 대기 시간 초과(T3 {profile.T3Seconds}초).");
             }
             catch (OperationCanceledException)
             {
@@ -385,17 +420,37 @@ public sealed class Secs1Link : IAsyncDisposable, ISecsTransportLink
     {
         if (linkCancellation.IsCancellationRequested)
         {
-            _session.Log?.EnqueueDetail($"连接已断开，不再等 {header.Signature} sys={systemBytes:X8} 的回复");
-            return $"{SecsSession.SentPrefix} {header.Signature}，连接已断开，没等到回复。";
+            _session.Log?.EnqueueDetail(Loc.T(
+                $"连接已断开，不再等 {header.Signature} sys={systemBytes:X8} 的回复",
+                $"Disconnected; no longer waiting for reply to {header.Signature} sys={systemBytes:X8}",
+                $"연결이 끊겨 {header.Signature} sys={systemBytes:X8} 응답 대기를 중단합니다"));
+            return Loc.T(
+                $"{SecsSession.SentPrefix} {header.Signature}，连接已断开，没等到回复。",
+                $"{SecsSession.SentPrefix} {header.Signature}, disconnected before reply.",
+                $"{SecsSession.SentPrefix} {header.Signature}, 연결이 끊겨 응답을 받지 못했습니다.");
         }
 
         _session.Transcript.MarkWaitAbandoned(systemBytes, DateTimeOffset.Now);
-        _session.Log?.EnqueueDetail($"取消等待 {header.Signature} sys={systemBytes:X8} 的回复");
-        return $"{SecsSession.SentPrefix} {header.Signature}，已取消等待回复。";
+        _session.Log?.EnqueueDetail(Loc.T(
+                $"取消等待 {header.Signature} sys={systemBytes:X8} 的回复",
+                $"Wait cancelled for reply to {header.Signature} sys={systemBytes:X8}",
+                $"{header.Signature} sys={systemBytes:X8} 응답 대기 취소"));
+        return Loc.T(
+                $"{SecsSession.SentPrefix} {header.Signature}，已取消等待回复。",
+                $"{SecsSession.SentPrefix} {header.Signature}, wait for reply cancelled.",
+                $"{SecsSession.SentPrefix} {header.Signature}, 응답 대기를 취소했습니다.");
     }
 
-    private static string NotSentText(SecsHeader header, CancellationTokenSource linkCancellation) =>
-        $"{header.Signature} 未发出：{(linkCancellation.IsCancellationRequested ? "连接已断开" : "已取消等待")}。";
+    private static string NotSentText(SecsHeader header, CancellationTokenSource linkCancellation)
+    {
+        var reason = linkCancellation.IsCancellationRequested
+            ? Loc.T("连接已断开", "Disconnected", "연결 끊김")
+            : Loc.T("已取消等待", "Wait cancelled", "대기 취소");
+        return Loc.T(
+            $"{header.Signature} 未发出：{reason}。",
+            $"{header.Signature} not sent: {reason}.",
+            $"{header.Signature} 미송신: {reason}.");
+    }
 
     private async Task ReceivePumpAsync(Secs1Line line, CancellationToken cancellation)
     {
@@ -407,7 +462,10 @@ public sealed class Secs1Link : IAsyncDisposable, ISecsTransportLink
                 if (!Secs1Payload.TryToMessage(frame, out var message, out var error) || message is null)
                 {
                     _session.Log?.EnqueueDetail(
-                        $"收到 {frame.Header.Signature} sys={frame.SystemBytes:X8} 正文解不开：{error}");
+                        Loc.T(
+                        $"收到 {frame.Header.Signature} sys={frame.SystemBytes:X8} 正文解不开：{error}",
+                        $"Received {frame.Header.Signature} sys={frame.SystemBytes:X8}; body could not be decoded: {error}",
+                        $"수신 {frame.Header.Signature} sys={frame.SystemBytes:X8} 본문 디코딩 실패: {error}"));
                     continue;
                 }
 
@@ -439,7 +497,10 @@ public sealed class Secs1Link : IAsyncDisposable, ISecsTransportLink
             // 不把阶段改过来，界面会一直显示「在线」，下一次发送才莫名其妙地失败。
             if (!cancellation.IsCancellationRequested)
             {
-                _session.Log?.EnqueueDetail("串口不再有数据：对端已断开或端口被拔掉。");
+                _session.Log?.EnqueueDetail(Loc.T(
+                    "串口不再有数据：对端已断开或端口被拔掉。",
+                    "No more data from serial port: peer disconnected or cable unplugged.",
+                    "시리얼 포트에 더 이상 데이터가 없습니다: 상대가 끊겼거나 포트가 뽑혔습니다."));
                 _session.SetPhase(LinkPhase.PeerLost);
             }
         }
@@ -449,7 +510,10 @@ public sealed class Secs1Link : IAsyncDisposable, ISecsTransportLink
         catch (Exception exception)
         {
             _session.Log?.EnqueueDetail(
-                $"接收管线异常结束：{exception.GetType().Name} {exception.Message}");
+                Loc.T(
+                    $"接收管线异常结束：{exception.GetType().Name} {exception.Message}",
+                    $"Receive pipeline ended with an error: {exception.GetType().Name} {exception.Message}",
+                    $"수신 파이프라인 비정상 종료: {exception.GetType().Name} {exception.Message}"));
         }
     }
 
@@ -468,7 +532,10 @@ public sealed class Secs1Link : IAsyncDisposable, ISecsTransportLink
             .ConfigureAwait(false);
         if (!outcome.Sent)
         {
-            _session.Log?.EnqueueDetail($"自动回复没能上线 sys={systemBytes:X8}：{outcome.Detail}");
+            _session.Log?.EnqueueDetail(Loc.T(
+                $"自动回复没能上线 sys={systemBytes:X8}：{outcome.Detail}",
+                $"Auto-reply could not be sent sys={systemBytes:X8}: {outcome.Detail}",
+                $"자동 응답 전송 실패 sys={systemBytes:X8}: {outcome.Detail}"));
             return false;
         }
 
@@ -570,11 +637,14 @@ public sealed class Secs1Link : IAsyncDisposable, ISecsTransportLink
     {
         SerialFlowControl.RtsCts => "RTS/CTS",
         SerialFlowControl.XOnXOff => "XON/XOFF",
-        _ => "无"
+        _ => Loc.T("无", "None", "없음")
     };
 
     private static string DescribeStartFailure(ConnectionProfile profile, Exception ex) =>
-        $"无法打开串口 {profile.SerialPortName}：{ex.Message}";
+        Loc.T(
+            $"无法打开串口 {profile.SerialPortName}：{ex.Message}",
+            $"Cannot open serial port {profile.SerialPortName}: {ex.Message}",
+            $"시리얼 포트 {profile.SerialPortName}을(를) 열 수 없습니다: {ex.Message}");
 
     /// <summary>Start 失败后的收尾：字段已经摘掉，这里只碰局部引用，不干扰下一次连接。</summary>
     private static async Task CleanupDetachedLineAsync(

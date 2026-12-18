@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Secs4Net;
 using Secs4Net.Sml;
+using QoderSecs.Core.Localization;
 
 namespace QoderSecs.Core.Messages;
 
@@ -80,8 +81,14 @@ public static class SmlConverter
         var estimate = EstimatePreviewTextBytes(StructureNode.FromStructure(entry.Structure));
         if (estimate > characterCap)
         {
-            sml = $"正文约 {SizeText(estimate)}，超过预览上限 {SizeText(characterCap)}，这里不展开。" +
-                  $"{Environment.NewLine}结构和值以「结构」页签为准，发送和 sml.log 落盘都不受影响。";
+            sml = Loc.T(
+                      $"正文约 {SizeText(estimate)}，超过预览上限 {SizeText(characterCap)}，这里不展开。",
+                      $"Body is about {SizeText(estimate)}, over the preview limit {SizeText(characterCap)}; it is not expanded here.",
+                      $"본문은 약 {SizeText(estimate)}로 미리보기 한도 {SizeText(characterCap)}를 초과해 여기서 펼치지 않습니다.")
+                  + Loc.T(
+                      $"{Environment.NewLine}结构和值以「结构」页签为准，发送和 sml.log 落盘都不受影响。",
+                      $"{Environment.NewLine}Use the Structure tab for structure and values; sending and writing sml.log are unaffected.",
+                      $"{Environment.NewLine}구조와 값은 '구조' 탭을 기준으로 하며, 전송과 sml.log 기록에는 영향이 없습니다.");
             return true;
         }
 
@@ -312,7 +319,10 @@ public static class SmlConverter
                 item = Item.F8(ParseEach(values, text => double.Parse(text, culture)));
                 return true;
             default:
-                error = $"未知元素类型「{node.ElementName}」，v1 不编辑。";
+                error = Loc.T(
+                    $"未知元素类型「{node.ElementName}」，v1 不编辑。",
+                    $"Unknown element type '{node.ElementName}'; v1 does not edit it.",
+                    $"알 수 없는 요소 유형 '{node.ElementName}'; v1에서는 편집하지 않습니다.");
                 return false;
         }
     }
@@ -336,5 +346,8 @@ public static class SmlConverter
     private static bool ParseBoolean(string value) =>
         StructureNode.TryReadBooleanToken(value, out var parsed)
             ? parsed
-            : throw new FormatException($"「{value}」不是合法的 Boolean 值。");
+            : throw new FormatException(Loc.T(
+                $"「{value}」不是合法的 Boolean 值。",
+                $"'{value}' is not a valid Boolean value.",
+                $"'{value}'은(는) 올바른 Boolean 값이 아닙니다."));
 }

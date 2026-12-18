@@ -1,6 +1,7 @@
 using QoderSecs.Core.Messages;
 using QoderSecs.Core.Profiles;
 using Secs4Net;
+using QoderSecs.Core.Localization;
 
 namespace QoderSecs.Core.Connection;
 
@@ -13,7 +14,7 @@ namespace QoderSecs.Core.Connection;
 public sealed class ConnectionLink : IAsyncDisposable
 {
     /// <summary>和 HsmsLink 同一个词：界面靠它区分「发出去了」和「没发出去」。</summary>
-    public const string SentPrefix = SecsSession.SentPrefix;
+    public static readonly string SentPrefix = SecsSession.SentPrefix;
 
     private readonly object _gate = new();
     private readonly SecsSession _session = new();
@@ -83,7 +84,10 @@ public sealed class ConnectionLink : IAsyncDisposable
         {
             if (_active is not null)
             {
-                throw new InvalidOperationException("当前已经有一条连接，请先断开。");
+                throw new InvalidOperationException(Loc.T(
+                    "当前已经有一条连接，请先断开。",
+                    "A connection is already active; disconnect first.",
+                    "이미 연결이 하나 있습니다. 먼저 연결을 끊으세요."));
             }
 
             link = profile.Transport switch
@@ -153,7 +157,10 @@ public sealed class ConnectionLink : IAsyncDisposable
         }
 
         return link?.SendAsync(message, cancellation)
-            ?? throw new InvalidOperationException("尚未连接，不能发送。");
+            ?? throw new InvalidOperationException(Loc.T(
+                "尚未连接，不能发送。",
+                "Not connected; cannot send.",
+                "연결되어 있지 않아 보낼 수 없습니다."));
     }
 
     public bool CancelPendingSend()

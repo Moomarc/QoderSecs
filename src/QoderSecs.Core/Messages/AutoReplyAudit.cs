@@ -1,3 +1,4 @@
+using QoderSecs.Core.Localization;
 namespace QoderSecs.Core.Messages;
 
 /// <summary>不一致的种类。界面只按这份枚举归类和测试，不靠解析提示文字认种类。</summary>
@@ -81,7 +82,10 @@ public static class AutoReplyAudit
                     AutoReplyIssueSeverity.Error,
                     AutoReplyIssueKind.BrokenTarget,
                     entry,
-                    $"自动回复目标「{target}」不在消息库中，运行时不会回复。"));
+                    Loc.T(
+                        $"自动回复目标「{target}」不在消息库中，运行时不会回复。",
+                        $"Auto-reply target '{target}' is not in the message library; nothing will be sent at runtime.",
+                        $"자동 응답 대상 '{target}'이(가) 메시지 라이브러리에 없어 런타임에 응답하지 않습니다.")));
                 continue;
             }
 
@@ -92,17 +96,23 @@ public static class AutoReplyAudit
                     AutoReplyIssueSeverity.Error,
                     AutoReplyIssueKind.SelfReference,
                     entry,
-                    "自动回复指向自己，运行时会把这条当成回复发回去。"));
+                    Loc.T(
+                        "自动回复指向自己，运行时会把这条当成回复发回去。",
+                        "Auto-reply points to this message itself; at runtime it would be sent back as the reply.",
+                        "자동 응답이 이 메시지 자신을 가리킵니다. 런타임에 이 메시지를 응답으로 다시 보내게 됩니다.")));
             }
 
             if (matches.Count > 1)
             {
-                var signatures = string.Join("、", matches.Select(match => match.Signature));
+                var signatures = string.Join(Loc.T("、", ", ", ", "), matches.Select(match => match.Signature));
                 issues.Add(new AutoReplyIssue(
                     AutoReplyIssueSeverity.Warning,
                     AutoReplyIssueKind.DuplicateTargetName,
                     entry,
-                    $"目标名「{target}」有 {matches.Count} 条消息同名（{signatures}），运行时取文档里靠前的那条。"));
+                    Loc.T(
+                        $"目标名「{target}」有 {matches.Count} 条消息同名（{signatures}），运行时取文档里靠前的那条。",
+                        $"Target name '{target}' matches {matches.Count} messages ({signatures}); at runtime the first one in the document is used.",
+                        $"대상 이름 '{target}'과(와) 같은 이름의 메시지가 {matches.Count}개({signatures}) 있습니다. 런타임에는 문서에서 앞쪽 항목을 사용합니다.")));
             }
         }
 
@@ -119,15 +129,21 @@ public static class AutoReplyAudit
             }
 
             var first = configured[0];
-            var firstName = first.Name.Length == 0 ? "（无名）" : first.Name;
+            var firstName = first.Name.Length == 0 ? Loc.T("（无名）", "(unnamed)", "(이름 없음)") : first.Name;
             foreach (var shadowed in configured.Skip(1))
             {
                 issues.Add(new AutoReplyIssue(
                     AutoReplyIssueSeverity.Warning,
                     AutoReplyIssueKind.Shadowed,
                     shadowed,
-                    $"同一 {shadowed.Signature} 有 {configured.Count} 条消息配了自动回复，"
-                    + $"运行时只用文档里第一条「{firstName}」，这条不会生效。"));
+                    Loc.T(
+                        $"同一 {shadowed.Signature} 有 {configured.Count} 条消息配了自动回复，",
+                        $"{configured.Count} messages of the same {shadowed.Signature} have auto-reply configured; ",
+                        $"같은 {shadowed.Signature}에 자동 응답이 설정된 메시지가 {configured.Count}개 있습니다. ")
+                    + Loc.T(
+                        $"运行时只用文档里第一条「{firstName}」，这条不会生效。",
+                        $"at runtime only the first in the document ('{firstName}') is used, so this one has no effect.",
+                        $"런타임에는 문서의 첫 번째 항목('{firstName}')만 사용하므로 이 항목은 적용되지 않습니다.")));
             }
         }
 

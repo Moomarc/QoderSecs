@@ -1,3 +1,5 @@
+using QoderSecs.Core.Localization;
+
 namespace QoderSecs.Core.Messages;
 
 /// <summary>
@@ -16,7 +18,7 @@ public sealed record AutoReplyOption(string? TargetName, string Display);
 public static class AutoReplyOptions
 {
     /// <summary>XML 里整个 AutoReply 元素不存在时，界面上就是这一项。</summary>
-    public const string NoneText = "（不自动回复）";
+    public static readonly string NoneText = Loc.T("（不自动回复）", "(No auto-reply)", "(자동 응답 없음)");
 
     public static readonly AutoReplyOption None = new(null, NoneText);
 

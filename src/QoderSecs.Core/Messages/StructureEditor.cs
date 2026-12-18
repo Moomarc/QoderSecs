@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using QoderSecs.Core.Localization;
 
 namespace QoderSecs.Core.Messages;
 
@@ -115,7 +116,10 @@ public static class StructureEditor
 
         if (clone.Parent is not null)
         {
-            throw new ArgumentException("要插的必须是克隆体，不能是还挂在树上的活节点——那等于把原节点搬走。", nameof(clone));
+            throw new ArgumentException(Loc.T(
+                "要插的必须是克隆体，不能是还挂在树上的活节点——那等于把原节点搬走。",
+                "The inserted node must be a clone, not a live node still attached to the tree; that would move the original.",
+                "삽입할 노드는 트리에 붙어 있는 원본이 아닌 복제본이어야 합니다. 원본을 옮기는 것과 같습니다."), nameof(clone));
         }
 
         if (asChild)

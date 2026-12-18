@@ -1,3 +1,5 @@
+using QoderSecs.Core.Localization;
+
 namespace QoderSecs.Core.Profiles;
 
 /// <summary>
@@ -93,12 +95,21 @@ public sealed class AppDataPaths
         try
         {
             Directory.Move(LegacyDataDirectory, DataDirectory);
-            return $"旧的 {LegacyDataDirectoryName} 目录已改名为 {DataDirectoryName}。";
+            return Loc.T(
+                $"旧的 {LegacyDataDirectoryName} 目录已改名为 {DataDirectoryName}。",
+                $"Old {LegacyDataDirectoryName} folder was renamed to {DataDirectoryName}.",
+                $"이전 {LegacyDataDirectoryName} 폴더의 이름을 {DataDirectoryName}(으)로 바꿨습니다.");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return $"旧的 {LegacyDataDirectoryName} 目录没能改名为 {DataDirectoryName}" +
-                $"（{exception.Message}）；老日志留在原地，程序改用 {DataDirectoryName}。";
+            return Loc.T(
+                    $"旧的 {LegacyDataDirectoryName} 目录没能改名为 {DataDirectoryName}",
+                    $"Old {LegacyDataDirectoryName} folder could not be renamed to {DataDirectoryName}",
+                    $"이전 {LegacyDataDirectoryName} 폴더의 이름을 {DataDirectoryName}(으)로 바꾸지 못했습니다")
+                + Loc.T(
+                    $"（{exception.Message}）；老日志留在原地，程序改用 {DataDirectoryName}。",
+                    $" ({exception.Message}); old logs stay where they are and the app uses {DataDirectoryName} instead.",
+                    $" ({exception.Message}). 이전 로그는 그대로 두고 앱은 {DataDirectoryName}을(를) 사용합니다.");
         }
     }
 
@@ -110,7 +121,7 @@ public sealed class AppDataPaths
     {
         if (!Guid.TryParseExact(profileId, "N", out _))
         {
-            throw new ArgumentException("配置 ID 无效。", nameof(profileId));
+            throw new ArgumentException(Loc.T("配置 ID 无效。", "Invalid profile ID.", "잘못된 구성 ID입니다."), nameof(profileId));
         }
 
         var directory = Path.Combine(

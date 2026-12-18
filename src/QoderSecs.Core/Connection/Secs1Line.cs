@@ -1,4 +1,5 @@
 using System.Threading.Channels;
+using QoderSecs.Core.Localization;
 
 namespace QoderSecs.Core.Connection;
 
@@ -95,7 +96,10 @@ public sealed class Secs1Line : IAsyncDisposable
         {
             if (_pump is not null)
             {
-                throw new InvalidOperationException("这条线已经启动了。");
+                throw new InvalidOperationException(Loc.T(
+                    "这条线已经启动了。",
+                    "This line is already started.",
+                    "이 회선은 이미 시작되었습니다."));
             }
 
             _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
@@ -128,7 +132,10 @@ public sealed class Secs1Line : IAsyncDisposable
         {
             // S255、F0、正文大到块号装不下：这种消息切不出能上线的块。
             // 上面承诺了「失败不抛异常」，所以在这儿收住，界面拿到的是话不是堆栈。
-            return new Secs1SendOutcome(false, $"{message.Header.Signature} 上不了线：{exception.Message}");
+            return new Secs1SendOutcome(false, Loc.T(
+                $"{message.Header.Signature} 上不了线：{exception.Message}",
+                $"{message.Header.Signature} cannot be sent: {exception.Message}",
+                $"{message.Header.Signature}을(를) 회선에 보낼 수 없습니다: {exception.Message}"));
         }
 
         var gateTaken = false;
@@ -161,21 +168,33 @@ public sealed class Secs1Line : IAsyncDisposable
 
                 if (cancellation.IsCancellationRequested)
                 {
-                    return new Secs1SendOutcome(false, $"{message.Header.Signature} 没发完就断开了：{detail}");
+                    return new Secs1SendOutcome(false, Loc.T(
+                        $"{message.Header.Signature} 没发完就断开了：{detail}",
+                        $"{message.Header.Signature} interrupted before completion: {detail}",
+                        $"{message.Header.Signature} 전송 완료 전에 연결이 끊겼습니다: {detail}"));
                 }
 
                 // 只剩撞车这一种：这一轮根本没发出去，重发整条是对的。
-                Trace($"{detail}先让它发完，再重发自己这条。");
+                Trace(Loc.T(
+                    $"{detail}先让它发完，再重发自己这条。",
+                    $"{detail} Letting the peer finish first, then resending this message.",
+                    $"{detail} 상대 전송을 먼저 끝내게 한 뒤 이 메시지를 다시 보냅니다."));
             }
 
             return new Secs1SendOutcome(false,
-                $"{message.Header.Signature} 和对方撞了 {rounds} 次还是没发出去：{lastDetail}");
+                Loc.T(
+                    $"{message.Header.Signature} 和对方撞了 {rounds} 次还是没发出去：{lastDetail}",
+                    $"{message.Header.Signature} collided with the peer {rounds} times and still could not be sent: {lastDetail}",
+                    $"{message.Header.Signature}이(가) 상대와 {rounds}번 충돌했지만 보내지 못했습니다: {lastDetail}"));
         }
         catch (Exception exception) when (exception is OperationCanceledException or IOException or ObjectDisposedException)
         {
             // 上面承诺了失败只出一句话。取消令牌（断开或退出）和流被掐断都能从写字节那一路抛上来，
             // 这里收住，界面拿到的还是话。
-            var detail = $"{message.Header.Signature} 没发完，这条线被关掉了（断开或退出）：{exception.Message}";
+            var detail = Loc.T(
+                $"{message.Header.Signature} 没发完，这条线被关掉了（断开或退出）：{exception.Message}",
+                $"{message.Header.Signature} incomplete; the line was closed (disconnect or exit): {exception.Message}",
+                $"{message.Header.Signature} 미완료; 회선이 닫혔습니다(연결 해제 또는 종료): {exception.Message}");
             Trace(detail);
             return new Secs1SendOutcome(false, detail);
         }
@@ -196,7 +215,10 @@ public sealed class Secs1Line : IAsyncDisposable
         CancellationToken cancellation)
     {
         var signature = message.Header.Signature;
-        Trace($"发送 {signature} sys={message.SystemBytes:X8} 共{blocks.Count}块（第{attempt}轮）");
+        Trace(Loc.T(
+            $"发送 {signature} sys={message.SystemBytes:X8} 共{blocks.Count}块（第{attempt}轮）",
+            $"Send {signature} sys={message.SystemBytes:X8} {blocks.Count} block(s) (round {attempt})",
+            $"송신 {signature} sys={message.SystemBytes:X8} 총 {blocks.Count}블록({attempt}회차)"));
 
         foreach (var block in blocks)
         {
@@ -208,7 +230,10 @@ public sealed class Secs1Line : IAsyncDisposable
             }
         }
 
-        return (Step.Done, $"{signature} sys={message.SystemBytes:X8} {blocks.Count} 块全部确认。");
+        return (Step.Done, Loc.T(
+            $"{signature} sys={message.SystemBytes:X8} {blocks.Count} 块全部确认。",
+            $"{signature} sys={message.SystemBytes:X8} all {blocks.Count} block(s) acknowledged.",
+            $"{signature} sys={message.SystemBytes:X8} {blocks.Count}개 블록 모두 확인됨."));
     }
 
     /// <summary>
@@ -237,7 +262,10 @@ public sealed class Secs1Line : IAsyncDisposable
                     return (doorStep, doorDetail);
                 }
 
-                Trace($"{doorDetail}第{attempt}次没开门，重新敲。");
+                Trace(Loc.T(
+                    $"{doorDetail}第{attempt}次没开门，重新敲。",
+                    $"{doorDetail} Door attempt {attempt} failed; knocking again.",
+                    $"{doorDetail} {attempt}번째 문 두드리기 실패, 다시 시도합니다."));
                 continue;
             }
 
@@ -249,32 +277,50 @@ public sealed class Secs1Line : IAsyncDisposable
 
             if (cancelled)
             {
-                return (Step.Failed, $"{block} 发出去之后这条线被关掉了（断开或退出），没等到 ACK。");
+                return (Step.Failed, Loc.T(
+                    $"{block} 发出去之后这条线被关掉了（断开或退出），没等到 ACK。",
+                    $"{block}: line closed after sending (disconnect or exit); no ACK.",
+                    $"{block} 전송 후 회선이 닫혀(연결 해제 또는 종료) ACK를 받지 못했습니다."));
             }
 
             if (reply == Secs1Control.Ack)
             {
-                return (Step.Done, $"{block} 已确认。");
+                return (Step.Done, Loc.T($"{block} 已确认。", $"{block} acknowledged.", $"{block} 확인됨."));
             }
 
             if (reply == Secs1Control.Enq)
             {
-                return (Step.Collided, $"{block} 发出去之后收到对方的 ENQ，半双工撞车。");
+                return (Step.Collided, Loc.T(
+                    $"{block} 发出去之后收到对方的 ENQ，半双工撞车。",
+                    $"{block}: received peer ENQ after sending; half-duplex collision.",
+                    $"{block} 전송 후 상대 ENQ를 받았습니다. 반이중 충돌입니다."));
             }
 
             var detail = reply is null
-                ? $"{block} 第{attempt}次发出去没等到 ACK（T2 到点）。"
-                : $"{block} 第{attempt}次收到 {Name(reply.Value)}。";
+                ? Loc.T(
+                    $"{block} 第{attempt}次发出去没等到 ACK（T2 到点）。",
+                    $"{block}: no ACK on attempt {attempt} (T2 expired).",
+                    $"{block}: {attempt}번째 전송 후 ACK 없음(T2 초과).")
+                : Loc.T(
+                    $"{block} 第{attempt}次收到 {Name(reply.Value)}。",
+                    $"{block}: attempt {attempt} got {Name(reply.Value)}.",
+                    $"{block}: {attempt}번째 시도에서 {Name(reply.Value)} 수신.");
 
             if (attempt == rounds || cancellation.IsCancellationRequested)
             {
                 return (Step.Failed, detail);
             }
 
-            Trace($"{detail}重新敲门再发这块。");
+            Trace(Loc.T(
+                $"{detail}重新敲门再发这块。",
+                $"{detail} Knocking again and resending this block.",
+                $"{detail} 다시 문을 두드리고 이 블록을 보냅니다."));
         }
 
-        return (Step.Failed, $"{block} 连发 {rounds} 次没成功。");
+        return (Step.Failed, Loc.T(
+            $"{block} 连发 {rounds} 次没成功。",
+            $"{block} failed after {rounds} attempts.",
+            $"{block} {rounds}번 시도했지만 실패했습니다."));
     }
 
     /// <summary>发 ENQ 敲门并等 EOT。等来 ENQ 就是半双工撞车，这一轮作废。</summary>
@@ -288,25 +334,37 @@ public sealed class Secs1Line : IAsyncDisposable
 
         if (cancelled)
         {
-            return (Step.Failed, $"{block} 敲门之后这条线被关掉了（断开或退出），没等到 EOT。");
+            return (Step.Failed, Loc.T(
+                $"{block} 敲门之后这条线被关掉了（断开或退出），没等到 EOT。",
+                $"{block}: line closed after knocking (disconnect or exit); no EOT.",
+                $"{block} 문을 두드린 뒤 회선이 닫혀(연결 해제 또는 종료) EOT를 받지 못했습니다."));
         }
 
         if (reply is null)
         {
-            return (Step.Failed, $"{block} 敲门后等了 T2 没等到 EOT，对方不接。");
+            return (Step.Failed, Loc.T(
+                $"{block} 敲门后等了 T2 没等到 EOT，对方不接。",
+                $"{block}: no EOT within T2 after knock; peer not answering.",
+                $"{block} 문을 두드린 뒤 T2 안에 EOT가 없습니다. 상대가 응답하지 않습니다."));
         }
 
         if (reply == Secs1Control.Enq)
         {
-            return (Step.Collided, $"{block} 敲门时收到对方的 ENQ，半双工撞车。");
+            return (Step.Collided, Loc.T(
+                $"{block} 敲门时收到对方的 ENQ，半双工撞车。",
+                $"{block}: received peer ENQ while knocking; half-duplex collision.",
+                $"{block} 문 두드리는 중 상대 ENQ를 받았습니다. 반이중 충돌입니다."));
         }
 
         if (reply != Secs1Control.Eot)
         {
-            return (Step.Failed, $"{block} 的 ENQ 换来的是 {Name(reply.Value)}，不是 EOT。");
+            return (Step.Failed, Loc.T(
+                $"{block} 的 ENQ 换来的是 {Name(reply.Value)}，不是 EOT。",
+                $"{block}: ENQ got {Name(reply.Value)} instead of EOT.",
+                $"{block}의 ENQ에 EOT 대신 {Name(reply.Value)}을(를) 받았습니다."));
         }
 
-        return (Step.Done, $"{block} 敲开门。");
+        return (Step.Done, Loc.T($"{block} 敲开门。", $"{block}: door opened.", $"{block} 문 열림."));
     }
 
     private async Task PumpAsync(CancellationToken cancellation)
@@ -319,7 +377,10 @@ public sealed class Secs1Line : IAsyncDisposable
                 var (raw, _) = await ReadControlByteAsync(cancellation).ConfigureAwait(false);
                 if (raw is null)
                 {
-                    Trace("线上没有更多字节了（对端断开或端口已关闭）。");
+                    Trace(Loc.T(
+                        "线上没有更多字节了（对端断开或端口已关闭）。",
+                        "No more bytes on the line (peer disconnected or port closed).",
+                        "회선에 더 이상 바이트가 없습니다(상대 연결 끊김 또는 포트 닫힘)."));
                     break;
                 }
 
@@ -347,8 +408,14 @@ public sealed class Secs1Line : IAsyncDisposable
                 if (!TryDeliverControl(control))
                 {
                     Trace(control is Secs1Control.Srq or Secs1Control.Eic
-                        ? $"收到 {Name(control)}。本版不当成消息处理。"
-                        : $"收到没人等的 {Name(control)}。");
+                        ? Loc.T(
+                            $"收到 {Name(control)}。本版不当成消息处理。",
+                            $"Received {Name(control)}; this version does not treat it as a message.",
+                            $"수신 {Name(control)}; 이 버전에서는 메시지로 처리하지 않습니다.")
+                        : Loc.T(
+                            $"收到没人等的 {Name(control)}。",
+                            $"Received unawaited {Name(control)}.",
+                            $"대기 중이지 않은 {Name(control)} 수신."));
                 }
             }
         }
@@ -359,11 +426,14 @@ public sealed class Secs1Line : IAsyncDisposable
         {
             // 读线程断了不能把异常抛回 Task.Run：等它的地方只认取消，
             // 别的异常会冒到调用断开的那一层，看到的是一句没头没尾的错误。
-            Trace($"接收线程异常结束：{exception.GetType().Name} {exception.Message}");
+            Trace(Loc.T(
+                $"接收线程异常结束：{exception.GetType().Name} {exception.Message}",
+                $"Receive thread ended with an error: {exception.GetType().Name} {exception.Message}",
+                $"수신 스레드 비정상 종료: {exception.GetType().Name} {exception.Message}"));
         }
         finally
         {
-            Abandon("接收线程结束");
+            Abandon(Loc.T("接收线程结束", "receive thread ended", "수신 스레드 종료"));
             _received.Writer.TryComplete();
         }
     }
@@ -377,7 +447,10 @@ public sealed class Secs1Line : IAsyncDisposable
             var block = await ReadBlockAsync(cancellation).ConfigureAwait(false);
             if (block is null)
             {
-                Abandon("这一块没读全，这一轮到此为止");
+                Abandon(Loc.T(
+                    "这一块没读全，这一轮到此为止",
+                    "block read was incomplete; ending this round",
+                    "블록을 다 읽지 못해 이번 회차를 종료합니다"));
                 return;
             }
 
@@ -389,8 +462,14 @@ public sealed class Secs1Line : IAsyncDisposable
 
             if (outcome.Message is not null)
             {
-                Trace($"收齐 {outcome.Message.Header.Signature} sys={outcome.Message.SystemBytes:X8} " +
-                      $"正文{outcome.Message.Body.Length}字节。");
+                Trace(Loc.T(
+                          $"收齐 {outcome.Message.Header.Signature} sys={outcome.Message.SystemBytes:X8} ",
+                          $"Received complete {outcome.Message.Header.Signature} sys={outcome.Message.SystemBytes:X8} ",
+                          $"수신 완료 {outcome.Message.Header.Signature} sys={outcome.Message.SystemBytes:X8} ")
+                      + Loc.T(
+                          $"正文{outcome.Message.Body.Length}字节。",
+                          $"body {outcome.Message.Body.Length} bytes.",
+                          $"본문 {outcome.Message.Body.Length}바이트."));
                 Interlocked.Increment(ref _receivedCount);
                 _received.Writer.TryWrite(outcome.Message);
                 return;
@@ -414,16 +493,28 @@ public sealed class Secs1Line : IAsyncDisposable
                 {
                     // 这颗是替别人收的：撞车窗口里发送方也可能在等一个控制字节。交出去之后接着等
                     // 下一块的 ENQ——一颗不属于本轮的字节不该把整条消息判死。
-                    Trace($"收到 {Name(stray)}，交给正在等它的人，继续等下一块的 ENQ。");
+                    Trace(Loc.T(
+                        $"收到 {Name(stray)}，交给正在等它的人，继续等下一块的 ENQ。",
+                        $"Received {Name(stray)}; delivering it to the waiter and still waiting for the next block ENQ.",
+                        $"수신 {Name(stray)}; 기다리는 쪽에 전달하고 다음 블록 ENQ를 계속 기다립니다."));
                     continue;
                 }
             }
 
             Abandon(ended
-                ? "读线上字节时流到了尽头"
+                ? Loc.T(
+                    "读线上字节时流到了尽头",
+                    "stream ended while reading wire bytes",
+                    "회선 바이트를 읽는 중 스트림이 끝났습니다")
                 : next is null
-                    ? $"等下一块的 ENQ 超过 T4（{(int)_options.InterBlockTimeout.TotalMilliseconds} 毫秒）"
-                    : $"等下一块的 ENQ，先收到 {Name((Secs1Control)next.Value)}");
+                    ? Loc.T(
+                        $"等下一块的 ENQ 超过 T4（{(int)_options.InterBlockTimeout.TotalMilliseconds} 毫秒）",
+                        $"waited over T4 ({(int)_options.InterBlockTimeout.TotalMilliseconds} ms) for the next block ENQ",
+                        $"다음 블록 ENQ 대기가 T4({(int)_options.InterBlockTimeout.TotalMilliseconds}ms)를 초과했습니다")
+                    : Loc.T(
+                        $"等下一块的 ENQ，先收到 {Name((Secs1Control)next.Value)}",
+                        $"waiting for the next block ENQ but got {Name((Secs1Control)next.Value)} first",
+                        $"다음 블록 ENQ 대기 중 {Name((Secs1Control)next.Value)}을(를) 먼저 받았습니다"));
             return;
         }
     }
@@ -466,7 +557,10 @@ public sealed class Secs1Line : IAsyncDisposable
             if (!ended)
             {
                 await RejectAsync(
+                    Loc.T(
                     $"等了 T2（{(int)_options.ProtocolTimeout.TotalMilliseconds} 毫秒）没等到块的长度字节",
+                    $"no block length byte within T2 ({(int)_options.ProtocolTimeout.TotalMilliseconds} ms)",
+                    $"T2({(int)_options.ProtocolTimeout.TotalMilliseconds}ms) 안에 블록 길이 바이트가 없습니다"),
                     cancellation).ConfigureAwait(false);
             }
 
@@ -477,7 +571,10 @@ public sealed class Secs1Line : IAsyncDisposable
         if (length < Secs1Block.MinLength || length > Secs1Block.MaxLength)
         {
             await RejectAsync(
+                Loc.T(
                 $"长度字节 0x{length:X2} 不在 {Secs1Block.MinLength} 到 {Secs1Block.MaxLength} 之间",
+                $"length byte 0x{length:X2} is outside {Secs1Block.MinLength}..{Secs1Block.MaxLength}",
+                $"길이 바이트 0x{length:X2}이(가) {Secs1Block.MinLength}에서 {Secs1Block.MaxLength} 범위를 벗어났습니다"),
                 cancellation).ConfigureAwait(false);
             return null;
         }
@@ -488,7 +585,10 @@ public sealed class Secs1Line : IAsyncDisposable
         {
             if (!restEnded)
             {
-                await RejectAsync($"这一块没读全（长度字节说头加正文该有 {length} 字节）", cancellation)
+                await RejectAsync(Loc.T(
+                    $"这一块没读全（长度字节说头加正文该有 {length} 字节）",
+                    $"block read incomplete (length byte says header plus body should be {length} bytes)",
+                    $"블록을 다 읽지 못했습니다(길이 바이트 기준 헤더+본문 {length}바이트)"), cancellation)
                     .ConfigureAwait(false);
             }
 
@@ -501,11 +601,14 @@ public sealed class Secs1Line : IAsyncDisposable
 
         if (!Secs1Block.TryDecode(frame, out var block, out var error))
         {
-            await RejectAsync($"块解不开：{error}", cancellation).ConfigureAwait(false);
+            await RejectAsync(Loc.T(
+                $"块解不开：{error}",
+                $"cannot decode block: {error}",
+                $"블록 해석 실패: {error}"), cancellation).ConfigureAwait(false);
             return null;
         }
 
-        Trace($"收到 {block}。");
+        Trace(Loc.T($"收到 {block}。", $"Received {block}.", $"수신 {block}."));
         await WriteControlAsync(Secs1Control.Ack, cancellation).ConfigureAwait(false);
         return block;
     }
@@ -516,7 +619,7 @@ public sealed class Secs1Line : IAsyncDisposable
     /// </summary>
     private async Task RejectAsync(string reason, CancellationToken cancellation)
     {
-        Trace($"{reason}，回 NAK。");
+        Trace(Loc.T($"{reason}，回 NAK。", $"{reason}; replying NAK.", $"{reason}; NAK 회신."));
 
         await DrainStrayBytesAsync(cancellation).ConfigureAwait(false);
         await WriteControlAsync(Secs1Control.Nak, cancellation).ConfigureAwait(false);
@@ -541,7 +644,10 @@ public sealed class Secs1Line : IAsyncDisposable
 
         if (total > 0)
         {
-            Trace($"扫掉 {total} 个对不上块的字节。");
+            Trace(Loc.T(
+                $"扫掉 {total} 个对不上块的字节。",
+                $"Drained {total} out-of-sync bytes.",
+                $"동기화가 어긋난 바이트 {total}개를 비웠습니다."));
         }
     }
 
@@ -625,7 +731,10 @@ public sealed class Secs1Line : IAsyncDisposable
         {
             if (traceOnTimeout)
             {
-                Trace($"读字节超过 {(int)timeout.TotalMilliseconds} 毫秒。");
+                Trace(Loc.T(
+                    $"读字节超过 {(int)timeout.TotalMilliseconds} 毫秒。",
+                    $"Byte read exceeded {(int)timeout.TotalMilliseconds} ms.",
+                    $"바이트 읽기가 {(int)timeout.TotalMilliseconds}ms를 초과했습니다."));
             }
 
             return (null, false);

@@ -9,6 +9,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using QoderSecs.App.ViewModels;
 using QoderSecs.Core.Messages;
+using QoderSecs.Core.Localization;
 
 namespace QoderSecs.App;
 
@@ -690,7 +691,7 @@ public partial class MainWindow : Window
         }
 
         e.CancelCommand();
-        ReplaceWholeValue(node, text, "粘贴");
+        ReplaceWholeValue(node, text, Loc.T("粘贴", "Paste", "붙여넣기"));
     }
 
     /// <summary>大文本拖到值框或大值摘要区时显示可放；小文本交给 TextBox 自己插到光标处。</summary>
@@ -732,7 +733,7 @@ public partial class MainWindow : Window
         }
 
         e.Handled = true;
-        ReplaceWholeValue(node, text, "拖放");
+        ReplaceWholeValue(node, text, Loc.T("拖放", "Drop", "드롭"));
     }
 
     /// <summary>
@@ -763,8 +764,8 @@ public partial class MainWindow : Window
         {
             MessageBox.Show(
                 this,
-                $"读剪贴板失败：{exception.Message}",
-                "替换大值",
+                Loc.T($"读剪贴板失败：{exception.Message}", $"Failed to read clipboard: {exception.Message}", $"클립보드 읽기 실패: {exception.Message}"),
+                Loc.T("替换大值", "Replace large value", "큰 값 바꾸기"),
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
             return;
@@ -772,11 +773,11 @@ public partial class MainWindow : Window
 
         if (string.IsNullOrEmpty(text))
         {
-            MessageBox.Show(this, "剪贴板里没有文本。", "替换大值", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, Loc.T("剪贴板里没有文本。", "The clipboard has no text.", "클립보드에 텍스트가 없습니다."), Loc.T("替换大值", "Replace large value", "큰 값 바꾸기"), MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
-        ReplaceWholeValue(node, text, "剪贴板");
+        ReplaceWholeValue(node, text, Loc.T("剪贴板", "Clipboard", "클립보드"));
     }
 
     // ---------- 结构树拖动：搬过去，或者留一份、放下去的是副本 ----------

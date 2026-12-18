@@ -1,5 +1,6 @@
 using System.Buffers;
 using Secs4Net;
+using QoderSecs.Core.Localization;
 
 namespace QoderSecs.Core.Connection;
 
@@ -70,7 +71,10 @@ public static class Secs1Payload
         {
             // 上线的字节是对方给的，什么都能凑出来：整包换掉异常，只留一句人话。
             item = null;
-            error = $"正文不是合法的 SECS-II 项：{exception.Message}";
+            error = Loc.T(
+                $"正文不是合法的 SECS-II 项：{exception.Message}",
+                $"Body is not a valid SECS-II item: {exception.Message}",
+                $"본문이 올바른 SECS-II 항목이 아닙니다: {exception.Message}");
             return false;
         }
 
@@ -78,7 +82,10 @@ public static class Secs1Payload
         {
             item.Dispose();
             item = null;
-            error = $"正文解完一项还多出 {sequence.Length} 字节，末尾不是同一条 SECS-II。";
+            error = Loc.T(
+                $"正文解完一项还多出 {sequence.Length} 字节，末尾不是同一条 SECS-II。",
+                $"Body has {sequence.Length} extra bytes after one item; the tail is not part of the same SECS-II item.",
+                $"본문을 한 항목으로 풀고 나서 {sequence.Length}바이트가 남았습니다. 끝부분이 같은 SECS-II 항목이 아닙니다.");
             return false;
         }
 
