@@ -85,6 +85,7 @@
         </Style>
         <app:MinWidthToVisibilityConverter x:Key="MinWidthToVisibilityConverter" />
         <app:MessageDescriptionVisibilityConverter x:Key="MessageDescriptionVisibilityConverter" />
+        <app:SignatureBackgroundConverter x:Key="SignatureBackgroundConverter" />
         <!-- 左缩进 10 = 输入框 9 内边距 + 1 边框：标签要和框里的文字同一条竖线，
              只看外框会显得标签比正文更靠左。横向并排的标签自己覆盖 Margin。 -->
         <Style x:Key="FieldLabelStyle" TargetType="TextBlock">
@@ -911,8 +912,10 @@
              左栏消息列表用这个模板；右栏是 GridView，行模板另有 GridViewRowTemplate，
              但选中竖条与配色从这两个模板同一套色值出，观感还是一致的。 -->
         <ControlTemplate x:Key="SelectorRowTemplate" TargetType="ListBoxItem">
+            <!-- 背景从 TemplateBinding 取：左栏按 SxFy 着浅色由外层样式给。
+                 悬停、选中两支触发器仍然直接改 Chrome，优先级高于这一层。 -->
             <Border x:Name="Chrome"
-                    Background="Transparent"
+                    Background="{TemplateBinding Background}"
                     CornerRadius="{StaticResource ControlCornerRadius}"
                     SnapsToDevicePixels="True">
                 <Grid>
@@ -947,6 +950,7 @@
             <Setter Property="MinHeight" Value="30" />
             <Setter Property="Padding" Value="12,0,8,0" />
             <Setter Property="Margin" Value="4,1,4,1" />
+            <Setter Property="Background" Value="Transparent" />
             <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="FocusVisualStyle" Value="{StaticResource FocusOutlineStyle}" />
@@ -1870,6 +1874,13 @@
                         </ListBox.ContextMenu>
                         <ListBox.ItemContainerStyle>
                             <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                <!-- 同一个 SxFy 共用一种极浅底色，不同的 SxFy 色相错开：
+                                     左栏扫一眼就能按 S/F 分组，和右栏的斑马纹同一种「浅底分组」思路。 -->
+                                <Setter Property="Background">
+                                    <Setter.Value>
+                                        <Binding Converter="{StaticResource SignatureBackgroundConverter}" />
+                                    </Setter.Value>
+                                </Setter>
                                 <!-- 不加这个，行的 UIA 名字就是 MessageEntry 的 ToString()，
                                      读屏软件会把整段 XML 念一遍，自动化测试也没法精确断言。 -->
                                 <Setter Property="AutomationProperties.Name">

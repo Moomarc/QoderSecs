@@ -872,6 +872,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _selectedMessage, value))
             {
                 OnPropertyChanged(nameof(HasSelectedMessage));
+                EditorTab = 0;
                 SyncMessageEditor();
                 RefreshStructure();
                 SendCommand.RaiseCanExecuteChanged();
