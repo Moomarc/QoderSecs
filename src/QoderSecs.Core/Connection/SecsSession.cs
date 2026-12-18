@@ -3,6 +3,7 @@ using System.Text.Json;
 using QoderSecs.Core.Messages;
 using QoderSecs.Core.Profiles;
 using Secs4Net;
+using QoderSecs.Core.Localization;
 
 namespace QoderSecs.Core.Connection;
 
@@ -17,7 +18,7 @@ public sealed class SecsSession
     /// 发送成功的状态文本一律以这个词开头，其余（超时、发送失败）都是坏消息。
     /// 界面靠它决定状态栏要不要标红，所以措辞要改就改这一处，别两边各写一遍。
     /// </summary>
-    public const string SentPrefix = "已发出";
+    public static readonly string SentPrefix = Loc.T("已发出", "Sent", "송신 완료");
 
     private readonly object _gate = new();
 
@@ -143,7 +144,7 @@ public sealed class SecsSession
         }
 
         WriteEffectiveProfile(sessionDirectory, profile, transport, startedAt);
-        log.EnqueueDetail($"会话开始 {description}");
+        log.EnqueueDetail(Loc.T($"会话开始 {description}", $"Session started {description}", $"세션 시작 {description}"));
     }
 
     /// <summary>
@@ -193,7 +194,7 @@ public sealed class SecsSession
             return;
         }
 
-        log.EnqueueDetail("会话结束");
+        log.EnqueueDetail(Loc.T("会话结束", "Session ended", "세션 종료"));
         await log.DisposeAsync().ConfigureAwait(false);
     }
 
@@ -232,7 +233,7 @@ public sealed class SecsSession
             log = Log;
         }
 
-        log?.EnqueueDetail($"连接状态 {phase}");
+        log?.EnqueueDetail(Loc.T($"连接状态 {phase}", $"Link phase {phase}", $"연결 상태 {phase}"));
         PhaseChanged?.Invoke(this, phase);
     }
 
@@ -269,7 +270,10 @@ public sealed class SecsSession
             {
                 // 没有日志可落盘时也不生成整份正文：几十兆文本进了记录再进详情框，界面照样画不动。
                 byteLength = estimate;
-                inline = $"{header.Signature} 正文约 {SmlConverter.SizeText(estimate)}，这次会话没开日志，正文不留存。";
+                inline = Loc.T(
+                    $"{header.Signature} 正文约 {SmlConverter.SizeText(estimate)}，这次会话没开日志，正文不留存。",
+                    $"{header.Signature} body is about {SmlConverter.SizeText(estimate)}; logging is off for this session, so the body was not kept.",
+                    $"{header.Signature} 본문은 약 {SmlConverter.SizeText(estimate)}이며 이번 세션은 로그가 꺼져 있어 본문을 보관하지 않았습니다.");
             }
             else if (log.WriteSmlBlocking(direction, systemBytes, header, message, at) is { } written)
             {
@@ -280,15 +284,24 @@ public sealed class SecsSession
             else
             {
                 byteLength = estimate;
-                inline = $"{header.Signature} 正文约 {SmlConverter.SizeText(estimate)}，没能写进 sml.log，原因见 detail.log。";
+                inline = Loc.T(
+                    $"{header.Signature} 正文约 {SmlConverter.SizeText(estimate)}，没能写进 sml.log，原因见 detail.log。",
+                    $"{header.Signature} body is about {SmlConverter.SizeText(estimate)}; could not write to sml.log, see detail.log for the reason.",
+                    $"{header.Signature} 본문은 약 {SmlConverter.SizeText(estimate)}이며 sml.log에 쓰지 못했습니다. 자세한 내용은 detail.log를 보세요.");
             }
         }
         catch (Exception exception)
         {
             sequence = null;
             byteLength = 0;
-            inline = $"{header.Signature} 正文没能记下来：{exception.Message}";
-            log?.EnqueueDetail($"{direction} {header.Signature} sys={systemBytes:X8} 正文处理失败：{exception}");
+            inline = Loc.T(
+                $"{header.Signature} 正文没能记下来：{exception.Message}",
+                $"{header.Signature} body could not be recorded: {exception.Message}",
+                $"{header.Signature} 본문을 기록하지 못했습니다: {exception.Message}");
+            log?.EnqueueDetail(Loc.T(
+                $"{direction} {header.Signature} sys={systemBytes:X8} 正文处理失败：{exception}",
+                $"{direction} {header.Signature} sys={systemBytes:X8} body processing failed: {exception}",
+                $"{direction} {header.Signature} sys={systemBytes:X8} 본문 처리 실패: {exception}"));
         }
 
         if (direction == SecsDirection.Out)
@@ -337,7 +350,10 @@ public sealed class SecsSession
             if (target is null)
             {
                 log?.EnqueueDetail(
-                    $"未自动回复 收到 {signature} sys={systemText}：库里没给 S{primary.S}F{primary.F} 配 AutoReply");
+                    Loc.T(
+                    $"未自动回复 收到 {signature} sys={systemText}：库里没给 S{primary.S}F{primary.F} 配 AutoReply",
+                    $"No auto-reply for {signature} sys={systemText}: library has no AutoReply for S{primary.S}F{primary.F}",
+                    $"자동 응답 안 함 {signature} sys={systemText}: 라이브러리에 S{primary.S}F{primary.F}의 AutoReply가 없습니다"));
                 MarkAutoReplySkipped(systemBytes);
                 return;
             }
@@ -345,8 +361,14 @@ public sealed class SecsSession
             if (!SmlConverter.TryToMessage(target, replyExpected: false, out var reply, out _))
             {
                 log?.EnqueueDetail(
-                    $"未自动回复 收到 {signature} sys={systemText}：" +
-                    $"AutoReply 指向的「{target.Name}」转不成可发送的消息");
+                    Loc.T(
+                        $"未自动回复 收到 {signature} sys={systemText}：",
+                        $"No auto-reply for {signature} sys={systemText}: ",
+                        $"자동 응답 안 함 {signature} sys={systemText}: ")
+                    + Loc.T(
+                        $"AutoReply 指向的「{target.Name}」转不成可发送的消息",
+                        $"AutoReply target '{target.Name}' could not be converted to a sendable message",
+                        $"AutoReply 대상 '{target.Name}'을(를) 보낼 메시지로 변환하지 못했습니다"));
                 MarkAutoReplySkipped(systemBytes);
                 return;
             }
@@ -358,20 +380,32 @@ public sealed class SecsSession
                     if (!await sendReply(reply, cancellation).ConfigureAwait(false))
                     {
                         log?.EnqueueDetail(
-                            $"未自动回复 收到 {signature} sys={systemText}：回复没发出去（连接已关闭）");
+                            Loc.T(
+                            $"未自动回复 收到 {signature} sys={systemText}：回复没发出去（连接已关闭）",
+                            $"No auto-reply for {signature} sys={systemText}: reply was not sent (connection closed)",
+                            $"자동 응답 안 함 {signature} sys={systemText}: 연결이 닫혀 응답을 보내지 못했습니다"));
                         MarkAutoReplySkipped(systemBytes);
                         return;
                     }
 
                     log?.EnqueueDetail(
-                        $"自动回复 收到 {signature} sys={systemText}：" +
-                        $"按库里 S{primary.S}F{primary.F} 的 AutoReply 配置发出「{target.Name}」（同 sys）");
+                        Loc.T(
+                            $"自动回复 收到 {signature} sys={systemText}：",
+                            $"Auto-reply for {signature} sys={systemText}: ",
+                            $"자동 응답 {signature} sys={systemText}: ")
+                        + Loc.T(
+                            $"按库里 S{primary.S}F{primary.F} 的 AutoReply 配置发出「{target.Name}」（同 sys）",
+                            $"sent '{target.Name}' per AutoReply for S{primary.S}F{primary.F} (same sys)",
+                            $"라이브러리 S{primary.S}F{primary.F}의 AutoReply 설정에 따라 '{target.Name}'을(를) 보냈습니다(같은 sys)"));
                 }
                 catch (Exception exception) when (exception is SecsException or OperationCanceledException or ObjectDisposedException)
                 {
                     // 对端已经走了或正在断开：回不出去不是错误，记录标成未自动回复就够了。
                     log?.EnqueueDetail(
-                        $"未自动回复 收到 {signature} sys={systemText}：发送异常 {exception.Message}");
+                        Loc.T(
+                        $"未自动回复 收到 {signature} sys={systemText}：发送异常 {exception.Message}",
+                        $"No auto-reply for {signature} sys={systemText}: send error {exception.Message}",
+                        $"자동 응답 안 함 {signature} sys={systemText}: 전송 오류 {exception.Message}"));
                     MarkAutoReplySkipped(systemBytes);
                 }
             }
@@ -381,8 +415,14 @@ public sealed class SecsSession
             // 接收管线不能因为一条消息就停掉：消息库正被界面编辑时读它会抛 LINQ-to-XML 异常，
             // 这种情况下这条不回复就够了，后面的消息还得继续处理。
             log?.EnqueueDetail(
-                $"未自动回复 收到 {signature} sys={systemText}：" +
-                $"出错 {exception.GetType().Name} {exception.Message}");
+                Loc.T(
+                    $"未自动回复 收到 {signature} sys={systemText}：",
+                    $"No auto-reply for {signature} sys={systemText}: ",
+                    $"자동 응답 안 함 {signature} sys={systemText}: ")
+                + Loc.T(
+                    $"出错 {exception.GetType().Name} {exception.Message}",
+                    $"error {exception.GetType().Name} {exception.Message}",
+                    $"오류 {exception.GetType().Name} {exception.Message}"));
             MarkAutoReplySkipped(systemBytes);
         }
     }
@@ -411,7 +451,10 @@ public sealed class SecsSession
         }
         catch (Exception ex)
         {
-            return $"{header.Signature} 无法转成 SML：{ex.Message}";
+            return Loc.T(
+                $"{header.Signature} 无法转成 SML：{ex.Message}",
+                $"{header.Signature} cannot be converted to SML: {ex.Message}",
+                $"{header.Signature}을(를) SML로 변환할 수 없습니다: {ex.Message}");
         }
     }
 
@@ -436,8 +479,13 @@ public sealed class SecsSession
 
     private static string DetailLineOf(CommunicationRecord record) =>
         $"{record.DirectionText} {record.MessageText} sys={record.SystemBytesText} " +
-        $"seq={record.SmlSequence?.ToString() ?? "-"} 状态={record.StatusText}" +
-        (record.ElapsedMilliseconds is { } ms ? $" 耗时={ms}ms" : string.Empty);
+        Loc.T(
+            $"seq={record.SmlSequence?.ToString() ?? "-"} 状态={record.StatusText}",
+            $"seq={record.SmlSequence?.ToString() ?? "-"} state={record.StatusText}",
+            $"seq={record.SmlSequence?.ToString() ?? "-"} 상태={record.StatusText}") +
+        (record.ElapsedMilliseconds is { } ms
+            ? Loc.T($" 耗时={ms}ms", $" elapsed={ms}ms", $" 소요={ms}ms")
+            : string.Empty);
 
     /// <summary>
     /// 把这次连接真正生效的参数抄进会话目录，事后看日志不用猜当时是怎么配的。

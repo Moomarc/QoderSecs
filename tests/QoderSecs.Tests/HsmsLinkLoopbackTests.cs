@@ -237,7 +237,7 @@ public sealed class HsmsLinkLoopbackTests
     }
 
     /// <summary>
-    /// 两份样本库都填成即用。这里拿新的 rich-set 走一遍新增和改过的命令：
+    /// 两份样本库都填成即用。这里拿新的 sample-msg-rich 走一遍新增和改过的命令：
     /// S2F41 三条、S12F5/6、S14F1/2，验证结构真能发出去、应答按 SystemBytes 配上、
     /// 应答码是填好的 00 而不是空。
     /// </summary>
@@ -254,9 +254,9 @@ public sealed class HsmsLinkLoopbackTests
         var library = CommonCommands();
         (string Name, string Reply)[] round =
         [
-            ("HostCommandStart", "S2F42"),
-            ("HostCommandStop", "S2F42"),
-            ("HostCommandPPSelect", "S2F42"),
+            ("START", "S2F42"),
+            ("STOP", "S2F42"),
+            ("PP_SELECT", "S2F42"),
             ("MapTransmitInquire", "S12F6"),
             ("MapDataRequest", "S12F16"),
             ("GetAttrRequest", "S14F2"),
@@ -294,7 +294,7 @@ public sealed class HsmsLinkLoopbackTests
         }
 
         // PP_SELECT 带参数，S14F1 要的是 MapData 属性，正文得真的上线。
-        var select = sent.Single(record => record.MessageText.Contains("HostCommandPPSelect"));
+        var select = sent.Single(record => record.MessageText.Contains("PP_SELECT"));
         StringAssert.Contains(select.Sml!, "'PP_SELECT'");
         StringAssert.Contains(select.Sml!, "'RECIPE01'");
         var getAttr = sent.Single(record => record.MessageText.Contains("GetAttrRequest"));
@@ -970,7 +970,7 @@ public sealed class HsmsLinkLoopbackTests
     }
 
     /// <summary>
-    /// 对方先断开后，Active 侧的 Secs4Net 仍按 T5 在后台等对端回来，重连被拒是正常过程，
+    /// 对方先断开后，本端按 T5 重建连接；重建途中连接被拒是正常过程，
     /// 但日志里不许写成没来由的「异常」：这些行要归到「对方断开后」，和界面对上。
     /// 还挂在「等待回复」上的记录，在本端点断开时落到「连接已断开」。
     /// </summary>
@@ -996,8 +996,9 @@ public sealed class HsmsLinkLoopbackTests
             await server.DisconnectAsync();
             await WaitFor("判定对方断开", () => client.Phase == LinkPhase.PeerLost);
 
-            // T5 是 1 秒：等两个多周期，后台重连被拒的行必须归到「对方断开后」。
-            await Task.Delay(2500);
+            // T5 是 1 秒，Windows 上连一个没人监听的回环端口还要约 2 秒才报拒绝：
+            // 等够一轮重试，后台重连被拒的行必须归到「对方断开后」。
+            await Task.Delay(4500);
             var beforeClose = await ReadDetailLogAsync(directory);
             StringAssert.Contains(beforeClose, "连接状态 PeerLost");
             StringAssert.Contains(beforeClose, "对方断开后");
@@ -1218,13 +1219,189 @@ public sealed class HsmsLinkLoopbackTests
         }
     }
 
+    /// <summary>
+    /// 对端被别的主机占着时，TCP 能连上却马上被断，旧版本会每几十毫秒来回重连、
+    /// 把状态和日志刷爆。现在连到三次「连上又断」就停下并报「连接已被占用」，不再自动重连。
+    /// </summary>
+    [TestMethod]
+    public async Task PeerAcceptingThenDroppingIsReportedAsOccupiedWithoutReconnectStorm()
+    {
+        var directory = NewSessionDirectory();
+        var port = ReservePort();
+        var accepted = 0;
+        using var listenerCts = new CancellationTokenSource();
+        var listener = new TcpListener(IPAddress.Loopback, port);
+        listener.Start();
+        var acceptLoop = Task.Run(async () =>
+        {
+            while (!listenerCts.IsCancellationRequested)
+            {
+                try
+                {
+                    using var socket = await listener.AcceptSocketAsync(listenerCts.Token).ConfigureAwait(false);
+                    Interlocked.Increment(ref accepted);
+                    socket.LingerState = new LingerOption(enable: true, seconds: 0);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch (SocketException)
+                {
+                    break;
+                }
+                catch (ObjectDisposedException)
+                {
+                    break;
+                }
+            }
+        });
+
+        try
+        {
+            await using var client = new HsmsLink { SessionDirectoryFactory = _ => directory };
+            var connectedShown = 0;
+            client.PhaseChanged += (_, phase) =>
+            {
+                if (phase == LinkPhase.Connected)
+                {
+                    Interlocked.Increment(ref connectedShown);
+                }
+            };
+
+            client.Connect(Active(port) with { T5Seconds = 1 });
+
+            await WaitFor("判定连接被占用", () => client.Phase == LinkPhase.Occupied, steps: 240);
+            Assert.AreEqual("连接已被占用", client.Phase.Text());
+            Assert.IsTrue(client.Phase.IsLocked(), "占用时槽位还占着，按钮仍应是「断开」");
+            Assert.IsFalse(client.CanConnect);
+            Assert.AreEqual(1, Volatile.Read(ref connectedShown), "重连途中不该反复闪回「已连通」");
+
+            var acceptedAtStop = Volatile.Read(ref accepted);
+            Assert.IsGreaterThanOrEqualTo(3, acceptedAtStop);
+
+            await Task.Delay(1600);
+            Assert.AreEqual(LinkPhase.Occupied, client.Phase, "判定占用后不该继续自动重连");
+            Assert.AreEqual(acceptedAtStop, Volatile.Read(ref accepted), "判定占用后不该再发起新连接");
+
+            var detail = await ReadDetailLogAsync(directory);
+            StringAssert.Contains(detail, "判定对端已被另一台主机占用");
+            var stateLines = detail.Split('\n').Count(line => line.Contains("连接状态 ", StringComparison.Ordinal));
+            Assert.IsLessThanOrEqualTo(6, stateLines, "状态切换次数必须有界，不能来回刷屏");
+            Assert.IsLessThan(20, detail.Split('\n').Length, "重试期间的日志行数必须有界");
+
+            await client.DisconnectAsync();
+            Assert.AreEqual(LinkPhase.Offline, client.Phase);
+            Assert.IsTrue(client.CanConnect);
+        }
+        finally
+        {
+            listenerCts.Cancel();
+            listener.Stop();
+            await acceptLoop;
+            DeleteQuietly(directory);
+        }
+    }
+
+    /// <summary>对端明确回 SelectResponse 状态 1（Communication Already Active）时，一次就判定占用并停手。</summary>
+    [TestMethod]
+    public async Task SelectResponseAlreadyActiveEndsInOccupiedAtOnce()
+    {
+        var directory = NewSessionDirectory();
+        var port = ReservePort();
+        var accepted = 0;
+        using var listenerCts = new CancellationTokenSource();
+        var listener = new TcpListener(IPAddress.Loopback, port);
+        listener.Start();
+        var serverLoop = Task.Run(async () =>
+        {
+            while (!listenerCts.IsCancellationRequested)
+            {
+                try
+                {
+                    using var socket = await listener.AcceptSocketAsync(listenerCts.Token).ConfigureAwait(false);
+                    Interlocked.Increment(ref accepted);
+                    await using var stream = new NetworkStream(socket, ownsSocket: false);
+                    var request = new byte[14];
+                    var read = 0;
+                    while (read < 14)
+                    {
+                        var n = await stream.ReadAsync(request.AsMemory(read), listenerCts.Token).ConfigureAwait(false);
+                        if (n == 0)
+                        {
+                            break;
+                        }
+
+                        read += n;
+                    }
+
+                    if (read == 14)
+                    {
+                        // Select.rsp：状态 1=Communication Already Active，SystemBytes 原样带回。
+                        var reply = new byte[14];
+                        reply[3] = 10;
+                        reply[4] = 0xFF;
+                        reply[5] = 0xFF;
+                        reply[7] = 1;
+                        reply[9] = 2;
+                        Array.Copy(request, 10, reply, 10, 4);
+                        await stream.WriteAsync(reply, listenerCts.Token).ConfigureAwait(false);
+                        await Task.Delay(100, listenerCts.Token).ConfigureAwait(false);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch (IOException)
+                {
+                }
+                catch (SocketException)
+                {
+                    break;
+                }
+                catch (ObjectDisposedException)
+                {
+                    break;
+                }
+            }
+        });
+
+        try
+        {
+            await using var client = new HsmsLink { SessionDirectoryFactory = _ => directory };
+            client.Connect(Active(port));
+
+            await WaitFor("判定连接被占用", () => client.Phase == LinkPhase.Occupied);
+            Assert.AreEqual(1, Volatile.Read(ref accepted), "对端明确拒绝后不该继续重连");
+
+            var detail = await ReadDetailLogAsync(directory);
+            StringAssert.Contains(detail, "Communication Already Active");
+            StringAssert.Contains(detail, "判定连接已被占用");
+
+            await Task.Delay(1200);
+            Assert.AreEqual(LinkPhase.Occupied, client.Phase);
+            Assert.AreEqual(1, Volatile.Read(ref accepted));
+
+            await client.DisconnectAsync();
+            Assert.IsTrue(client.CanConnect);
+        }
+        finally
+        {
+            listenerCts.Cancel();
+            listener.Stop();
+            await serverLoop;
+            DeleteQuietly(directory);
+        }
+    }
+
     /// <summary>样例库里 S1F1 配了 AutoReply 指向 S1F2_OnlineData，其余消息都没配。</summary>
     private static MessageLibrary SampleLibrary() => MessageLibrary.Load(
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestData", "sample-library.sxml")));
 
     /// <summary>随程序发的全量样本库，S1F1、S1F13 这些都配好了自动回复。</summary>
     private static MessageLibrary CommonCommands() => MessageLibrary.Load(
-        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestData", "rich-set.sxml")));
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestData", "sample-msg-rich.sxml")));
 
     /// <summary>上下图素材：S12F9 带 7482 字符地图、按 E5 回 S12F10；S12F15 请求、回 S12F16 同一张图。</summary>
     private static MessageLibrary WaferMapLibrary() => MessageLibrary.Load(
@@ -1397,9 +1574,9 @@ public sealed class HsmsLinkLoopbackTests
         throw new AssertFailedException("5 分钟内对端没有收到消息。");
     }
 
-    private static async Task WaitFor(string what, Func<bool> condition, Func<string>? detail = null)
+    private static async Task WaitFor(string what, Func<bool> condition, Func<string>? detail = null, int steps = 100)
     {
-        for (var i = 0; i < 100 && !condition(); i++)
+        for (var i = 0; i < steps && !condition(); i++)
         {
             await Task.Delay(50);
         }

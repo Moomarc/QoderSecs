@@ -3,6 +3,7 @@ using System.Text;
 using System.Threading.Channels;
 using QoderSecs.Core.Messages;
 using Secs4Net;
+using QoderSecs.Core.Localization;
 
 namespace QoderSecs.Core.Connection;
 
@@ -148,7 +149,10 @@ public sealed class TranscriptLog : IAsyncDisposable
         {
             // 这个方法是在收发回调里被调用的：异常抛出去会把整条 HSMS 连接带崩，
             // 所以磁盘满、文件被占用、正文里有转不出来的格式，一律只丢正文。
-            EnqueueDetail($"SML 正文没能写进日志 seq={sequence} {direction} {header.Signature}：{exception.Message}");
+            EnqueueDetail(Loc.T(
+                $"SML 正文没能写进日志 seq={sequence} {direction} {header.Signature}：{exception.Message}",
+                $"Could not write SML body to log seq={sequence} {direction} {header.Signature}: {exception.Message}",
+                $"SML 본문을 로그에 쓰지 못했습니다 seq={sequence} {direction} {header.Signature}: {exception.Message}"));
             return null;
         }
     }

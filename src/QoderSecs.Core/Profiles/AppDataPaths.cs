@@ -1,3 +1,5 @@
+using QoderSecs.Core.Localization;
+
 namespace QoderSecs.Core.Profiles;
 
 /// <summary>
@@ -16,13 +18,13 @@ public sealed class AppDataPaths
 
     /// <summary>
     /// 内嵌在程序里、启动时解到数据目录第一层的两份样本库。
-    /// 两份都填成即用：rich-set 是 GEM 常用命令的全量，raw-set 是较小的子集，
-    /// 变量都带能直接发出去的默认值，带 W 的请求都配了同名标准应答。
+    /// 两份都填成即用：sample-msg-rich 是 GEM 常用命令的全量，sample-msg-raw 是较小的子集，
+    /// 变量都带能直接发出去的默认值，带 W 的请求都配了标准应答。
     /// 这两个名字同时是 exe 里内嵌资源的后缀，改一处要改两处（见 QoderSecs.App.csproj）。
     /// </summary>
-    public const string RichSampleFileName = "rich-set.sxml";
+    public const string RichSampleFileName = "sample-msg-rich.sxml";
 
-    public const string RawSampleFileName = "raw-set.sxml";
+    public const string RawSampleFileName = "sample-msg-raw.sxml";
 
     /// <summary>启动时按这个顺序解包。两份都缺才需要提示，缺一份也只提示一份。</summary>
     public static readonly IReadOnlyList<string> SampleFileNames = new[]
@@ -59,10 +61,10 @@ public sealed class AppDataPaths
     /// <summary>样本消息库所在目录：和 settings.json 同层，不再单独占一个 samples 文件夹。</summary>
     public string SampleDirectory { get; }
 
-    /// <summary>rich-set 解出来之后的完整路径。程序只负责在文件不存在时解一份，之后不再管。</summary>
+    /// <summary>sample-msg-rich 解出来之后的完整路径。程序只负责在文件不存在时解一份，之后不再管。</summary>
     public string SampleFilePath { get; }
 
-    /// <summary>raw-set 解出来之后的完整路径，规则同上。</summary>
+    /// <summary>sample-msg-raw 解出来之后的完整路径，规则同上。</summary>
     public string RawSampleFilePath { get; }
 
     /// <summary>
@@ -93,12 +95,21 @@ public sealed class AppDataPaths
         try
         {
             Directory.Move(LegacyDataDirectory, DataDirectory);
-            return $"旧的 {LegacyDataDirectoryName} 目录已改名为 {DataDirectoryName}。";
+            return Loc.T(
+                $"旧的 {LegacyDataDirectoryName} 目录已改名为 {DataDirectoryName}。",
+                $"Old {LegacyDataDirectoryName} folder was renamed to {DataDirectoryName}.",
+                $"이전 {LegacyDataDirectoryName} 폴더의 이름을 {DataDirectoryName}(으)로 바꿨습니다.");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return $"旧的 {LegacyDataDirectoryName} 目录没能改名为 {DataDirectoryName}" +
-                $"（{exception.Message}）；老日志留在原地，程序改用 {DataDirectoryName}。";
+            return Loc.T(
+                    $"旧的 {LegacyDataDirectoryName} 目录没能改名为 {DataDirectoryName}",
+                    $"Old {LegacyDataDirectoryName} folder could not be renamed to {DataDirectoryName}",
+                    $"이전 {LegacyDataDirectoryName} 폴더의 이름을 {DataDirectoryName}(으)로 바꾸지 못했습니다")
+                + Loc.T(
+                    $"（{exception.Message}）；老日志留在原地，程序改用 {DataDirectoryName}。",
+                    $" ({exception.Message}); old logs stay where they are and the app uses {DataDirectoryName} instead.",
+                    $" ({exception.Message}). 이전 로그는 그대로 두고 앱은 {DataDirectoryName}을(를) 사용합니다.");
         }
     }
 
@@ -110,7 +121,7 @@ public sealed class AppDataPaths
     {
         if (!Guid.TryParseExact(profileId, "N", out _))
         {
-            throw new ArgumentException("配置 ID 无效。", nameof(profileId));
+            throw new ArgumentException(Loc.T("配置 ID 无效。", "Invalid profile ID.", "잘못된 구성 ID입니다."), nameof(profileId));
         }
 
         var directory = Path.Combine(

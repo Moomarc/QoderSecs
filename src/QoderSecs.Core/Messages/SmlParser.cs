@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using QoderSecs.Core.Localization;
 
 namespace QoderSecs.Core.Messages;
 
@@ -79,7 +80,10 @@ public static class SmlParser
                 var end = sml.IndexOf(c, index + 1);
                 if (end < 0)
                 {
-                    throw new SmlParseException($"第 {line} 行：字符串缺少结束的 {c} 引号。");
+                    throw new SmlParseException(Loc.T(
+                        $"第 {line} 行：字符串缺少结束的 {c} 引号。",
+                        $"Line {line}: string is missing the closing {c} quote.",
+                        $"{line}행: 문자열에 닫는 {c} 따옴표가 없습니다."));
                 }
 
                 var text = sml[(index + 1)..end];
@@ -140,23 +144,32 @@ public static class SmlParser
 
         public ParsedSml ParseMessage()
         {
-            var header = Next("消息头");
+            var header = Next(Loc.T("消息头", "message header", "메시지 헤더"));
             if (header.Kind is not (TokenKind.Text or TokenKind.String))
             {
-                throw Fail(header, "消息头必须写成 S1F1 或 S1F1 W。");
+                throw Fail(header, Loc.T(
+                    "消息头必须写成 S1F1 或 S1F1 W。",
+                    "Message header must be S1F1 or S1F1 W.",
+                    "메시지 헤더는 S1F1 또는 S1F1 W 형식이어야 합니다."));
             }
 
             var match = HeaderPattern.Match(header.Value);
             if (!match.Success)
             {
-                throw Fail(header, $"消息头「{header.Value}」不是 SxFy 形式。");
+                throw Fail(header, Loc.T(
+                    $"消息头「{header.Value}」不是 SxFy 形式。",
+                    $"Message header '{header.Value}' is not in SxFy form.",
+                    $"메시지 헤더 '{header.Value}'이(가) SxFy 형식이 아닙니다."));
             }
 
             var stream = int.Parse(match.Groups["stream"].Value, CultureInfo.InvariantCulture);
             var function = int.Parse(match.Groups["function"].Value, CultureInfo.InvariantCulture);
             if (stream is < 1 or > 255 || function is < 1 or > 255)
             {
-                throw Fail(header, $"「{header.Value}」的 S 和 F 必须在 1 到 255 之间。");
+                throw Fail(header, Loc.T(
+                    $"「{header.Value}」的 S 和 F 必须在 1 到 255 之间。",
+                    $"S and F in '{header.Value}' must be between 1 and 255.",
+                    $"'{header.Value}'의 S와 F는 1에서 255 사이여야 합니다."));
             }
 
             var replyExpected = match.Groups["wbit"].Success;
@@ -180,8 +193,14 @@ public static class SmlParser
             if (Peek() is { } rest)
             {
                 throw Fail(rest, rest.Kind is TokenKind.Open
-                    ? "只支持粘贴一条消息，请去掉后面的内容。"
-                    : $"「{rest.Value}」出现在消息结束之后，只支持粘贴一条消息。");
+                    ? Loc.T(
+                        "只支持粘贴一条消息，请去掉后面的内容。",
+                        "Only one message can be pasted; remove the extra content.",
+                        "메시지 하나만 붙여넣을 수 있습니다. 뒤의 내용을 지우세요.")
+                    : Loc.T(
+                        $"「{rest.Value}」出现在消息结束之后，只支持粘贴一条消息。",
+                        $"'{rest.Value}' appears after the end of the message; only one message can be pasted.",
+                        $"메시지가 끝난 뒤에 '{rest.Value}'이(가) 있습니다. 메시지 하나만 붙여넣을 수 있습니다."));
             }
 
             var structure = new XElement("Structure");
@@ -196,10 +215,13 @@ public static class SmlParser
         private XElement ParseItem()
         {
             Advance();
-            var nameToken = Next("元素类型");
+            var nameToken = Next(Loc.T("元素类型", "element type", "요소 유형"));
             if (nameToken.Kind is not TokenKind.Text)
             {
-                throw Fail(nameToken, "< 后面必须是元素类型名，例如 <A 或 <L。");
+                throw Fail(nameToken, Loc.T(
+                    "< 后面必须是元素类型名，例如 <A 或 <L。",
+                    "After < must come an element type name, such as <A or <L.",
+                    "< 뒤에는 <A 또는 <L 같은 요소 유형 이름이 와야 합니다."));
             }
 
             // 个数标注可以紧贴类型名（<A[4]'x'>）也可以分开写（<A [4] 'x'>），两种都忽略。
@@ -207,12 +229,18 @@ public static class SmlParser
             var name = bracket < 0 ? nameToken.Value : nameToken.Value[..bracket];
             if (!SecsItemTypes.TryParse(name, out var type))
             {
-                throw Fail(nameToken, $"未知元素类型「{name}」，v1 不支持。");
+                throw Fail(nameToken, Loc.T(
+                    $"未知元素类型「{name}」，v1 不支持。",
+                    $"Unknown element type '{name}'; v1 does not support it.",
+                    $"알 수 없는 요소 유형 '{name}'; v1에서는 지원하지 않습니다."));
             }
 
             if (bracket >= 0 && !CountPattern.IsMatch(nameToken.Value[bracket..]))
             {
-                throw Fail(nameToken, $"「{nameToken.Value[bracket..]}」不是合法的个数标注，应写成 [4]。");
+                throw Fail(nameToken, Loc.T(
+                    $"「{nameToken.Value[bracket..]}」不是合法的个数标注，应写成 [4]。",
+                    $"'{nameToken.Value[bracket..]}' is not a valid count annotation; use [4].",
+                    $"'{nameToken.Value[bracket..]}'은(는) 올바른 개수 표기가 아닙니다. [4]처럼 쓰세요."));
             }
 
             SecsItemTypes.TryGetElementName(name, out var elementName);
@@ -223,7 +251,7 @@ public static class SmlParser
             {
                 while (true)
                 {
-                    var token = Next("列表的结束符 >");
+                    var token = Next(Loc.T("列表的结束符 >", "list terminator >", "리스트 종결자 >"));
                     if (token.Kind is TokenKind.Close)
                     {
                         break;
@@ -231,7 +259,10 @@ public static class SmlParser
 
                     if (token.Kind is not TokenKind.Open)
                     {
-                        throw Fail(token, $"列表里出现意外的内容「{token.Value}」。");
+                        throw Fail(token, Loc.T(
+                            $"列表里出现意外的内容「{token.Value}」。",
+                            $"Unexpected content '{token.Value}' in list.",
+                            $"리스트에 예상치 못한 내용 '{token.Value}'이(가) 있습니다."));
                     }
 
                     Back();
@@ -271,7 +302,10 @@ public static class SmlParser
 
             if (!CountPattern.IsMatch(token.Value))
             {
-                throw Fail(token, $"「{token.Value}」不是合法的个数标注，应写成 [2]。");
+                throw Fail(token, Loc.T(
+                    $"「{token.Value}」不是合法的个数标注，应写成 [2]。",
+                    $"'{token.Value}' is not a valid count annotation; use [2].",
+                    $"'{token.Value}'은(는) 올바른 개수 표기가 아닙니다. [2]처럼 쓰세요."));
             }
 
             Advance();
@@ -282,7 +316,10 @@ public static class SmlParser
             var values = new List<Token>();
             while (true)
             {
-                var token = Next($"{elementName} 的结束符 >");
+                var token = Next(Loc.T(
+                    $"{elementName} 的结束符 >",
+                    $"{elementName} terminator >",
+                    $"{elementName} 종결자 >"));
                 if (token.Kind is TokenKind.Close)
                 {
                     return values;
@@ -290,12 +327,18 @@ public static class SmlParser
 
                 if (token.Kind is TokenKind.Open)
                 {
-                    throw Fail(token, $"{elementName} 里不能再嵌套元素。");
+                    throw Fail(token, Loc.T(
+                        $"{elementName} 里不能再嵌套元素。",
+                        $"{elementName} cannot contain nested elements.",
+                        $"{elementName} 안에는 요소를 중첩할 수 없습니다."));
                 }
 
                 if (token.Kind is TokenKind.Dot)
                 {
-                    throw Fail(token, $"{elementName} 缺少结束符 >。");
+                    throw Fail(token, Loc.T(
+                        $"{elementName} 缺少结束符 >。",
+                        $"{elementName} is missing its closing >.",
+                        $"{elementName}의 닫는 >가 없습니다."));
                 }
 
                 values.Add(token);
@@ -324,8 +367,10 @@ public static class SmlParser
 
             if (values.Count > 1)
             {
-                throw new SmlParseException(
-                    $"第 {values[1].Line} 行：{elementName} 是一段字节文本，只能有一个值；[个数] 写的是它的字节数，不是元素个数。");
+                throw new SmlParseException(Loc.T(
+                    $"第 {values[1].Line} 行：{elementName} 是一段字节文本，只能有一个值；[个数] 写的是它的字节数，不是元素个数。",
+                    $"Line {values[1].Line}: {elementName} is byte text and takes only one value; [count] is its byte count, not the number of elements.",
+                    $"{values[1].Line}행: {elementName}은(는) 바이트 텍스트라 값이 하나만 가능합니다. [개수]는 요소 수가 아니라 바이트 수입니다."));
             }
 
             return values[0].Value;
@@ -346,7 +391,10 @@ public static class SmlParser
 
                 if (!text.All(Uri.IsHexDigit))
                 {
-                    throw new SmlParseException($"第 {token.Line} 行：「{token.Value}」不是合法的 B 值，应写成 0x1F 这样的十六进制。");
+                    throw new SmlParseException(Loc.T(
+                        $"第 {token.Line} 行：「{token.Value}」不是合法的 B 值，应写成 0x1F 这样的十六进制。",
+                        $"Line {token.Line}: '{token.Value}' is not a valid B value; use hex such as 0x1F.",
+                        $"{token.Line}행: '{token.Value}'은(는) 올바른 B 값이 아닙니다. 0x1F 같은 16진수로 쓰세요."));
                 }
 
                 for (var offset = 0; offset < text.Length; offset += 2)
@@ -362,7 +410,10 @@ public static class SmlParser
         {
             if (_position >= _tokens.Count)
             {
-                throw new SmlParseException($"SML 提前结束，缺少{what}。");
+                throw new SmlParseException(Loc.T(
+                    $"SML 提前结束，缺少{what}。",
+                    $"SML ended early; missing {what}.",
+                    $"SML이 일찍 끝났습니다. {what}이(가) 없습니다."));
             }
 
             return _tokens[_position++];
@@ -375,6 +426,6 @@ public static class SmlParser
         private void Back() => _position--;
 
         private static SmlParseException Fail(Token token, string message) =>
-            new($"第 {token.Line} 行：{message}");
+            new(Loc.T($"第 {token.Line} 行：{message}", $"Line {token.Line}: {message}", $"{token.Line}행: {message}"));
     }
 }

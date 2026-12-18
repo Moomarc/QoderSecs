@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Xml.Linq;
 using QoderSecs.Core.Messages;
+using QoderSecs.Core.Localization;
 
 namespace QoderSecs.App.ViewModels;
 
@@ -66,6 +67,12 @@ public sealed class StructureNodeViewModel : ObservableObject
     public XElement Element { get; }
 
     public StructureNodeViewModel? Parent { get; }
+
+    /// <summary>根节点没有父级，不画树形连接线。</summary>
+    public bool HasParent => Parent is not null;
+
+    /// <summary>同一父级下的最后一项：竖线画到这一行的分支点就结束，不再往下拖。</summary>
+    public bool IsLastChild => Parent is { Children.Count: > 0 } && ReferenceEquals(Parent.Children[^1], this);
 
     public MainViewModel Owner { get; }
 
@@ -131,8 +138,8 @@ public sealed class StructureNodeViewModel : ObservableObject
     public string ValuePreview => Node.ItemType switch
     {
         SecsItemType.List or null => string.Empty,
-        _ when Node.IsLargeValue => $"{Node.ValueSizeText} · 大值",
-        _ when Node.IsArray => $"{OneLine(Node.ValueText)} · {Node.Items.Count} 个值",
+        _ when Node.IsLargeValue => Loc.T($"{Node.ValueSizeText} · 大值", $"{Node.ValueSizeText} · large value", $"{Node.ValueSizeText} · 큰 값"),
+        _ when Node.IsArray => Loc.T($"{OneLine(Node.ValueText)} · {Node.Items.Count} 个值", $"{OneLine(Node.ValueText)} · {Node.Items.Count} values", $"{OneLine(Node.ValueText)} · 값 {Node.Items.Count}개"),
         _ => OneLine(Node.SingleValue)
     };
 
@@ -140,7 +147,7 @@ public sealed class StructureNodeViewModel : ObservableObject
 
     /// <summary>大值在底部那一栏显示的说明。正文本身不进任何 TextBox。</summary>
     public string LargeValueSummary => Node.IsLargeValue
-        ? $"{Node.ElementName} 值 {Node.ValueSizeText}，不进输入框。"
+        ? Loc.T($"{Node.ElementName} 值 {Node.ValueSizeText}，不进输入框。", $"{Node.ElementName} value {Node.ValueSizeText}; not shown in the editor.", $"{Node.ElementName} 값 {Node.ValueSizeText}, 입력 상자에 넣지 않습니다.")
         : string.Empty;
 
     public bool ShowsLargeValuePanel => Node.IsValueEditable && Node.IsLargeValue;
@@ -206,8 +213,8 @@ public sealed class StructureNodeViewModel : ObservableObject
     /// <summary>没有值可编辑时，值那一栏显示的说明文字。</summary>
     public string ValueNote => Node.ItemType switch
     {
-        SecsItemType.List => $"子项 {Node.Children.Count} 个",
-        _ => "未知元素类型，v1 不编辑。"
+        SecsItemType.List => Loc.T($"子项 {Node.Children.Count} 个", $"{Node.Children.Count} children", $"하위 항목 {Node.Children.Count}개"),
+        _ => Loc.T("未知元素类型，v1 不编辑。", "Unknown element type; not editable in v1.", "알 수 없는 요소 형식이라 v1에서는 편집할 수 없습니다.")
     };
 
     /// <summary>
@@ -215,13 +222,13 @@ public sealed class StructureNodeViewModel : ObservableObject
     /// 用户看不出这个框能装多个值（第 5 条修改意见要的就是这个能力）。
     /// </summary>
     public string? ValueEditorTip => ValidationError ?? (Node.IsLargeValue
-        ? "值太长，不在输入框展开。"
+        ? Loc.T("值太长，不在输入框展开。", "Value is too long to expand in the editor.", "값이 너무 길어 입력 상자에서 펼치지 않습니다.")
         : Node.ItemType switch
         {
-            SecsItemType.A or SecsItemType.J => "文本，可换行。",
-            SecsItemType.B => "十六进制字节，空格分隔；0x 前缀自动去掉，负数按二补码转换。",
-            SecsItemType.Boolean => "True / False，也可以直接打 0 或 1；多个值用空格分隔。",
-            _ when Node.CanHoldArray => "多值以空格分隔，如 0 0 1。",
+            SecsItemType.A or SecsItemType.J => Loc.T("文本，可换行。", "Text; line breaks allowed.", "텍스트, 줄바꿈 가능."),
+            SecsItemType.B => Loc.T("十六进制字节，空格分隔；0x 前缀自动去掉，负数按二补码转换。", "Hex bytes separated by spaces; 0x prefix is stripped and negatives convert to two's complement.", "16진수 바이트, 공백으로 구분; 0x 접두어는 자동 제거되고 음수는 2의 보수로 변환됩니다."),
+            SecsItemType.Boolean => Loc.T("True / False，也可以直接打 0 或 1；多个值用空格分隔。", "True / False, or 0 / 1; separate multiple values with spaces.", "True / False, 또는 0이나 1; 여러 값은 공백으로 구분합니다."),
+            _ when Node.CanHoldArray => Loc.T("多值以空格分隔，如 0 0 1。", "Separate multiple values with spaces, e.g. 0 0 1.", "여러 값은 공백으로 구분합니다. 예: 0 0 1."),
             _ => null
         });
 

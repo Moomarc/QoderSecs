@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:app="clr-namespace:QoderSecs.App"
         xmlns:conn="clr-namespace:QoderSecs.Core.Connection;assembly=QoderSecs.Core"
+        xmlns:loc="clr-namespace:QoderSecs.App.Localization"
         Title="QoderSecs"
         Width="1360"
         Height="860"
@@ -48,6 +49,8 @@
         <SolidColorBrush x:Key="ScrollThumbBrush" Color="#C9CFD9" />
         <SolidColorBrush x:Key="ScrollThumbHoverBrush" Color="#A8B0BC" />
         <SolidColorBrush x:Key="WarningBrush" Color="#B45309" />
+        <!-- 结构树的层级连接线：比 DividerBrush 深一档才看得出纵向脉络，又不至于压过类型色块。 -->
+        <SolidColorBrush x:Key="TreeGuideBrush" Color="#D2D9E3" />
         <CornerRadius x:Key="ControlCornerRadius">4</CornerRadius>
         <CornerRadius x:Key="PanelCornerRadius">6</CornerRadius>
         <CornerRadius x:Key="OverlayCornerRadius">8</CornerRadius>
@@ -55,9 +58,9 @@
         <!-- 字体三档，各留回退：本机 Win11 有 Segoe UI Variable 和 Cascadia Mono，
              同事的机器缺字时依次落到 Segoe UI / Consolas，不会变成宋体或方框。
              图标字体优先 Segoe Fluent Icons（Win11），回退到 MDL2（Win10 也有）。 -->
-        <FontFamily x:Key="UiFontFamily">Segoe UI Variable Text, Segoe UI</FontFamily>
-        <FontFamily x:Key="DisplayFontFamily">Segoe UI Variable Display, Segoe UI Variable Text, Segoe UI</FontFamily>
-        <FontFamily x:Key="MonoFontFamily">Cascadia Mono, Consolas</FontFamily>
+        <FontFamily x:Key="UiFontFamily">Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Malgun Gothic</FontFamily>
+        <FontFamily x:Key="DisplayFontFamily">Segoe UI Variable Display, Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Malgun Gothic</FontFamily>
+        <FontFamily x:Key="MonoFontFamily">Cascadia Mono, Consolas, Malgun Gothic, Microsoft YaHei UI</FontFamily>
         <FontFamily x:Key="IconFontFamily">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
         <!-- 键盘焦点框：系统那圈黑色虚线是整套界面里最后的旧控件痕迹。
@@ -85,6 +88,7 @@
         </Style>
         <app:MinWidthToVisibilityConverter x:Key="MinWidthToVisibilityConverter" />
         <app:MessageDescriptionVisibilityConverter x:Key="MessageDescriptionVisibilityConverter" />
+        <app:SignatureBackgroundConverter x:Key="SignatureBackgroundConverter" />
         <!-- 左缩进 10 = 输入框 9 内边距 + 1 边框：标签要和框里的文字同一条竖线，
              只看外框会显得标签比正文更靠左。横向并排的标签自己覆盖 Margin。 -->
         <Style x:Key="FieldLabelStyle" TargetType="TextBlock">
@@ -911,8 +915,10 @@
              左栏消息列表用这个模板；右栏是 GridView，行模板另有 GridViewRowTemplate，
              但选中竖条与配色从这两个模板同一套色值出，观感还是一致的。 -->
         <ControlTemplate x:Key="SelectorRowTemplate" TargetType="ListBoxItem">
+            <!-- 背景从 TemplateBinding 取：左栏按 SxFy 着浅色由外层样式给。
+                 悬停、选中两支触发器仍然直接改 Chrome，优先级高于这一层。 -->
             <Border x:Name="Chrome"
-                    Background="Transparent"
+                    Background="{TemplateBinding Background}"
                     CornerRadius="{StaticResource ControlCornerRadius}"
                     SnapsToDevicePixels="True">
                 <Grid>
@@ -947,6 +953,7 @@
             <Setter Property="MinHeight" Value="30" />
             <Setter Property="Padding" Value="12,0,8,0" />
             <Setter Property="Margin" Value="4,1,4,1" />
+            <Setter Property="Background" Value="Transparent" />
             <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="FocusVisualStyle" Value="{StaticResource FocusOutlineStyle}" />
@@ -1149,7 +1156,7 @@
              两个添加项按节点类型收掉：非列表元素加不了子项、根元素没有同级，
              留着只会让人点下去看状态栏报错。 -->
         <ContextMenu x:Key="NodeContextMenu">
-            <MenuItem Header="+子项"
+            <MenuItem Header="{x:Static loc:AppStrings.AddChild}"
                       Visibility="{Binding AddChildVisibility}"
                       ItemsPanel="{StaticResource TypeMenuPanelTemplate}"
                       ItemsSource="{Binding Owner.ItemTypeOptions}">
@@ -1162,7 +1169,7 @@
                     </Style>
                 </MenuItem.ItemContainerStyle>
             </MenuItem>
-            <MenuItem Header="+同级"
+            <MenuItem Header="{x:Static loc:AppStrings.AddSibling}"
                       Visibility="{Binding AddSiblingVisibility}"
                       ItemsPanel="{StaticResource TypeMenuPanelTemplate}"
                       ItemsSource="{Binding Owner.ItemTypeOptions}">
@@ -1176,20 +1183,20 @@
                 </MenuItem.ItemContainerStyle>
             </MenuItem>
             <Separator Visibility="{Binding AddSeparatorVisibility}" />
-            <MenuItem Header="删除" Command="{Binding Owner.DeleteNodeCommand}" />
+            <MenuItem Header="{x:Static loc:AppStrings.Delete}" Command="{Binding Owner.DeleteNodeCommand}" />
             <Separator />
-            <MenuItem Header="复制"
+            <MenuItem Header="{x:Static loc:AppStrings.Copy}"
                       InputGestureText="Ctrl+C"
                       Command="{Binding Owner.CopyNodeCommand}" />
-            <MenuItem Header="粘贴"
+            <MenuItem Header="{x:Static loc:AppStrings.Paste}"
                       InputGestureText="Ctrl+V"
                       Command="{Binding Owner.PasteNodeCommand}" />
             <Separator />
             <Separator Visibility="{Binding SaveAsEntryVisibility}" />
-            <MenuItem Header="存入字典"
+            <MenuItem Header="{x:Static loc:AppStrings.SaveToDictionary}"
                       Visibility="{Binding SaveAsEntryVisibility}"
                       Command="{Binding Owner.SaveNodeAsEntryCommand}"
-                      ToolTip="存一份到数据字典，供其他消息复制" />
+                      ToolTip="{x:Static loc:AppStrings.SaveToDictionaryTip}" />
         </ContextMenu>
 
         <!-- 两棵树共用同一套行样式：结构页那棵和字典页那棵都是 SECS-II 子树，
@@ -1228,7 +1235,7 @@
                                     Grid.Row="0"
                                     MinHeight="26"
                                     Margin="0,1"
-                                    Padding="2,0"
+                                    Padding="8,0"
                                     Background="Transparent"
                                     CornerRadius="{StaticResource ControlCornerRadius}">
                                 <Border.Style>
@@ -1286,6 +1293,55 @@
                                                       HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                                       VerticalAlignment="Center" />
                                 </Grid>
+                            </Border>
+                            <!-- 层级连接线：子项容器左缘正好落在父行展开箭头中心
+                                 （PART_Header 左内边距 8 + 箭头半宽 8 = 16，子项左缩也 16），
+                                 所以竖线贴本行左缘画就能和父箭头对齐，横线接到本行箭头左侧。
+                                 非末项竖线贯穿整行（含子树）接到下一同级；末项只画到分支点，避免线条拖过子树。
+                                 IsHitTestVisible=False，不挡拖放和点击。 -->
+                            <Border x:Name="GuideVertical"
+                                    Grid.RowSpan="2"
+                                    Width="1"
+                                    HorizontalAlignment="Left"
+                                    Background="{StaticResource TreeGuideBrush}"
+                                    IsHitTestVisible="False"
+                                    SnapsToDevicePixels="True">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Setter Property="VerticalAlignment" Value="Stretch" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasParent}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsLastChild}" Value="True">
+                                                <Setter Property="VerticalAlignment" Value="Top" />
+                                                <Setter Property="Height" Value="15" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                            </Border>
+                            <Border x:Name="GuideHorizontal"
+                                    Grid.Row="0"
+                                    Width="8"
+                                    Height="1"
+                                    Margin="0,14,0,0"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Top"
+                                    Background="{StaticResource TreeGuideBrush}"
+                                    IsHitTestVisible="False"
+                                    SnapsToDevicePixels="True">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasParent}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
                             </Border>
                             <ItemsPresenter x:Name="ItemsHost"
                                             Grid.Row="1"
@@ -1374,14 +1430,14 @@
                     </Border>
                     <TextBox Grid.Column="1"
                              VerticalAlignment="Center"
-                             AutomationProperties.Name="节点名称"
+                             AutomationProperties.Name="{x:Static loc:AppStrings.NodeName}"
                              Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}"
-                             ToolTip="可空，例如 PPID / COMMACK" />
+                             ToolTip="{x:Static loc:AppStrings.NodeNameTip}" />
                     <Grid Grid.Column="2">
                         <TextBox VerticalAlignment="Center"
                                  AcceptsReturn="False"
                                  AllowDrop="True"
-                                 AutomationProperties.Name="节点值"
+                                 AutomationProperties.Name="{x:Static loc:AppStrings.NodeValue}"
                                  DataObject.Pasting="ValueBoxPasting"
                                  PreviewDragOver="ValueBoxPreviewDragOver"
                                  PreviewDrop="ValueBoxPreviewDrop"
@@ -1409,11 +1465,11 @@
                         <ComboBox Width="90"
                                   HorizontalAlignment="Left"
                                   VerticalAlignment="Center"
-                                  AutomationProperties.Name="节点值"
+                                  AutomationProperties.Name="{x:Static loc:AppStrings.NodeValue}"
                                   ItemsSource="{Binding BooleanOptions}"
                                   PreviewTextInput="BooleanComboTextInput"
                                   SelectedItem="{Binding EditValue}"
-                                  ToolTip="下拉选，或直接按 0 / 1">
+                                  ToolTip="{x:Static loc:AppStrings.BooleanTipShort}">
                             <ComboBox.Style>
                                 <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
                                     <Setter Property="Visibility" Value="Collapsed" />
@@ -1427,7 +1483,7 @@
                         </ComboBox>
                         <TextBlock VerticalAlignment="Center"
                                    Foreground="{StaticResource MutedBrush}"
-                                   Text="大值，行内不展开"
+                                   Text="{x:Static loc:AppStrings.LargeValueInline}"
                                    TextTrimming="CharacterEllipsis"
                                    ToolTip="{Binding LargeValueSummary}">
                             <TextBlock.Style>
@@ -1509,7 +1565,7 @@
                               IsChecked="{Binding IsConfigPanelOpen, Mode=TwoWay}"
                               PreviewMouseLeftButtonDown="ConfigPanelTogglePreviewMouseLeftButtonDown"
                               Style="{StaticResource TopBarButtonStyle}"
-                              Content="连接参数 ▾" />
+                              Content="{x:Static loc:AppStrings.SettingsButton}" />
 
                 <Border Grid.Column="3"
                         Margin="8,0"
@@ -1587,21 +1643,21 @@
                                             Style="{StaticResource IconButtonStyle}"
                                             Command="{Binding CloseConfigPanelCommand}"
                                             Content="&#xE8BB;"
-                                            ToolTip="关闭" />
+                                            ToolTip="{x:Static loc:AppStrings.CloseTip}" />
                                     <TextBlock FontSize="15"
                                                Style="{StaticResource SectionTitleStyle}"
-                                               Text="连接参数" />
+                                               Text="{x:Static loc:AppStrings.SettingsTitle}" />
                                 </DockPanel>
                             </Border>
                             <WrapPanel IsEnabled="{Binding AreParametersEditable}">
                                 <StackPanel Width="145">
-                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="角色" />
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="{x:Static loc:AppStrings.RoleLabel}" />
                                     <ComboBox AutomationProperties.AutomationId="ProfileRole"
                                               ItemsSource="{Binding EndpointRoles}"
                                               SelectedItem="{Binding Role}" />
                                 </StackPanel>
                                 <StackPanel Width="145">
-                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="传输方式" />
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="{x:Static loc:AppStrings.TransportLabel}" />
                                     <ComboBox AutomationProperties.AutomationId="ProfileTransport"
                                               DisplayMemberPath="Display"
                                               ItemsSource="{Binding TransportOptions}"
@@ -1641,13 +1697,13 @@
                                        IsEnabled="{Binding AreParametersEditable}"
                                        Visibility="{Binding HsmsSettingsVisibility}">
                                 <StackPanel Width="145">
-                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="模式" />
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="{x:Static loc:AppStrings.ModeLabel}" />
                                     <ComboBox AutomationProperties.AutomationId="ProfileMode"
                                               ItemsSource="{Binding ConnectionModes}"
                                               SelectedItem="{Binding Mode}" />
                                 </StackPanel>
                                 <StackPanel Width="180">
-                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="IP 地址" />
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="{x:Static loc:AppStrings.IpAddressLabel}" />
                                     <TextBox AutomationProperties.AutomationId="ProfileIpAddress"
                                              Text="{Binding IpAddress, UpdateSourceTrigger=LostFocus}" />
                                 </StackPanel>
@@ -1685,12 +1741,12 @@
                                     <StackPanel Margin="0" Orientation="Horizontal">
                                         <CheckBox Margin="0,0,10,0"
                                                   VerticalAlignment="Center"
-                                                  Content="启用"
+                                                  Content="{x:Static loc:AppStrings.Enable}"
                                                   IsChecked="{Binding LinkTestEnabled}" />
                                         <TextBox Width="70"
                                                  IsEnabled="{Binding LinkTestEnabled}"
                                                  Text="{Binding LinkTestIntervalSeconds}" />
-                                        <TextBlock VerticalAlignment="Center" Text="秒" />
+                                        <TextBlock VerticalAlignment="Center" Text="{x:Static loc:AppStrings.SecondsUnit}" />
                                     </StackPanel>
                                 </StackPanel>
                             </WrapPanel>
@@ -1700,34 +1756,34 @@
                                        IsEnabled="{Binding AreParametersEditable}"
                                        Visibility="{Binding Secs1SettingsVisibility}">
                                 <StackPanel Width="120">
-                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="串口" />
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="{x:Static loc:AppStrings.SerialPortLabel}" />
                                     <TextBox AutomationProperties.AutomationId="ProfileSerialPort"
                                              Text="{Binding SerialPortName, UpdateSourceTrigger=LostFocus}" />
                                 </StackPanel>
                                 <StackPanel Width="110">
-                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="波特率" />
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="{x:Static loc:AppStrings.BaudRateLabel}" />
                                     <TextBox AutomationProperties.AutomationId="ProfileBaudRate"
                                              Text="{Binding BaudRate}" />
                                 </StackPanel>
                                 <StackPanel Width="90">
-                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="数据位" />
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="{x:Static loc:AppStrings.DataBitsLabel}" />
                                     <TextBox AutomationProperties.AutomationId="ProfileDataBits"
                                              Text="{Binding DataBits}" />
                                 </StackPanel>
                                 <StackPanel Width="100">
-                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="校验" />
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="{x:Static loc:AppStrings.ParityLabel}" />
                                     <ComboBox AutomationProperties.AutomationId="ProfileParity"
                                               ItemsSource="{Binding SerialParities}"
                                               SelectedItem="{Binding Parity}" />
                                 </StackPanel>
                                 <StackPanel Width="110">
-                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="停止位" />
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="{x:Static loc:AppStrings.StopBitsLabel}" />
                                     <ComboBox AutomationProperties.AutomationId="ProfileStopBits"
                                               ItemsSource="{Binding SerialStopBitOptions}"
                                               SelectedItem="{Binding StopBits}" />
                                 </StackPanel>
                                 <StackPanel Width="120">
-                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="流控" />
+                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="{x:Static loc:AppStrings.FlowControlLabel}" />
                                     <ComboBox AutomationProperties.AutomationId="ProfileFlowControl"
                                               ItemsSource="{Binding SerialFlowControls}"
                                               SelectedItem="{Binding FlowControl}" />
@@ -1801,21 +1857,21 @@
                                         VerticalAlignment="Center"
                                         Orientation="Horizontal">
                                 <Menu Background="Transparent">
-                                    <MenuItem Header="文件" Style="{StaticResource ToolbarMenuStyle}">
-                                        <MenuItem Command="{Binding ImportLibraryCommand}" Header="导入 .sxml…" />
-                                        <MenuItem Command="{Binding ExportLibraryCommand}" Header="导出 .sxml…" />
+                                    <MenuItem Header="{x:Static loc:AppStrings.FileMenu}" Style="{StaticResource ToolbarMenuStyle}">
+                                        <MenuItem Command="{Binding ImportLibraryCommand}" Header="{x:Static loc:AppStrings.ImportMenu}" />
+                                        <MenuItem Command="{Binding ExportLibraryCommand}" Header="{x:Static loc:AppStrings.ExportMenu}" />
                                         <Separator />
                                         <MenuItem Command="{Binding CheckAutoReplyCommand}"
                                                   AutomationProperties.AutomationId="CheckAutoReplyMenuItem"
-                                                  Header="检查自动回复…" />
+                                                  Header="{x:Static loc:AppStrings.CheckAutoReplyMenu}" />
                                         <Separator />
-                                        <MenuItem Command="{Binding ClearLibraryCommand}" Header="清空消息库…" />
+                                        <MenuItem Command="{Binding ClearLibraryCommand}" Header="{x:Static loc:AppStrings.ClearLibraryMenu}" />
                                     </MenuItem>
                                 </Menu>
                                 <Button Margin="4,0,0,0"
                                         AutomationProperties.AutomationId="NewMessage"
                                         Command="{Binding NewMessageCommand}"
-                                        Content="＋ 新消息" />
+                                        Content="{x:Static loc:AppStrings.NewMessageButton}" />
                             </StackPanel>
                             <TextBlock Margin="0,0,8,0"
                                        Style="{StaticResource SectionTitleStyle}"
@@ -1826,16 +1882,20 @@
                     <!-- 灰色引导：WPF 的 TextBox 没有占位符，只能叠一层只显文字、
                          不吃鼠标的 TextBlock，空串时才露出来。 -->
                     <Grid Grid.Row="1" Margin="12,10,12,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
                         <TextBox Margin="0"
-                                 AutomationProperties.Name="搜索消息"
+                                 AutomationProperties.Name="{x:Static loc:AppStrings.SearchMessagesName}"
                                  Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                                 ToolTip="按名称或 SxFy 过滤；S10F3、10 3、10,3 均可" />
+                                 ToolTip="{x:Static loc:AppStrings.SearchTooltip}" />
                         <TextBlock Margin="10,0,10,0"
                                    VerticalAlignment="Center"
                                    FontSize="12"
                                    Foreground="{StaticResource MutedBrush}"
                                    IsHitTestVisible="False"
-                                   Text="搜名称或 S10F3 / 10 3"
+                                   Text="{x:Static loc:AppStrings.SearchPlaceholder}"
                                    TextTrimming="CharacterEllipsis">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
@@ -1848,6 +1908,25 @@
                                 </Style>
                             </TextBlock.Style>
                         </TextBlock>
+                        <Button Grid.Column="1"
+                                Width="24"
+                                Height="24"
+                                Margin="2,0,0,0"
+                                AutomationProperties.AutomationId="ClearMessageSearch"
+                                AutomationProperties.Name="{x:Static loc:AppStrings.ClearSearchTip}"
+                                Command="{Binding ClearSearchCommand}"
+                                Content="&#xE8BB;"
+                                ToolTip="{x:Static loc:AppStrings.ClearSearchTip}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource IconButtonStyle}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding SearchText}" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
                     </Grid>
                     <ListBox x:Name="MessageList"
                              Grid.Row="2"
@@ -1864,12 +1943,19 @@
                              操作的是鼠标底下那一条，靠下面 ItemContainerStyle 里的右键先选中那一步。 -->
                         <ListBox.ContextMenu>
                             <ContextMenu>
-                                <MenuItem Header="复制" Command="{Binding DuplicateMessageCommand}" />
-                                <MenuItem Header="删除" Command="{Binding DeleteMessageCommand}" />
+                                <MenuItem Header="{x:Static loc:AppStrings.Copy}" Command="{Binding DuplicateMessageCommand}" />
+                                <MenuItem Header="{x:Static loc:AppStrings.Delete}" Command="{Binding DeleteMessageCommand}" />
                             </ContextMenu>
                         </ListBox.ContextMenu>
                         <ListBox.ItemContainerStyle>
                             <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                <!-- 同一个 SxFy 共用一种极浅底色，不同的 SxFy 色相错开：
+                                     左栏扫一眼就能按 S/F 分组，和右栏的斑马纹同一种「浅底分组」思路。 -->
+                                <Setter Property="Background">
+                                    <Setter.Value>
+                                        <Binding Converter="{StaticResource SignatureBackgroundConverter}" />
+                                    </Setter.Value>
+                                </Setter>
                                 <!-- 不加这个，行的 UIA 名字就是 MessageEntry 的 ToString()，
                                      读屏软件会把整段 XML 念一遍，自动化测试也没法精确断言。 -->
                                 <Setter Property="AutomationProperties.Name">
@@ -1915,7 +2001,7 @@
                                                Margin="0,0,7,0"
                                                FontFamily="{StaticResource MonoFontFamily}"
                                                TextAlignment="Center"
-                                               ToolTip="要求对方回复（W-Bit）"
+                                               ToolTip="{x:Static loc:AppStrings.ReplyRequiredTip}"
                                                Text="{Binding WBitMark}">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
@@ -1964,7 +2050,7 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <Border Grid.Row="0" Style="{StaticResource PanelHeaderBorderStyle}">
-                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="消息编辑" />
+                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="{x:Static loc:AppStrings.MessageEditorTitle}" />
                     </Border>
                     <Grid Grid.Row="1" Margin="12,10,12,10">
                         <Grid.RowDefinitions>
@@ -1984,24 +2070,24 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Style="{StaticResource FieldLabelStyle}" Text="名称" />
+                                <TextBlock Style="{StaticResource FieldLabelStyle}" Text="{x:Static loc:AppStrings.NameLabel}" />
                                 <TextBox AutomationProperties.AutomationId="MessageName"
-                                         AutomationProperties.Name="消息名称"
+                                         AutomationProperties.Name="{x:Static loc:AppStrings.MessageNameAuto}"
                                          KeyDown="CommitOnEnter"
-                                         ToolTip="SxFy 可重复，按名称区分；不可空或重名"
+                                         ToolTip="{x:Static loc:AppStrings.MessageNameTip}"
                                          Text="{Binding MessageName, UpdateSourceTrigger=LostFocus}" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Width="48">
                                 <TextBlock Style="{StaticResource FieldLabelStyle}" Text="S" />
                                 <TextBox AutomationProperties.AutomationId="MessageStream"
-                                         AutomationProperties.Name="消息 Stream"
+                                         AutomationProperties.Name="{x:Static loc:AppStrings.MessageStreamAuto}"
                                          KeyDown="CommitOnEnter"
                                          Text="{Binding StreamText, UpdateSourceTrigger=LostFocus}" />
                             </StackPanel>
                             <StackPanel Grid.Column="2" Width="48" Margin="8,0,0,0">
                                 <TextBlock Style="{StaticResource FieldLabelStyle}" Text="F" />
                                 <TextBox AutomationProperties.AutomationId="MessageFunction"
-                                         AutomationProperties.Name="消息 Function"
+                                         AutomationProperties.Name="{x:Static loc:AppStrings.MessageFunctionAuto}"
                                          KeyDown="CommitOnEnter"
                                          Text="{Binding FunctionText, UpdateSourceTrigger=LostFocus}" />
                             </StackPanel>
@@ -2009,10 +2095,10 @@
                                       Margin="10,0,0,6"
                                       VerticalAlignment="Bottom"
                                       AutomationProperties.AutomationId="MessageWBit"
-                                      AutomationProperties.Name="消息 W 位"
+                                      AutomationProperties.Name="{x:Static loc:AppStrings.MessageWAuto}"
                                       Content="W"
                                       IsChecked="{Binding MessageWBit}"
-                                      ToolTip="要求对方回复（W-Bit）" />
+                                      ToolTip="{x:Static loc:AppStrings.ReplyRequiredTip}" />
                         </Grid>
                         <!-- 这一行的灰化条件各管各的：两个输入块跟着「有没有选中消息」走，
                              右边两个按钮不挂这条——取消等待自己的条件是「有没有等待可取消」，
@@ -2033,7 +2119,7 @@
                                           DisplayMemberPath="Display"
                                           ItemsSource="{Binding AutoReplyCandidates}"
                                           SelectedItem="{Binding MessageAutoReply}"
-                                          ToolTip="收到后自动回复的消息；按名称精确匹配，单选">
+                                          ToolTip="{x:Static loc:AppStrings.AutoReplyTip}">
                                     <ComboBox.ItemContainerStyle>
                                         <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
                                             <!-- 不加这个，下拉项的 UIA 名字就是 AutoReplyOption 的 ToString()，
@@ -2048,11 +2134,11 @@
                                         Margin="8,0,0,0"
                                         MinWidth="0"
                                         IsEnabled="{Binding HasSelectedMessage}">
-                                <TextBlock Style="{StaticResource FieldLabelStyle}" Text="消息描述" />
+                                <TextBlock Style="{StaticResource FieldLabelStyle}" Text="{x:Static loc:AppStrings.MessageDescriptionLabel}" />
                                 <TextBox AutomationProperties.AutomationId="MessageDescription"
-                                         AutomationProperties.Name="消息描述"
+                                         AutomationProperties.Name="{x:Static loc:AppStrings.MessageDescriptionLabel}"
                                          KeyDown="CommitOnEnter"
-                                         ToolTip="用途说明；显示在左栏悬停"
+                                         ToolTip="{x:Static loc:AppStrings.MessageDescriptionTip}"
                                          Text="{Binding MessageDescription, UpdateSourceTrigger=LostFocus}">
                                     <TextBox.Style>
                                         <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
@@ -2076,49 +2162,49 @@
                                     VerticalAlignment="Bottom"
                                     Visibility="{Binding CancelSendVisibility}"
                                     Command="{Binding CancelSendCommand}"
-                                    Content="取消等待" />
+                                    Content="{x:Static loc:AppStrings.CancelWait}" />
                             <Button x:Name="SendButton"
                                     Grid.Column="3"
                                     Width="90"
                                     Margin="8,0,0,0"
                                     VerticalAlignment="Bottom"
                                     Command="{Binding SendCommand}"
-                                    Content="发送" />
+                                    Content="{x:Static loc:AppStrings.Send}" />
                         </Grid>
                     </Grid>
                     <TabControl Grid.Row="2"
                                 Margin="12,0,12,0"
                                 SelectedIndex="{Binding EditorTab}">
-                        <TabItem Header="结构">
+                        <TabItem Header="{x:Static loc:AppStrings.StructureTab}">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
                                 <StackPanel Margin="0,0,0,6" Orientation="Horizontal">
-                                    <app:TypePicker Text="+子项"
+                                    <app:TypePicker Text="{x:Static loc:AppStrings.AddChild}"
                                                     AutomationProperties.AutomationId="AddChildTypePicker"
                                                     ToggleStyle="{StaticResource TabToolbarButtonStyle}"
                                                     IsEnabled="{Binding HasAddChildTarget}"
                                                     ItemsSource="{Binding ItemTypeOptions}"
                                                     Command="{Binding AddChildCommand}" />
-                                    <app:TypePicker Text="+同级"
+                                    <app:TypePicker Text="{x:Static loc:AppStrings.AddSibling}"
                                                     AutomationProperties.AutomationId="AddSiblingTypePicker"
                                                     ToggleStyle="{StaticResource TabToolbarButtonStyle}"
                                                     IsEnabled="{Binding HasAddSiblingTarget}"
                                                     ItemsSource="{Binding ItemTypeOptions}"
                                                     Command="{Binding AddSiblingCommand}" />
-                                    <Button Content="复制"
+                                    <Button Content="{x:Static loc:AppStrings.Copy}"
                                             Style="{StaticResource TabToolbarButtonStyle}"
                                             Command="{Binding CopyNodeCommand}" />
-                                    <Button Content="粘贴"
+                                    <Button Content="{x:Static loc:AppStrings.Paste}"
                                             Style="{StaticResource TabToolbarButtonStyle}"
                                             Command="{Binding PasteNodeCommand}" />
-                                    <Button Content="存入字典"
+                                    <Button Content="{x:Static loc:AppStrings.SaveToDictionary}"
                                             Style="{StaticResource TabToolbarButtonStyle}"
                                             Command="{Binding SaveNodeAsEntryCommand}"
-                                            ToolTip="存一份到数据字典，供其他消息复制" />
-                                    <Button Content="删除"
+                                            ToolTip="{x:Static loc:AppStrings.SaveToDictionaryTip}" />
+                                    <Button Content="{x:Static loc:AppStrings.Delete}"
                                             Style="{StaticResource TabToolbarButtonStyle}"
                                             Command="{Binding DeleteNodeCommand}" />
                                 </StackPanel>
@@ -2166,7 +2252,7 @@
                                 <TextBox Margin="0"
                                          Padding="10,8"
                                          AcceptsReturn="True"
-                                         AutomationProperties.Name="SML 预览"
+                                         AutomationProperties.Name="{x:Static loc:AppStrings.SmlPreviewAuto}"
                                          Background="{StaticResource SubtleSurfaceBrush}"
                                          BorderBrush="{StaticResource DividerBrush}"
                                          FontFamily="{StaticResource MonoFontFamily}"
@@ -2190,13 +2276,13 @@
                                            Margin="0,10,0,4"
                                            FontSize="12"
                                            Foreground="{StaticResource MutedBrush}"
-                                           Text="粘贴带 SxFy 头的完整 SML，覆盖当前消息："
+                                           Text="{x:Static loc:AppStrings.PasteSmlLabel}"
                                            TextWrapping="Wrap" />
                                 <TextBox Grid.Row="2"
                                          Margin="0"
                                          Padding="10,8"
                                          AcceptsReturn="True"
-                                         AutomationProperties.Name="粘贴 SML"
+                                         AutomationProperties.Name="{x:Static loc:AppStrings.PasteSmlAuto}"
                                          FontFamily="{StaticResource MonoFontFamily}"
                                          FontSize="12"
                                          HorizontalScrollBarVisibility="Auto"
@@ -2208,30 +2294,30 @@
                                         Margin="0,8,0,0"
                                         HorizontalAlignment="Right"
                                         Command="{Binding ApplySmlCommand}"
-                                        Content="覆盖当前消息" />
+                                        Content="{x:Static loc:AppStrings.OverwriteMessage}" />
                             </Grid>
                         </TabItem>
                         <!-- 数据字典：单独存起来的 data 和 list，给别的消息当素材。
                              条目和消息之间是复制关系，两边改了都不影响对方。 -->
-                        <TabItem Header="数据字典">
+                        <TabItem Header="{x:Static loc:AppStrings.DictionaryTab}">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
                                 <StackPanel Grid.Row="0" Margin="0,0,0,6" Orientation="Horizontal">
-                                    <app:TypePicker Text="新增数据"
+                                    <app:TypePicker Text="{x:Static loc:AppStrings.NewData}"
                                                     ToggleStyle="{StaticResource TabToolbarButtonStyle}"
                                                     ItemsSource="{Binding ItemTypeOptions}"
                                                     Command="{Binding NewEntryCommand}" />
-                                    <Button Content="删除条目"
+                                    <Button Content="{x:Static loc:AppStrings.DeleteEntry}"
                                             Style="{StaticResource TabToolbarButtonStyle}"
                                             Command="{Binding DeleteEntryCommand}"
-                                            ToolTip="只删字典条目，已复制进消息的内容不受影响" />
-                                    <Button Content="复制"
+                                            ToolTip="{x:Static loc:AppStrings.DeleteEntryTip}" />
+                                    <Button Content="{x:Static loc:AppStrings.Copy}"
                                             Style="{StaticResource TabToolbarButtonStyle}"
                                             Command="{Binding CopyNodeCommand}" />
-                                    <Button Content="粘贴"
+                                    <Button Content="{x:Static loc:AppStrings.Paste}"
                                             Style="{StaticResource TabToolbarButtonStyle}"
                                             Command="{Binding PasteNodeCommand}" />
                                 </StackPanel>
@@ -2289,7 +2375,7 @@
                             </Grid.RowDefinitions>
                             <TextBlock VerticalAlignment="Center"
                                        Foreground="{StaticResource MutedBrush}"
-                                       Text="选中节点后在此改名称、值和描述">
+                                       Text="{x:Static loc:AppStrings.SelectNodeHint}">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
                                         <Setter Property="Visibility" Value="Collapsed" />
@@ -2340,24 +2426,24 @@
                                            Margin="0,0,6,0"
                                            VerticalAlignment="Center"
                                            Style="{StaticResource FieldLabelStyle}"
-                                           Text="名称" />
+                                           Text="{x:Static loc:AppStrings.NameLabel}" />
                                 <TextBox Grid.Row="0"
                                          Grid.Column="2"
                                          Width="150"
                                          HorizontalAlignment="Left"
                                          VerticalAlignment="Center"
                                          AutomationProperties.AutomationId="SelectedNodeName"
-                                         AutomationProperties.Name="节点名称"
+                                         AutomationProperties.Name="{x:Static loc:AppStrings.NodeName}"
                                          KeyDown="CommitOnEnter"
                                          LostFocus="StructureNameLostFocus"
                                          Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}"
-                                         ToolTip="可空，例如 PPID / COMMACK；首尾空格存不进去" />
+                                         ToolTip="{x:Static loc:AppStrings.NodeNameTipRich}" />
                                 <TextBlock Grid.Row="1"
                                            Grid.Column="1"
                                            Margin="0,8,6,0"
                                            VerticalAlignment="Center"
                                            Style="{StaticResource FieldLabelStyle}"
-                                           Text="值" />
+                                           Text="{x:Static loc:AppStrings.ValueLabel}" />
                                 <Grid Grid.Row="1"
                                       Grid.Column="2"
                                       Grid.ColumnSpan="3"
@@ -2368,7 +2454,7 @@
                                          AcceptsReturn="{Binding IsMultiLineValue}"
                                          AllowDrop="True"
                                          AutomationProperties.AutomationId="SelectedNodeValue"
-                                         AutomationProperties.Name="节点值"
+                                         AutomationProperties.Name="{x:Static loc:AppStrings.NodeValue}"
                                          DataObject.Pasting="ValueBoxPasting"
                                          HorizontalScrollBarVisibility="Auto"
                                          KeyDown="StructureValueKeyDown"
@@ -2406,11 +2492,11 @@
                                           Margin="0"
                                           HorizontalAlignment="Left"
                                           VerticalAlignment="Center"
-                                          AutomationProperties.Name="节点值"
+                                          AutomationProperties.Name="{x:Static loc:AppStrings.NodeValue}"
                                           ItemsSource="{Binding BooleanOptions}"
                                           PreviewTextInput="BooleanComboTextInput"
                                           SelectedItem="{Binding EditValue}"
-                                          ToolTip="下拉选，或直接按 0 / 1；0=False，1=True">
+                                          ToolTip="{x:Static loc:AppStrings.BooleanTip}">
                                     <ComboBox.Style>
                                         <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
                                             <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -2446,17 +2532,17 @@
                                            Margin="10,0,6,0"
                                            VerticalAlignment="Center"
                                            Style="{StaticResource FieldLabelStyle}"
-                                           Text="结构描述" />
+                                           Text="{x:Static loc:AppStrings.StructureDescriptionLabel}" />
                                 <TextBox Grid.Row="0"
                                          Grid.Column="4"
                                          MaxWidth="180"
                                          HorizontalAlignment="Stretch"
                                          VerticalAlignment="Center"
                                          AutomationProperties.AutomationId="SelectedNodeDescription"
-                                         AutomationProperties.Name="结构描述"
+                                         AutomationProperties.Name="{x:Static loc:AppStrings.StructureDescriptionLabel}"
                                          KeyDown="CommitOnEnter"
                                          Text="{Binding EditDescription, UpdateSourceTrigger=LostFocus}"
-                                         ToolTip="可选；悬停元素时显示" />
+                                         ToolTip="{x:Static loc:AppStrings.StructureDescriptionTip}" />
                             </Grid>
                             <!-- 大值不进输入框：只报大小，正文从剪贴板整段替换。 -->
                             <Grid Grid.Row="1"
@@ -2484,15 +2570,15 @@
                                            Foreground="{StaticResource WarningBrush}"
                                            Text="{Binding LargeValueSummary}"
                                            TextWrapping="Wrap"
-                                           ToolTip="大值不进输入框；从剪贴板替换，或拖入此区域" />
+                                           ToolTip="{x:Static loc:AppStrings.LargeValueDropTip}" />
                                 <Button Grid.Column="1"
                                         Margin="8,0,0,0"
                                         Padding="10,4"
                                         VerticalAlignment="Center"
                                         AutomationProperties.AutomationId="ReplaceLargeValue"
                                         Click="ReplaceLargeValueFromClipboard"
-                                        Content="用剪贴板替换…"
-                                        ToolTip="整段替换当前值；B 类型自动去掉 0x" />
+                                        Content="{x:Static loc:AppStrings.ReplaceFromClipboard}"
+                                        ToolTip="{x:Static loc:AppStrings.ReplaceFromClipboardTip}" />
                             </Grid>
                             <TextBlock Grid.Row="2"
                                        Margin="0,4,0,0"
@@ -2553,7 +2639,7 @@
                                                  Margin="0"
                                                  Padding="8,0"
                                                  AutomationProperties.AutomationId="RecordFilter"
-                                                 AutomationProperties.Name="通信记录筛选"
+                                                 AutomationProperties.Name="{x:Static loc:AppStrings.RecordFilterAuto}"
                                                  FontSize="12"
                                                  KeyDown="RecordFilterKeyDown"
                                                  Text="{Binding RecordFilterText, UpdateSourceTrigger=PropertyChanged}">
@@ -2562,11 +2648,11 @@
                                                      状态栏在最底下，光靠它用户得把视线挪出输入区。 -->
                                                 <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
                                                     <Setter Property="ToolTip"
-                                                            Value="S6F11、6 11 或 S6；回车同「筛选」" />
+                                                            Value="{x:Static loc:AppStrings.FilterPlaceholder}" />
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding RecordFilterHasError}" Value="True">
                                                             <Setter Property="BorderBrush" Value="{StaticResource DangerBrush}" />
-                                                            <Setter Property="ToolTip" Value="筛选写法不对，例如 S6 或 S6F11。" />
+                                                            <Setter Property="ToolTip" Value="{x:Static loc:AppStrings.FilterInvalidTip}" />
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
@@ -2577,7 +2663,7 @@
                                                    FontSize="12"
                                                    Foreground="{StaticResource MutedBrush}"
                                                    IsHitTestVisible="False"
-                                                   Text="输入SF筛选消息"
+                                                   Text="{x:Static loc:AppStrings.FilterHint}"
                                                    TextTrimming="CharacterEllipsis">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">
@@ -2600,24 +2686,24 @@
                                             Margin="6,0,0,0"
                                             Padding="10,0"
                                             AutomationProperties.AutomationId="RecordFilterApply"
-                                            AutomationProperties.Name="筛选"
+                                            AutomationProperties.Name="{x:Static loc:AppStrings.Filter}"
                                             Command="{Binding ApplyRecordFilterCommand}"
-                                            Content="筛选"
+                                            Content="{x:Static loc:AppStrings.Filter}"
                                             FontSize="12"
                                             Style="{StaticResource PrimaryButtonStyle}"
-                                            ToolTip="只看匹配的 SxFy" />
+                                            ToolTip="{x:Static loc:AppStrings.FilterTip}" />
                                     <Button Grid.Column="2"
                                             Height="28"
                                             MinHeight="0"
                                             Margin="6,0,0,0"
                                             Padding="10,0"
                                             AutomationProperties.AutomationId="RecordFilterCancel"
-                                            AutomationProperties.Name="取消筛选"
+                                            AutomationProperties.Name="{x:Static loc:AppStrings.ClearFilterAuto}"
                                             Command="{Binding ClearRecordFilterCommand}"
-                                            Content="取消"
+                                            Content="{x:Static loc:AppStrings.Clear}"
                                             FontSize="12"
                                             Style="{StaticResource SecondaryButtonStyle}"
-                                            ToolTip="显示全部记录（Esc）" />
+                                            ToolTip="{x:Static loc:AppStrings.ClearFilterTip}" />
                                     <!-- 和筛选组之间留 16：不加边框的「查看日志」贴着输入框时
                                          会被读成筛选的一部分，有分隔才看得出一组是筛选、一组是工具。 -->
                                     <Button Grid.Column="3"
@@ -2626,9 +2712,9 @@
                                             Margin="16,0,0,0"
                                             Padding="10,0"
                                             AutomationProperties.AutomationId="ViewLogFolder"
-                                            AutomationProperties.Name="查看日志"
+                                            AutomationProperties.Name="{x:Static loc:AppStrings.ViewLog}"
                                             Command="{Binding OpenLogFolderCommand}"
-                                            Content="查看日志"
+                                            Content="{x:Static loc:AppStrings.ViewLog}"
                                             FontSize="12"
                                             Style="{StaticResource SecondaryButtonStyle}"
                                             ToolTip="{Binding LogFolderHint}"
@@ -2675,7 +2761,7 @@
                                     <GridView>
                                         <!-- 时间列 96：HH:mm:ss.fff 是 12 个等宽字符，
                                              11.5 号 Cascadia Mono 在 150% 下 86 宽会把最后一位裁掉。 -->
-                                        <GridViewColumn Header="时间" Width="96">
+                                        <GridViewColumn Header="{x:Static loc:AppStrings.TimeColumn}" Width="96">
                                             <GridViewColumn.CellTemplate>
                                                 <DataTemplate>
                                                     <TextBlock FontFamily="{StaticResource MonoFontFamily}"
@@ -2689,7 +2775,7 @@
                                              宽度下限由表头定，不是由箭头定：表头左右各 6 内边距，
                                              「方向」两个 12 号字要 24，32 宽会把「向」的右竖裁掉。
                                              颜色照旧分两个方向，扫一眼就能分左右。 -->
-                                        <GridViewColumn Header="方向" Width="40">
+                                        <GridViewColumn Header="{x:Static loc:AppStrings.DirectionColumn}" Width="40">
                                             <GridViewColumn.CellTemplate>
                                                 <DataTemplate>
                                                     <TextBlock HorizontalAlignment="Center"
@@ -2714,7 +2800,7 @@
                                         </GridViewColumn>
                                         <!-- 消息列 216：默认窗宽下 "S2F41W NewMessage" 这种短名完整显示；
                                              名称才是这一行的重点，SxFy 用等宽、名称用正文半粗。 -->
-                                        <GridViewColumn x:Name="MessageColumn" Header="消息" Width="216">
+                                        <GridViewColumn x:Name="MessageColumn" Header="{x:Static loc:AppStrings.MessageColumn}" Width="216">
                                             <GridViewColumn.CellTemplate>
                                                 <DataTemplate>
                                                     <!-- 不用 Run 拼两段字：带 TextTrimming 的多 Run TextBlock
@@ -2741,7 +2827,7 @@
                                         </GridViewColumn>
                                         <!-- 状态列 112：最长的是「无人等待的回复」7 个字，
                                              100 时最后一个字会被裁掉。常规态留空，全词在行提示里。 -->
-                                        <GridViewColumn Header="状态" Width="112">
+                                        <GridViewColumn Header="{x:Static loc:AppStrings.StatusColumn}" Width="112">
                                             <GridViewColumn.CellTemplate>
                                                 <DataTemplate>
                                                     <TextBlock FontSize="12" Text="{Binding StatusColumnText}">
@@ -2776,7 +2862,7 @@
                                              11.5 号 Cascadia Mono 一格 6.9，"86400000"（T3 配到
                                              一天的极端值）是 8 位 55.2，加两侧内缩 12 正好收得下。 -->
                                         <GridViewColumn Width="68"
-                                                        Header="耗时(ms)"
+                                                        Header="{x:Static loc:AppStrings.DurationColumn}"
                                                         HeaderContainerStyle="{StaticResource RightAlignedColumnHeaderStyle}">
                                             <GridViewColumn.CellTemplate>
                                                 <DataTemplate>
@@ -2801,7 +2887,7 @@
                      而这里只有一列，等于整条中缝点了没反应。必须显式写 Rows。 -->
                 <GridSplitter Grid.Row="1"
                               AutomationProperties.AutomationId="RecordDetailSplitter"
-                              AutomationProperties.Name="调整通信记录与详情高度"
+                              AutomationProperties.Name="{x:Static loc:AppStrings.SplitterAuto}"
                               Background="Transparent"
                               Cursor="SizeNS"
                               HorizontalAlignment="Stretch"
@@ -2816,7 +2902,7 @@
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
                         <Border Grid.Row="0" Style="{StaticResource PanelHeaderBorderStyle}">
-                            <TextBlock Style="{StaticResource SectionTitleStyle}" Text="详情" />
+                            <TextBlock Style="{StaticResource SectionTitleStyle}" Text="{x:Static loc:AppStrings.DetailsTitle}" />
                         </Border>
                         <!-- 和上面那张表用同一套表面：浅底、1px 描边、4 圆角。
                              以前这里是零边框的裸文本，和上方的表格格格不入。 -->
@@ -2834,7 +2920,7 @@
                                  MouseDoubleClick="ToggleDetailExpand"
                                  Text="{Binding RecordDetail, Mode=OneWay}"
                                  TextWrapping="NoWrap"
-                                 ToolTip="大消息正文默认折叠，双击展开"
+                                 ToolTip="{x:Static loc:AppStrings.LargeBodyTip}"
                                  VerticalScrollBarVisibility="Auto">
                             <TextBox.Style>
                                 <!-- 没选中记录时框里放的是那句空态提示，按空态文字的规矩居中、
@@ -2847,6 +2933,8 @@
                                             <Setter Property="VerticalContentAlignment" Value="Center" />
                                             <Setter Property="TextAlignment" Value="Center" />
                                             <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                            <!-- 空态提示不是 SML，用界面字体；等宽字体下英文提示会变成打字机样。 -->
+                                            <Setter Property="FontFamily" Value="{StaticResource UiFontFamily}" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>

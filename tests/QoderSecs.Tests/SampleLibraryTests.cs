@@ -164,7 +164,7 @@ public sealed class SampleLibraryTests
         }
     }
 
-    /// <summary>S2F41 拆成三条命令，各自的应答也拆开；RCMD 和参数都填好，导入即可发。</summary>
+    /// <summary>S2F41 拆成三条命令，命令名就是 RCMD，共用同一条 S2F42 应答；参数都填好，导入即可发。</summary>
     [TestMethod]
     public void HostCommandIsSplitIntoThreeReadyToSendCommands()
     {
@@ -173,13 +173,17 @@ public sealed class SampleLibraryTests
 
         CollectionAssert.AreEqual(
             new[] { "START", "STOP", "PP_SELECT" },
+            commands.Select(entry => entry.Name).ToList());
+        CollectionAssert.AreEqual(
+            new[] { "START", "STOP", "PP_SELECT" },
             commands.Select(entry => Value(entry, "RCMD")).ToList());
 
+        var ack = library.Messages.Single(entry => entry.Signature == "S2F42");
+        Assert.AreEqual("HostCommandAck", ack.Name);
+        Assert.AreEqual("00", Value(ack, "HCACK"));
         foreach (var command in commands)
         {
-            var ack = library.Messages.Single(entry => entry.Name == command.AutoReply);
-            Assert.AreEqual("S2F42", ack.Signature);
-            Assert.AreEqual("00", Value(ack, "HCACK"));
+            Assert.AreEqual("HostCommandAck", command.AutoReply, $"{command.Name} 应该共用那一条 S2F42 应答。");
         }
 
         var select = commands.Single(entry => Value(entry, "RCMD") == "PP_SELECT");
@@ -255,7 +259,7 @@ public sealed class SampleLibraryTests
     }
 
     /// <summary>
-    /// 消息清单是用户定的：删掉不常用的 S1F15–18，S2F41/42 各拆三条命令，
+    /// 消息清单是用户定的：删掉不常用的 S1F15–18，S2F41 拆三条命令共用一条 S2F42 应答，
     /// S12 只留 F5/6/15/16，补 S14F1/2 传 StripMap。改这份清单会先在这里撞到。
     /// </summary>
     [TestMethod]
@@ -271,7 +275,7 @@ public sealed class SampleLibraryTests
             {
                 "S1F1", "S1F2", "S1F3", "S1F4", "S1F11", "S1F12", "S1F13", "S1F14",
                 "S2F31", "S2F32", "S2F33", "S2F34", "S2F35", "S2F36", "S2F37", "S2F38",
-                "S2F41", "S2F41", "S2F41", "S2F42", "S2F42", "S2F42",
+                "S2F41", "S2F41", "S2F41", "S2F42",
                 "S5F1", "S5F2", "S6F11", "S6F12",
                 "S7F3", "S7F4", "S7F5", "S7F6", "S7F17", "S7F18", "S7F19", "S7F20",
                 "S10F3", "S10F4",
@@ -321,7 +325,7 @@ public sealed class SampleLibraryTests
     }
 
     private static string ReadSample() =>
-        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestData", "rich-set.sxml"));
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestData", "sample-msg-rich.sxml"));
 
     private static MessageLibrary Sample() => MessageLibrary.Load(ReadSample());
 }

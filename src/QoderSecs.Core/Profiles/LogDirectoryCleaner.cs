@@ -1,4 +1,5 @@
 using System.Globalization;
+using QoderSecs.Core.Localization;
 
 namespace QoderSecs.Core.Profiles;
 
@@ -59,11 +60,17 @@ public static class LogDirectoryCleaner
         }
 
         var notice = deleted > 0
-            ? $"已清理 {deleted} 个旧会话日志目录，每个配置保留最近 {keepCount} 个。"
+            ? Loc.T(
+                $"已清理 {deleted} 个旧会话日志目录，每个配置保留最近 {keepCount} 个。",
+                $"Cleaned {deleted} old session log folders, keeping the latest {keepCount} per profile.",
+                $"이전 세션 로그 폴더 {deleted}개를 정리했습니다. 구성별로 최근 {keepCount}개를 보관합니다.")
             : string.Empty;
         if (skipped > 0)
         {
-            notice += (deleted > 0 ? " " : string.Empty) + $"另有 {skipped} 个目录删不掉（可能正被别的实例占用），这次留着。";
+            notice += (deleted > 0 ? " " : string.Empty) + Loc.T(
+                $"另有 {skipped} 个目录删不掉（可能正被别的实例占用），这次留着。",
+                $"Another {skipped} folders could not be deleted (possibly in use by another instance) and were kept.",
+                $"폴더 {skipped}개는 삭제하지 못해(다른 인스턴스가 사용 중일 수 있음) 이번에는 남겨 두었습니다.");
         }
 
         return notice;

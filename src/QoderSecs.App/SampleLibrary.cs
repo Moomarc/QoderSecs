@@ -1,5 +1,6 @@
 using System.IO;
 using QoderSecs.Core.Profiles;
+using QoderSecs.Core.Localization;
 
 namespace QoderSecs.App;
 
@@ -48,7 +49,7 @@ internal static class SampleLibrary
 
         if (resourceName is null)
         {
-            return $"程序里没有内嵌的样本库 {fileName}，可能是发布配置漏了，这次只能导入自己的 .sxml。";
+            return Loc.T($"程序里没有内嵌的样本库 {fileName}，可能是发布配置漏了，这次只能导入自己的 .sxml。", $"Embedded sample library {fileName} is missing from the build; the publish config may have omitted it. Import your own .sxml this time.", $"내장 샘플 라이브러리 {fileName}이(가) 프로그램에 없습니다. 게시 설정에서 빠졌을 수 있습니다. 이번에는 직접 .sxml을 가져오세요.");
         }
 
         try
@@ -61,8 +62,8 @@ internal static class SampleLibrary
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return $"{fileName} 没能解到 {targetPath}（{exception.Message}）；" +
-                "不影响其他功能，换个能写的目录再跑，或者直接导入自己的 .sxml。";
+            return Loc.T($"{fileName} 没能解到 {targetPath}（{exception.Message}）；", $"Failed to extract {fileName} to {targetPath} ({exception.Message}); ", $"{fileName}을(를) {targetPath}에 풀지 못했습니다({exception.Message}); ") +
+                Loc.T("不影响其他功能，换个能写的目录再跑，或者直接导入自己的 .sxml。", "other features are unaffected; run from a writable directory or import your own .sxml.", "다른 기능에는 영향이 없습니다. 쓸 수 있는 디렉터리에서 다시 실행하거나 직접 .sxml을 가져오세요.");
         }
     }
 }

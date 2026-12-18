@@ -1,14 +1,14 @@
 # QoderSecs
 
-自用的 SECS/GEM 模拟器，Windows 桌面版，界面为中文。可作为 Host 测试机台参数，也可作为 Equipment 测试 CIM；两种角色使用同一套核心代码。
+自用的 SECS/GEM 模拟器，Windows 桌面版，提供中文、英文、韩文三个独立构建（软件内不切换语言）。可作为 Host 测试机台参数，也可作为 Equipment 测试 CIM；两种角色使用同一套核心代码。
 
 ![QoderSecs 主界面](docs/design/screenshots/main-window.png)
 
 ## 获取与运行
 
-- 下载 [v1.6.0](https://github.com/Moomarc/QoderSecs/releases/tag/v1.6.0) 的 `QoderSecs.App.exe`。
-- 目标机需要 .NET 8 Windows Desktop Runtime（x64）；exe 为框架依赖单文件，不包含运行时。
-- exe 所在目录必须可写，配置、样本和日志都保存在旁边的 `QoderSecsData/`。
+- 下载 [v1.7.0](https://github.com/Moomarc/QoderSecs/releases/tag/v1.7.0) 中对应语言的 exe：`QoderSecs-zh.exe`（中文）、`QoderSecs-en.exe`（英文）、`QoderSecs-ko.exe`（韩文）。
+- 目标机需要 .NET 8 Windows Desktop Runtime（x64）；只装了更高主版本运行时（如 .NET 10）也能启动，两者都在时优先用 .NET 8。exe 为框架依赖单文件，不包含运行时。
+- exe 所在目录必须可写，配置、样本和日志都保存在旁边的 `QoderSecsData/`；三个语言版本放在同一目录时共用这份数据。
 - 一个进程运行一条连接；需要多条连接时打开多个实例。
 
 ## 快速上手
@@ -35,22 +35,24 @@
 
 连接参数修改会自动保存，连接期间锁定。回复因 DeviceId 不符被协议层丢弃时，程序按 SystemBytes 结束等待并提示重发，不自动重发。
 
+HSMS Active 连接遇到对端回 `Communication Already Active`，或 30 秒内 3 次连上 TCP 后在 Select 完成前断开，判定对端已被占用：右上角显示「连接已被占用」并停止自动重连，点「断开」后可重新连接。
+
 ## 内置样本
 
 首次启动会在 `QoderSecsData/` 解出两份样本，它们是普通文件，可修改、删除或替换；解出后不会自动加载。
 
-- `rich-set.sxml`：42 条 GEM 常用命令，包含 S1、S2、S5、S6、S7、S10、S12、S14 等常用流程。
-- `raw-set.sxml`：14 条精简单集，适合快速联调。
+- `sample-msg-rich.sxml`：40 条 GEM 常用命令，包含 S1、S2、S5、S6、S7、S10、S12、S14 等常用流程。
+- `sample-msg-raw.sxml`：12 条精简单集，适合快速联调。
 
-样本已填写示例结构和默认值，应答码统一为 `00`；编号、机台名和配方名都是占位值，不是真实设备数据。带 W 的请求已配置对应 `AutoReply`。
+样本已填写示例结构和默认值，应答码统一为 `00`；编号、机台名和配方名都是占位值，不是真实设备数据。带 W 的请求已配置对应 `AutoReply`。S2F41 远程命令以命令名命名（`START`、`STOP`、`PP_SELECT`），应答合并为一条 `HostCommandAck`。
 
 ## 数据与日志
 
 ```text
 QoderSecsData/
 ├─ settings.json
-├─ rich-set.sxml
-├─ raw-set.sxml
+├─ sample-msg-rich.sxml
+├─ sample-msg-raw.sxml
 └─ logs/<配置 Id>/<时间_进程号>/
    ├─ effective-profile.json
    ├─ sml.log
@@ -68,17 +70,18 @@ dotnet build QoderSecs.sln --configuration Release
 dotnet test QoderSecs.sln --configuration Release --no-build
 ```
 
-发布单文件 exe：
+发布单文件 exe（`-p:UiLanguage` 取 `zh`、`en`、`ko`，不写时为 `zh`；语言在编译期固定，运行时不切换）：
 
 ```bash
 dotnet publish src/QoderSecs.App/QoderSecs.App.csproj \
   --configuration Release \
   --runtime win-x64 \
   --self-contained false \
-  -p:PublishSingleFile=true
+  -p:PublishSingleFile=true \
+  -p:UiLanguage=zh
 ```
 
-产物固定在仓库根的 `release/`。项目分为不依赖 WPF 的 `QoderSecs.Core`、WPF 界面 `QoderSecs.App` 和测试项目 `QoderSecs.Tests`。完整产品约束见 [产品规格](docs/v1-spec.md)。
+产物在仓库根的 `release/` 下；一次发布三个语言时分别指定 `UiLanguage` 并把 exe 改名为 `QoderSecs-zh.exe`、`QoderSecs-en.exe`、`QoderSecs-ko.exe`。项目分为不依赖 WPF 的 `QoderSecs.Core`、WPF 界面 `QoderSecs.App` 和测试项目 `QoderSecs.Tests`。完整产品约束见 [产品规格](docs/v1-spec.md)。
 
 ## 范围边界
 

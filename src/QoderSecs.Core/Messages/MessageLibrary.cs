@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using QoderSecs.Core.Localization;
 
 namespace QoderSecs.Core.Messages;
 
@@ -173,7 +174,10 @@ public sealed class MessageLibrary
         var dictionary = _document.Root?.Element("MessageDictionary");
         if (dictionary is null || !ReferenceEquals(entry.Element.Parent, dictionary))
         {
-            throw new ArgumentException("这条消息不在当前消息库里（库已换过）。", nameof(entry));
+            throw new ArgumentException(Loc.T(
+                "这条消息不在当前消息库里（库已换过）。",
+                "This message is not in the current library (the library was switched).",
+                "이 메시지는 현재 메시지 라이브러리에 없습니다(라이브러리가 바뀌었습니다)."), nameof(entry));
         }
 
         // 必须是深克隆：浅克隆会让副本和原条共用同一批子节点实例，改副本的结构连着改掉原条。
@@ -210,7 +214,10 @@ public sealed class MessageLibrary
         if (dictionary is null || !ReferenceEquals(entry.Element.Parent, dictionary))
         {
             // MessageEntry 是一次性快照：库换过或者同一条删两次时，手上的元素已经不在当前文档里了。
-            throw new ArgumentException("这条消息不在当前消息库里（库已换过，或者这条已经删掉了）。", nameof(entry));
+            throw new ArgumentException(Loc.T(
+                "这条消息不在当前消息库里（库已换过，或者这条已经删掉了）。",
+                "This message is not in the current library (the library was switched, or this message was deleted).",
+                "이 메시지는 현재 메시지 라이브러리에 없습니다(라이브러리가 바뀌었거나 이 항목이 삭제되었습니다)."), nameof(entry));
         }
 
         var separator = entry.Element.PreviousNode;
@@ -326,7 +333,7 @@ public sealed class MessageLibrary
         var trimmed = baseName.Trim();
         if (trimmed.Length == 0)
         {
-            trimmed = "消息";
+            trimmed = Loc.T("消息", "Message", "메시지");
         }
 
         for (var attempt = 1; ; attempt++)
@@ -352,7 +359,10 @@ public sealed class MessageLibrary
         var trimmed = name.Trim();
         if (trimmed.Length == 0)
         {
-            throw new ArgumentException("消息必须有名字：同一个 SxFy 可以有多条，全靠名字区分。", nameof(name));
+            throw new ArgumentException(Loc.T(
+                "消息必须有名字：同一个 SxFy 可以有多条，全靠名字区分。",
+                "A message must have a name: several messages can share an SxFy, and the name is the only way to tell them apart.",
+                "메시지에는 이름이 필요합니다. 같은 SxFy에 여러 메시지가 있을 수 있어 이름으로만 구분합니다."), nameof(name));
         }
 
         var clash = Messages.Any(entry =>
@@ -360,7 +370,10 @@ public sealed class MessageLibrary
             && string.Equals(entry.Name, trimmed, StringComparison.Ordinal));
         if (clash)
         {
-            throw new ArgumentException($"库里已经有名字叫「{trimmed}」的消息。SxFy 可以重复，名字不行。", nameof(name));
+            throw new ArgumentException(Loc.T(
+                $"库里已经有名字叫「{trimmed}」的消息。SxFy 可以重复，名字不行。",
+                $"A message named '{trimmed}' already exists. SxFy can repeat, names cannot.",
+                $"'{trimmed}' 이름의 메시지가 이미 있습니다. SxFy는 반복될 수 있지만 이름은 안 됩니다."), nameof(name));
         }
 
         return trimmed;
@@ -438,7 +451,10 @@ public sealed class MessageLibrary
     {
         if (value is < 1 or > 255)
         {
-            throw new ArgumentOutOfRangeException(argumentName, value, $"{displayName} 必须在 1 到 255 之间。");
+            throw new ArgumentOutOfRangeException(argumentName, value, Loc.T(
+                $"{displayName} 必须在 1 到 255 之间。",
+                $"{displayName} must be between 1 and 255.",
+                $"{displayName}은(는) 1에서 255 사이여야 합니다."));
         }
     }
 
@@ -458,7 +474,10 @@ public sealed class MessageLibrary
         ArgumentNullException.ThrowIfNull(source);
         if (source.Parent is null)
         {
-            throw new ArgumentException("要存的必须是消息树里的一个节点，脱离树的元素没地方可去。", nameof(source));
+            throw new ArgumentException(Loc.T(
+                "要存的必须是消息树里的一个节点，脱离树的元素没地方可去。",
+                "Only a node in the message tree can be stored; a detached element has nowhere to go.",
+                "메시지 트리에 속한 노드만 저장할 수 있습니다. 트리에서 떨어진 요소는 저장할 곳이 없습니다."), nameof(source));
         }
 
         var dictionary = RequireDataDictionary();
@@ -650,7 +669,10 @@ public sealed class MessageLibrary
         if (dictionary is null || !ReferenceEquals(entry.Element.Parent, dictionary))
         {
             // DataEntry 是一次性快照：库换过、或者同一条删两次之后，手上的元素已经不在当前文档里了。
-            throw new ArgumentException("这个条目不在当前消息库里（库已换过，或者这条已经删掉了）。", nameof(entry));
+            throw new ArgumentException(Loc.T(
+                "这个条目不在当前消息库里（库已换过，或者这条已经删掉了）。",
+                "This entry is not in the current library (the library was switched, or this entry was deleted).",
+                "이 항목은 현재 메시지 라이브러리에 없습니다(라이브러리가 바뀌었거나 이 항목이 삭제되었습니다)."), nameof(entry));
         }
     }
 
@@ -684,13 +706,19 @@ public sealed class MessageLibrary
         var root = document.Root;
         if (root is null || root.Name.LocalName != "SXML")
         {
-            throw new FormatException("根元素必须是 <SXML>。");
+            throw new FormatException(Loc.T(
+                "根元素必须是 <SXML>。",
+                "Root element must be <SXML>.",
+                "루트 요소는 <SXML>이어야 합니다."));
         }
 
         var dictionary = root.Element("MessageDictionary");
         if (dictionary is null)
         {
-            throw new FormatException("缺少 <MessageDictionary>。");
+            throw new FormatException(Loc.T(
+                "缺少 <MessageDictionary>。",
+                "Missing <MessageDictionary>.",
+                "<MessageDictionary>가 없습니다."));
         }
 
         var entries = new List<MessageEntry>();
@@ -727,6 +755,9 @@ public sealed class MessageLibrary
             return value;
         }
 
-        throw new FormatException($"消息「{name}」缺少有效的 <{tag}>。");
+        throw new FormatException(Loc.T(
+                $"消息「{name}」缺少有效的 <{tag}>。",
+                $"Message '{name}' is missing a valid <{tag}>.",
+                $"메시지 '{name}'에 유효한 <{tag}>가 없습니다."));
     }
 }

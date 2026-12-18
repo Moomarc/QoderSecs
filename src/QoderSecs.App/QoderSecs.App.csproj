@@ -8,12 +8,12 @@
     <!-- 两份样本消息库编进 exe。启动时发现数据目录里没有哪份就解哪份，之后归用户，
          所以发布目录只需要一个 exe，不再单独带 samples 出去。
          解出来不等于加载：自动回复仍然默认不开，程序仍然不内置规则。
-         rich-set 是全量 GEM 常用命令，raw-set 是较小的子集；两份的变量都填了默认值，导入就能直接发。
+         sample-msg-rich 是全量 GEM 常用命令，sample-msg-raw 是较小的子集；两份的变量都填了默认值，导入就能直接发。
          文件名必须和 AppDataPaths 的两个样本常量一字不差，否则运行时按后缀找不到资源。 -->
-    <EmbeddedResource Include="..\..\samples\rich-set.sxml"
-                      Link="samples\rich-set.sxml" />
-    <EmbeddedResource Include="..\..\samples\raw-set.sxml"
-                      Link="samples\raw-set.sxml" />
+    <EmbeddedResource Include="..\..\samples\sample-msg-rich.sxml"
+                      Link="samples\sample-msg-rich.sxml" />
+    <EmbeddedResource Include="..\..\samples\sample-msg-raw.sxml"
+                      Link="samples\sample-msg-raw.sxml" />
   </ItemGroup>
 
   <PropertyGroup>
@@ -27,11 +27,15 @@
          16/24/32/48 是无压缩的位图条目，256 是 PNG 条目，缺了哪一档系统在对应尺寸上就会模糊。 -->
     <ApplicationIcon>app.ico</ApplicationIcon>
 
+    <!-- 只装了更新的大版本运行时（例如 .NET 10 Desktop Runtime、没装 .NET 8）时也允许启动：
+         默认只向上滚小版本，主版本装不上就报缺运行时。有 .NET 8 时仍优先用 8。 -->
+    <RollForward>Major</RollForward>
+
     <!-- 发布落点固定为仓库根的 release\；bin 下只是编译缓存，不是发布目录。 -->
     <PublishDir>$(MSBuildThisFileDirectory)..\..\release\</PublishDir>
 
     <!-- exe 的版本号跟 Release 标签走，发新版时一起改。 -->
-    <Version>1.6.0</Version>
+    <Version>1.7.0</Version>
   </PropertyGroup>
 
 </Project>

@@ -1,3 +1,5 @@
+using QoderSecs.Core.Localization;
+
 namespace QoderSecs.Core.Connection;
 
 /// <summary>
@@ -73,29 +75,44 @@ public sealed class Secs1Block
 
         if (deviceId is < 0 or > MaxDeviceId)
         {
-            throw new ArgumentOutOfRangeException(nameof(deviceId), $"设备号必须在 0 到 {MaxDeviceId} 之间。");
+            throw new ArgumentOutOfRangeException(nameof(deviceId), Loc.T(
+                $"设备号必须在 0 到 {MaxDeviceId} 之间。",
+                $"Device ID must be between 0 and {MaxDeviceId}.",
+                $"기기 번호는 0에서 {MaxDeviceId} 사이여야 합니다."));
         }
 
         if (header.Stream is < 1 or > MaxStream)
         {
             throw new ArgumentOutOfRangeException(
                 nameof(header),
-                $"SECS-I 的头里流号只放得下 1 到 {MaxStream}，S{header.Stream} 发不出去（HSMS 可以到 255）。");
+                Loc.T(
+                $"SECS-I 的头里流号只放得下 1 到 {MaxStream}，S{header.Stream} 发不出去（HSMS 可以到 255）。",
+                $"A SECS-I header holds only streams 1 to {MaxStream}; S{header.Stream} cannot be sent (HSMS allows up to 255).",
+                $"SECS-I 헤더의 스트림은 1에서 {MaxStream}까지만 가능해 S{header.Stream}은(는) 보낼 수 없습니다(HSMS는 255까지 가능)."));
         }
 
         if (header.Function is < 1 or > 0xFF)
         {
-            throw new ArgumentOutOfRangeException(nameof(header), $"功能号必须在 1 到 255 之间。");
+            throw new ArgumentOutOfRangeException(nameof(header), Loc.T(
+                $"功能号必须在 1 到 255 之间。",
+                "Function must be between 1 and 255.",
+                "기능 번호는 1에서 255 사이여야 합니다."));
         }
 
         if (blockNumber is < 0 or > MaxBlockNumber)
         {
-            throw new ArgumentOutOfRangeException(nameof(blockNumber), $"块号必须在 0 到 {MaxBlockNumber} 之间。");
+            throw new ArgumentOutOfRangeException(nameof(blockNumber), Loc.T(
+                $"块号必须在 0 到 {MaxBlockNumber} 之间。",
+                $"Block number must be between 0 and {MaxBlockNumber}.",
+                $"블록 번호는 0에서 {MaxBlockNumber} 사이여야 합니다."));
         }
 
         if (body.Length > MaxBodyBytes)
         {
-            throw new ArgumentOutOfRangeException(nameof(body), $"一块最多装 {MaxBodyBytes} 字节正文。");
+            throw new ArgumentOutOfRangeException(nameof(body), Loc.T(
+                $"一块最多装 {MaxBodyBytes} 字节正文。",
+                $"A block holds at most {MaxBodyBytes} bytes of body.",
+                $"한 블록에는 본문을 최대 {MaxBodyBytes}바이트까지 담을 수 있습니다."));
         }
 
         DeviceId = deviceId;
@@ -149,7 +166,10 @@ public sealed class Secs1Block
         var needed = FrameBytes(Body.Length);
         if (buffer.Length < needed)
         {
-            throw new ArgumentException($"缓冲区至少要有 {needed} 字节。", nameof(buffer));
+            throw new ArgumentException(Loc.T(
+                $"缓冲区至少要有 {needed} 字节。",
+                $"Buffer must be at least {needed} bytes.",
+                $"버퍼는 최소 {needed}바이트여야 합니다."), nameof(buffer));
         }
 
         buffer[0] = (byte)Length;
@@ -188,20 +208,29 @@ public sealed class Secs1Block
 
         if (frame.Length < 1 + MinLength + ChecksumBytes)
         {
-            error = $"整块太短，只有 {frame.Length} 字节。";
+            error = Loc.T(
+                $"整块太短，只有 {frame.Length} 字节。",
+                $"Block too short: only {frame.Length} bytes.",
+                $"블록이 너무 짧습니다: {frame.Length}바이트뿐입니다.");
             return false;
         }
 
         var length = frame[0];
         if (length < MinLength || length > MaxLength)
         {
-            error = $"长度字节 0x{length:X2} 不在 {MinLength} 到 {MaxLength} 之间。";
+            error = Loc.T(
+                $"长度字节 0x{length:X2} 不在 {MinLength} 到 {MaxLength} 之间。",
+                $"Length byte 0x{length:X2} is outside {MinLength}..{MaxLength}.",
+                $"길이 바이트 0x{length:X2}이(가) {MinLength}에서 {MaxLength} 범위를 벗어났습니다.");
             return false;
         }
 
         if (frame.Length != length + 1 + ChecksumBytes)
         {
-            error = $"按长度字节该有 {length + 1 + ChecksumBytes} 字节，实际只有 {frame.Length} 字节。";
+            error = Loc.T(
+                $"按长度字节该有 {length + 1 + ChecksumBytes} 字节，实际只有 {frame.Length} 字节。",
+                $"Length byte implies {length + 1 + ChecksumBytes} bytes, but got {frame.Length}.",
+                $"길이 바이트 기준 {length + 1 + ChecksumBytes}바이트여야 하지만 실제로는 {frame.Length}바이트입니다.");
             return false;
         }
 
@@ -216,7 +245,10 @@ public sealed class Secs1Block
         var low = (byte)sum;
         if (high != frame[length + 1] || low != frame[length + 2])
         {
-            error = $"校验和对不上：算出 {high:X2}{low:X2}，收到 {frame[length + 1]:X2}{frame[length + 2]:X2}。";
+            error = Loc.T(
+                $"校验和对不上：算出 {high:X2}{low:X2}，收到 {frame[length + 1]:X2}{frame[length + 2]:X2}。",
+                $"Checksum mismatch: computed {high:X2}{low:X2}, received {frame[length + 1]:X2}{frame[length + 2]:X2}.",
+                $"체크섬 불일치: 계산값 {high:X2}{low:X2}, 수신값 {frame[length + 1]:X2}{frame[length + 2]:X2}.");
             return false;
         }
 
@@ -235,13 +267,19 @@ public sealed class Secs1Block
         // 这种块当不成消息，但也不能让它把接收线程打死——所以在这里判掉，交出去就是一句 NAK 的理由。
         if (stream is 0)
         {
-            error = "头里的流号是 S0，SECS-I 的流号只能是 1 到 127。";
+            error = Loc.T(
+                "头里的流号是 S0，SECS-I 的流号只能是 1 到 127。",
+                "Header stream is S0; SECS-I stream must be 1 to 127.",
+                "헤더의 스트림이 S0입니다. SECS-I 스트림은 1에서 127이어야 합니다.");
             return false;
         }
 
         if (function is 0)
         {
-            error = "头里的功能号是 F0，功能号只能是 1 到 255。";
+            error = Loc.T(
+                "头里的功能号是 F0，功能号只能是 1 到 255。",
+                "Header function is F0; function must be 1 to 255.",
+                "헤더의 기능 번호가 F0입니다. 기능 번호는 1에서 255여야 합니다.");
             return false;
         }
 
@@ -260,7 +298,10 @@ public sealed class Secs1Block
         {
             // 兜住上面两条以外的所有头字段问题：一个叫 Try 的方法不能往外抛异常，
             // 因为抛出的是一个字的字节流，而接收线程只有一次。
-            error = $"这块的头不合法：{exception.Message}";
+            error = Loc.T(
+                $"这块的头不合法：{exception.Message}",
+                $"Invalid block header: {exception.Message}",
+                $"블록 헤더가 올바르지 않습니다: {exception.Message}");
             return false;
         }
 
@@ -271,7 +312,12 @@ public sealed class Secs1Block
     public override string ToString()
     {
         var signature = Header.Signature;
-        var end = EndOfMessage ? "末块" : "续块";
-        return $"{signature} 块{BlockNumber} {end} sys={SystemBytes:X8} 正文{Body.Length}字节";
+        var end = EndOfMessage
+            ? Loc.T("末块", "last", "마지막")
+            : Loc.T("续块", "more", "계속");
+        return Loc.T(
+            $"{signature} 块{BlockNumber} {end} sys={SystemBytes:X8} 正文{Body.Length}字节",
+            $"{signature} block {BlockNumber} {end} sys={SystemBytes:X8} body {Body.Length} bytes",
+            $"{signature} 블록 {BlockNumber} {end} sys={SystemBytes:X8} 본문 {Body.Length}바이트");
     }
 }

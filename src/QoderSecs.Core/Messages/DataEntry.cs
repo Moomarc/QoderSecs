@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using QoderSecs.Core.Localization;
 
 namespace QoderSecs.Core.Messages;
 
@@ -45,7 +46,9 @@ public sealed record DataEntry
     {
         get
         {
-            var text = Node.Children.Count > 0 ? $"{Node.Children.Count} 项" : Node.SingleValue;
+            var text = Node.Children.Count > 0
+                ? Loc.T($"{Node.Children.Count} 项", $"{Node.Children.Count} items", $"{Node.Children.Count}개 항목")
+                : Node.SingleValue;
             var flat = string.Join(' ', text.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries));
             return flat.Length <= PreviewCharacterCap ? flat : string.Concat(flat[..PreviewCharacterCap], "…");
         }

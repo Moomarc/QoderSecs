@@ -1,5 +1,16 @@
-<Project>
+<Project InitialTargets="ValidateUiLanguage">
   <PropertyGroup>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <UiLanguage Condition="'$(UiLanguage)' == ''">zh</UiLanguage>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(UiLanguage)' == 'en'">
+    <DefineConstants>$(DefineConstants);UI_LANG_EN</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(UiLanguage)' == 'ko'">
+    <DefineConstants>$(DefineConstants);UI_LANG_KO</DefineConstants>
+  </PropertyGroup>
+  <Target Name="ValidateUiLanguage">
+    <Error Condition="'$(UiLanguage)' != 'zh' and '$(UiLanguage)' != 'en' and '$(UiLanguage)' != 'ko'"
+           Text="UiLanguage must be zh, en or ko (got '$(UiLanguage)')." />
+  </Target>
 </Project>

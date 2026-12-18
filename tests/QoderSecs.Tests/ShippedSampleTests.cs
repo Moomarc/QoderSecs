@@ -10,8 +10,8 @@ namespace QoderSecs.Tests;
 /// SecsExpress 打不开样本，等于发布件是坏的——上一版就是这么翻车的，
 /// 真因是缺 <c>&lt;DataDictionary&gt;</c> 那一段，单变量对照件的实测结论记在 MessageLibrary 里。
 ///
-/// 两份都填成即用：rich-set 是全量 GEM 常用命令，raw-set 是较小的子集
-/// （S1F1/2、S1F13/14、S2F41/42 三条命令、S5F1/2、S6F11/12），变量都带能直接发出去的默认值。
+/// 两份都填成即用：sample-msg-rich 是全量 GEM 常用命令，sample-msg-raw 是较小的子集
+/// （S1F1/2、S1F13/14、S2F41/42 三条命令共用一条应答、S5F1/2、S6F11/12），变量都带能直接发出去的默认值。
 /// S12 上下图那套带正文的素材留在 TestData/wafer-map.sxml，由 WaferMapTests 和回环测试盯，
 /// 不再随 exe 发出去。
 /// </summary>
@@ -108,18 +108,18 @@ public sealed class ShippedSampleTests
             new[]
             {
                 "S1F1", "S1F2", "S1F13", "S1F14",
-                "S2F41", "S2F41", "S2F41", "S2F42", "S2F42", "S2F42",
+                "S2F41", "S2F41", "S2F41", "S2F42",
                 "S5F1", "S5F2", "S6F11", "S6F12",
             },
             raw.Library.Messages.Select(entry => entry.Signature).ToList(),
-            "raw-set 只该有这十四条。");
+            "sample-msg-raw 只该有这十二条。");
 
         Assert.AreEqual("OnlineData", AutoReplyResolver.FindTarget(raw.Library, 1, 1)?.Name);
         Assert.AreEqual("EstablishCommsAck", AutoReplyResolver.FindTarget(raw.Library, 1, 13)?.Name);
         Assert.AreEqual("AlarmReportAck", AutoReplyResolver.FindTarget(raw.Library, 5, 1)?.Name);
         Assert.AreEqual("EventReportAck", AutoReplyResolver.FindTarget(raw.Library, 6, 11)?.Name);
         // 同一个 SxFy 有多条时取第一条配了 AutoReply 的，口径在 AutoReplyResolver 里。
-        Assert.AreEqual("HostCommandStartAck", AutoReplyResolver.FindTarget(raw.Library, 2, 41)?.Name);
+        Assert.AreEqual("HostCommandAck", AutoReplyResolver.FindTarget(raw.Library, 2, 41)?.Name);
     }
 
     /// <summary>两份库的分工只剩条目多少，默认值都得填好——导入后只改编号，不改结构。</summary>
@@ -131,10 +131,10 @@ public sealed class ShippedSampleTests
             AssertValue(sample.Library, "OnlineData", "MDLN", "QODERSECS");
             AssertValue(sample.Library, "OnlineData", "SOFTREV", "1.0");
             AssertValue(sample.Library, "EstablishCommsAck", "COMMACK", "00");
-            AssertValue(sample.Library, "HostCommandStart", "RCMD", "START");
-            AssertValue(sample.Library, "HostCommandStop", "RCMD", "STOP");
-            AssertValue(sample.Library, "HostCommandPPSelect", "RCMD", "PP_SELECT");
-            AssertValue(sample.Library, "HostCommandStartAck", "HCACK", "00");
+            AssertValue(sample.Library, "START", "RCMD", "START");
+            AssertValue(sample.Library, "STOP", "RCMD", "STOP");
+            AssertValue(sample.Library, "PP_SELECT", "RCMD", "PP_SELECT");
+            AssertValue(sample.Library, "HostCommandAck", "HCACK", "00");
             AssertValue(sample.Library, "AlarmReport", "ALCD", "81");
             AssertValue(sample.Library, "AlarmReport", "ALID", "1");
             AssertValue(sample.Library, "AlarmReport", "ALTX", "ALARM");

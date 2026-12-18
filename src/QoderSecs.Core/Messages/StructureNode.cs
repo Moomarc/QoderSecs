@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using QoderSecs.Core.Localization;
 
 namespace QoderSecs.Core.Messages;
 
@@ -126,11 +127,17 @@ public sealed class StructureNode
             if (ItemType == SecsItemType.B)
             {
                 var bytes = NormalizedBinary.Length / 2;
-                _valueSizeText = $"{FormatBytes(bytes)}（{bytes.ToString("N0", CultureInfo.InvariantCulture)} 字节）";
+                _valueSizeText = Loc.T(
+                    $"{FormatBytes(bytes)}（{bytes.ToString("N0", CultureInfo.InvariantCulture)} 字节）",
+                    $"{FormatBytes(bytes)} ({bytes.ToString("N0", CultureInfo.InvariantCulture)} bytes)",
+                    $"{FormatBytes(bytes)} ({bytes.ToString("N0", CultureInfo.InvariantCulture)} 바이트)");
             }
             else
             {
-                _valueSizeText = $"{ValueText.Length.ToString("N0", CultureInfo.InvariantCulture)} 个字符";
+                _valueSizeText = Loc.T(
+                    $"{ValueText.Length.ToString("N0", CultureInfo.InvariantCulture)} 个字符",
+                    $"{ValueText.Length.ToString("N0", CultureInfo.InvariantCulture)} chars",
+                    $"{ValueText.Length.ToString("N0", CultureInfo.InvariantCulture)}자");
             }
 
             return _valueSizeText;
@@ -146,12 +153,15 @@ public sealed class StructureNode
     {
         if (!HasKnownType)
         {
-            return $"未知元素类型「{ElementName}」，v1 不编辑。";
+            return Loc.T(
+                $"未知元素类型「{ElementName}」，v1 不编辑。",
+                $"Unknown element type '{ElementName}'; v1 does not edit it.",
+                $"알 수 없는 요소 유형 '{ElementName}'; v1에서는 편집하지 않습니다.");
         }
 
         if (ItemType == SecsItemType.List)
         {
-            return HasValue ? "L 不能带 <Value>。" : null;
+            return HasValue ? Loc.T("L 不能带 <Value>。", "L cannot contain <Value>.", "L에는 <Value>를 넣을 수 없습니다.") : null;
         }
 
         if (IsArray)
@@ -162,7 +172,10 @@ public sealed class StructureNode
                 var error = ValidateOne(Items[index]);
                 if (error is not null)
                 {
-                    return $"第 {index + 1} 个值有问题：{error}";
+                    return Loc.T(
+                        $"第 {index + 1} 个值有问题：{error}",
+                        $"Value {index + 1} is invalid: {error}",
+                        $"{index + 1}번째 값에 문제가 있습니다: {error}");
                 }
             }
 
@@ -209,7 +222,12 @@ public sealed class StructureNode
             _ => false
         };
 
-        return ok ? null : $"「{value}」不是合法的 {ElementName} 值。";
+        return ok
+            ? null
+            : Loc.T(
+                $"「{value}」不是合法的 {ElementName} 值。",
+                $"'{value}' is not a valid {ElementName} value.",
+                $"'{value}'은(는) 올바른 {ElementName} 값이 아닙니다.");
     }
 
     /// <summary>
@@ -310,7 +328,10 @@ public sealed class StructureNode
         });
     }
 
-    private const string BinaryError = "B 的值必须是成对的十六进制字符，可以用空格分隔，0x 前缀可以带。";
+    private static readonly string BinaryError = Loc.T(
+        "B 的值必须是成对的十六进制字符，可以用空格分隔，0x 前缀可以带。",
+        "B values must be pairs of hex digits, optionally separated by spaces, with an optional 0x prefix.",
+        "B 값은 짝수 자리의 16진수여야 하며 공백으로 구분할 수 있고 0x 접두사를 붙여도 됩니다.");
 
     /// <summary>
     /// 逐项扫一遍，不拼出紧凑串：这个判断会被界面反复读，几十兆的正文不该为它再复制一份。
@@ -411,6 +432,11 @@ public sealed class StructureNode
 
     private static string? ValidateBoolean(string? value)
     {
-        return TryReadBooleanToken(value, out _) ? null : "Boolean 的值必须是 True 或 False（也可以写 0 或 1）。";
+        return TryReadBooleanToken(value, out _)
+            ? null
+            : Loc.T(
+                "Boolean 的值必须是 True 或 False（也可以写 0 或 1）。",
+                "Boolean values must be True or False (0 or 1 also accepted).",
+                "Boolean 값은 True 또는 False여야 합니다(0 또는 1도 가능).");
     }
 }

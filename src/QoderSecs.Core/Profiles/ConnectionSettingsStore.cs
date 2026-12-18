@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using QoderSecs.Core.Localization;
 
 namespace QoderSecs.Core.Profiles;
 
@@ -57,14 +58,20 @@ public sealed class ConnectionSettingsStore
         {
             return new LoadedSettings(
                 ConnectionProfile.CreateDefault(),
-                $"连接参数没读出来，已按默认值启动：{exception.Message}");
+                Loc.T(
+                    $"连接参数没读出来，已按默认值启动：{exception.Message}",
+                    $"Could not read connection settings; started with defaults: {exception.Message}",
+                    $"연결 설정을 읽지 못해 기본값으로 시작했습니다: {exception.Message}"));
         }
 
         if (profile is null)
         {
             return new LoadedSettings(
                 ConnectionProfile.CreateDefault(),
-                "连接参数文件是空的，已按默认值启动。");
+                Loc.T(
+                    "连接参数文件是空的，已按默认值启动。",
+                    "Connection settings file is empty; started with defaults.",
+                    "연결 설정 파일이 비어 있어 기본값으로 시작했습니다."));
         }
 
         var errors = ConnectionProfileValidator.Validate(profile);
@@ -72,7 +79,10 @@ public sealed class ConnectionSettingsStore
         {
             return new LoadedSettings(
                 ConnectionProfile.CreateDefault(),
-                $"连接参数无效，已按默认值启动：{string.Join("；", errors)}");
+                Loc.T(
+                    $"连接参数无效，已按默认值启动：{string.Join("；", errors)}",
+                    $"Connection settings are invalid; started with defaults: {string.Join("; ", errors)}",
+                    $"연결 설정이 올바르지 않아 기본값으로 시작했습니다: {string.Join(", ", errors)}"));
         }
 
         return new LoadedSettings(profile, null);

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using QoderSecs.Core.Messages;
 using QoderSecs.Core.Profiles;
 using Secs4Net;
+using QoderSecs.Core.Localization;
 
 namespace QoderSecs.Core.Connection;
 
@@ -17,7 +18,7 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
     /// 发送成功的状态文本一律以这个词开头，其余（超时、发送失败）都是坏消息。
     /// 界面靠它决定状态栏要不要标红，所以措辞要改就改这一处，别两边各写一遍。
     /// </summary>
-    public const string SentPrefix = SecsSession.SentPrefix;
+    public static readonly string SentPrefix = SecsSession.SentPrefix;
 
     private readonly object _gate = new();
     private readonly SemaphoreSlim _sendGate = new(1, 1);
@@ -45,11 +46,31 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
     /// </summary>
     private CancellationTokenSource? _pendingSend;
     private CancellationTokenSource? _cts;
-    private HsmsConnection? _connection;
-    private SecsGem? _gem;
-    private Task? _receiveTask;
+    private Generation? _generation;
+    private SemaphoreSlim? _restartSignal;
+    private Task? _supervisorTask;
+    private bool _recovering;
+    private bool _occupiedPending;
+    private readonly Queue<DateTime> _prematureFailures = new();
     private SecsMessage? _inFlightMessage;
     private int? _inFlightSystemBytes;
+
+    /// <summary>一次生成的 Secs4Net 连接对象。重连时整代换新，旧代连同它的取消源一起作废。</summary>
+    private sealed class Generation
+    {
+        public required HsmsConnection Connection { get; init; }
+        public required SecsGem Gem { get; init; }
+        public required CancellationTokenSource Cts { get; init; }
+        public Task? ReceiveTask { get; set; }
+        public bool ReachedConnected;
+        public bool ReachedOnline;
+        public bool Retired;
+    }
+
+    /// <summary>连续的「连上 TCP 但没走到 Select」失败窗口：窗口内累计到这个数就判定对端已被占用，停止自动重连。</summary>
+    private const int OccupiedFailureThreshold = 3;
+
+    private static readonly TimeSpan OccupiedFailureWindow = TimeSpan.FromSeconds(30);
 
     /// <summary>回复被协议层丢弃的那条请求的 SystemBytes，发送收尾时据此换措辞。</summary>
     private int? _discardedReplySystemBytes;
@@ -119,12 +140,18 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
         {
             if (_slotTaken)
             {
-                throw new InvalidOperationException("当前已经有一条连接，请先断开。");
+                throw new InvalidOperationException(Loc.T(
+                    "当前已经有一条连接，请先断开。",
+                    "A connection is already active; disconnect first.",
+                    "이미 연결이 하나 있습니다. 먼저 연결을 끊으세요."));
             }
 
             // Passive 模式在 HsmsConnection 构造时就会绑定端口，所以要先占位。
             _slotTaken = true;
             _closing = false;
+            _recovering = false;
+            _occupiedPending = false;
+            _prematureFailures.Clear();
         }
 
         try
@@ -133,79 +160,334 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
             _session.Open(
                 profile,
                 "HSMS",
-                $"角色={profile.Role} 模式={profile.Mode} " +
-                $"地址={profile.IpAddress}:{profile.Port} DeviceId={profile.DeviceId} T3={profile.T3Seconds}s");
+                Loc.T($"角色={profile.Role} 模式={profile.Mode} ",
+                    $"Role={profile.Role} Mode={profile.Mode} ",
+                    $"역할={profile.Role} 모드={profile.Mode} ") +
+                Loc.T($"地址={profile.IpAddress}:{profile.Port} DeviceId={profile.DeviceId} T3={profile.T3Seconds}s",
+                    $"Addr={profile.IpAddress}:{profile.Port} DeviceId={profile.DeviceId} T3={profile.T3Seconds}s",
+                    $"주소={profile.IpAddress}:{profile.Port} DeviceId={profile.DeviceId} T3={profile.T3Seconds}s"));
 
-            var holder = Options.Create(options);
-            var logger = new TranscriptLogger(this);
-            var connection = new HsmsConnection(holder, logger);
-            var gem = new SecsGem(holder, connection, logger);
             var cts = new CancellationTokenSource();
-
-            connection.ConnectionChanged += OnConnectionChanged;
+            var signal = new SemaphoreSlim(0, 1);
             lock (_gate)
             {
-                _connection = connection;
-                _gem = gem;
                 _cts = cts;
+                _restartSignal = signal;
                 Profile = profile;
             }
 
-            connection.Start(cts.Token);
-            _receiveTask = Task.Run(() => PumpAsync(gem, cts.Token), CancellationToken.None);
+            StartGeneration(profile, cts.Token, signal);
+            lock (_gate)
+            {
+                _supervisorTask = Task.Run(() => SuperviseAsync(profile, cts.Token, signal), CancellationToken.None);
+            }
         }
         catch (Exception ex)
         {
             // 字段要在抛出之前同步摘干净：端口清理是后台跑的，
             // 用户改完 IP 马上重点「连接」时，新的连接不能被这次残留的清理碰掉。
-            SecsGem? failedGem;
-            HsmsConnection? failedConnection;
             CancellationTokenSource? failedCts;
-            Task? failedReceiveTask;
+            SemaphoreSlim? failedSignal;
+            Task? failedSupervisor;
             lock (_gate)
             {
-                failedGem = _gem;
-                failedConnection = _connection;
                 failedCts = _cts;
-                failedReceiveTask = _receiveTask;
-                _gem = null;
-                _connection = null;
+                failedSignal = _restartSignal;
+                failedSupervisor = _supervisorTask;
                 _cts = null;
-                _receiveTask = null;
+                _restartSignal = null;
+                _supervisorTask = null;
                 _slotTaken = false;
+                _closing = true;
                 Profile = null;
             }
 
-            _session.AbortOpenAsync($"会话开始失败：{ex.Message}").AsTask().GetAwaiter().GetResult();
+            var failedGeneration = DetachGeneration();
+            failedCts?.Cancel();
+            failedGeneration?.Cts.Cancel();
+            _ = CleanupAfterFailedStartAsync(failedGeneration, failedSupervisor, failedSignal, failedCts);
+            _session.AbortOpenAsync(Loc.T(
+                $"会话开始失败：{ex.Message}",
+                $"Failed to start session: {ex.Message}",
+                $"세션 시작 실패: {ex.Message}")).AsTask().GetAwaiter().GetResult();
             _session.SetPhase(LinkPhase.Offline);
-            _ = CleanupDetachedLinkAsync(failedGem, failedConnection, failedCts, failedReceiveTask);
             throw new InvalidOperationException(DescribeStartFailure(profile, ex), ex);
+        }
+    }
+
+    /// <summary>
+    /// 新建一代 Secs4Net 对象。Secs4Net 3.1.0 在 Retry 时会不取消旧循环再 Start 一次，
+    /// 同一对象反复 Retry 会长出成倍的连接循环；所以每次重连都换新对象，旧代由监督循环统一收尾。
+    /// </summary>
+    private void StartGeneration(ConnectionProfile profile, CancellationToken linkToken, SemaphoreSlim signal)
+    {
+        var options = SecsGemOptionsFactory.Create(profile);
+        var holder = Options.Create(options);
+        var logger = new TranscriptLogger(this);
+        var connection = new HsmsConnection(holder, logger);
+        SecsGem? gem = null;
+        var generationCts = CancellationTokenSource.CreateLinkedTokenSource(linkToken);
+        try
+        {
+            gem = new SecsGem(holder, connection, logger);
+            var generation = new Generation
+            {
+                Connection = connection,
+                Gem = gem,
+                Cts = generationCts
+            };
+
+            connection.ConnectionChanged += (_, state) => OnConnectionChanged(generation, state, signal);
+
+            lock (_gate)
+            {
+                if (linkToken.IsCancellationRequested || _closing)
+                {
+                    throw new OperationCanceledException(linkToken);
+                }
+
+                _generation = generation;
+            }
+
+            connection.Start(generationCts.Token);
+            generation.ReceiveTask = Task.Run(
+                () => PumpAsync(gem, generationCts.Token),
+                CancellationToken.None);
+        }
+        catch
+        {
+            lock (_gate)
+            {
+                if (_generation is not null && ReferenceEquals(_generation.Cts, generationCts))
+                {
+                    _generation = null;
+                }
+            }
+
+            generationCts.Cancel();
+            gem?.Dispose();
+            try
+            {
+                connection.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            }
+            catch (Exception)
+            {
+                // 启动失败或取消途中，收尾异常没有额外信息。
+            }
+
+            generationCts.Dispose();
+            throw;
+        }
+    }
+
+    private Generation? DetachGeneration()
+    {
+        lock (_gate)
+        {
+            var generation = _generation;
+            _generation = null;
+            return generation;
+        }
+    }
+
+    /// <summary>
+    /// 收起一代连接，返回收尾异常（没有异常返回 null）。调用方已经把它从字段上摘掉了。
+    /// </summary>
+    private static async Task<Exception?> CleanupGenerationAsync(Generation generation)
+    {
+        Exception? failure = null;
+        try
+        {
+            generation.Cts.Cancel();
+            if (generation.ReceiveTask is not null)
+            {
+                try
+                {
+                    await generation.ReceiveTask.ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            }
+
+            generation.Gem.Dispose();
+            await generation.Connection.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            failure = exception;
+        }
+        finally
+        {
+            generation.Cts.Dispose();
+        }
+
+        return failure;
+    }
+
+    private async Task CleanupAfterFailedStartAsync(
+        Generation? generation,
+        Task? supervisor,
+        SemaphoreSlim? signal,
+        CancellationTokenSource? cts)
+    {
+        try
+        {
+            if (supervisor is not null)
+            {
+                await supervisor.ConfigureAwait(false);
+            }
+
+            if (generation is not null)
+            {
+                await CleanupGenerationAsync(generation).ConfigureAwait(false);
+            }
+
+            cts?.Dispose();
+            signal?.Dispose();
+        }
+        catch (Exception)
+        {
+            // Start 已经失败，清理时的异常不携带额外信息，真正的原因由 Start 的异常给出。
+        }
+    }
+
+    /// <summary>
+    /// 单一监督循环：一代 retired（对端断开、T6/T7 超时、解码器报错、Select 被拒等）后由这里收尾，
+    /// 再按 Active 的 T5（Passive 短一些）只建下一代，绝不让两代同时跑。
+    /// </summary>
+    private async Task SuperviseAsync(ConnectionProfile profile, CancellationToken linkToken, SemaphoreSlim signal)
+    {
+        try
+        {
+            while (!linkToken.IsCancellationRequested)
+            {
+                await signal.WaitAsync(linkToken).ConfigureAwait(false);
+
+                // Retry 事件是在 Secs4Net 自己的 CommunicationStateChanging 里同步发出来的，
+                // 让它的 Disconnect/Start 先跑完再动对象，避免和它自己的清理撞车。
+                await Task.Delay(50, CancellationToken.None).ConfigureAwait(false);
+
+                var generation = DetachGeneration();
+                Exception? teardownFailure = null;
+                if (generation is not null)
+                {
+                    teardownFailure = await CleanupGenerationAsync(generation).ConfigureAwait(false);
+                }
+
+                if (teardownFailure is not null)
+                {
+                    Log?.EnqueueDetail(
+                        Loc.T(
+                            $"连接对象收尾时抛了 {teardownFailure.GetType().Name}：{teardownFailure.Message}；本端已按断开处理。",
+                            $"Connection teardown threw {teardownFailure.GetType().Name}: {teardownFailure.Message}; treating the link as disconnected.",
+                            $"연결 정리 중 {teardownFailure.GetType().Name} 예외: {teardownFailure.Message}; 로컬에서는 연결이 끊긴 것으로 처리합니다."));
+                }
+
+                if (linkToken.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                bool occupied;
+                int failures;
+                lock (_gate)
+                {
+                    failures = _prematureFailures.Count;
+                    occupied = _occupiedPending;
+                }
+
+                if (occupied)
+                {
+                    Log?.EnqueueDetail(
+                        failures > 0
+                            ? Loc.T(
+                                $"连续 {failures} 次 TCP 连通后没能完成 Select，判定对端已被另一台主机占用，",
+                                $"{failures} consecutive TCP connects failed to complete Select; the peer is likely used by another host. ",
+                                $"TCP 연결 후 Select를 완료하지 못한 상태가 {failures}회 연속되었습니다. 상대가 다른 호스트에 사용 중인 것으로 판단합니다. ")
+                              + Loc.T(
+                                "停止自动重连；请确认后点「断开」再重连。",
+                                "Auto-reconnect stopped; check and click Disconnect, then reconnect.",
+                                "자동 재연결을 중지했습니다. 확인 후 '연결 끊기'를 누른 뒤 다시 연결하세요.")
+                            : Loc.T(
+                                "判定连接已被占用，停止自动重连；请确认后点「断开」再重连。",
+                                "Connection is in use; auto-reconnect stopped. Check and click Disconnect, then reconnect.",
+                                "연결이 사용 중인 것으로 판단해 자동 재연결을 중지했습니다. 확인 후 '연결 끊기'를 누른 뒤 다시 연결하세요."));
+                    _session.SetPhase(LinkPhase.Occupied);
+                    return;
+                }
+
+                _session.SetPhase(_session.WasOnline ? LinkPhase.PeerLost : LinkPhase.Retrying);
+
+                var delay = profile.Mode == ConnectionMode.Passive
+                    ? TimeSpan.FromMilliseconds(200)
+                    : TimeSpan.FromSeconds(Math.Max(1, profile.T5Seconds));
+
+                while (!linkToken.IsCancellationRequested)
+                {
+                    try
+                    {
+                        await Task.Delay(delay, linkToken).ConfigureAwait(false);
+                        StartGeneration(profile, linkToken, signal);
+                        break;
+                    }
+                    catch (OperationCanceledException) when (linkToken.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception exception)
+                    {
+                        Log?.EnqueueDetail(
+                            Loc.T(
+                            $"重新建立连接失败：{exception.GetType().Name} {exception.Message}",
+                            $"Reconnect failed: {exception.GetType().Name} {exception.Message}",
+                            $"재연결 실패: {exception.GetType().Name} {exception.Message}"));
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException) when (linkToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception)
+        {
+            Log?.EnqueueDetail(Loc.T(
+                $"连接监督循环异常结束：{exception.GetType().Name} {exception.Message}",
+                $"Connection supervisor ended with an error: {exception.GetType().Name} {exception.Message}",
+                $"연결 감시 루프 비정상 종료: {exception.GetType().Name} {exception.Message}"));
+        }
+        finally
+        {
+            var generation = DetachGeneration();
+            if (generation is not null)
+            {
+                await CleanupGenerationAsync(generation).ConfigureAwait(false);
+            }
         }
     }
 
     public async ValueTask DisconnectAsync()
     {
-        HsmsConnection? connection;
-        SecsGem? gem;
         CancellationTokenSource? cts;
-        Task? receiveTask;
+        Task? supervisor;
+        SemaphoreSlim? signal;
+        bool hadLink;
 
         lock (_gate)
         {
-            connection = _connection;
-            gem = _gem;
             cts = _cts;
-            receiveTask = _receiveTask;
-            _connection = null;
-            _gem = null;
+            supervisor = _supervisorTask;
+            signal = _restartSignal;
             _cts = null;
-            _receiveTask = null;
+            _supervisorTask = null;
+            _restartSignal = null;
             _slotTaken = false;
             _closing = true;
             Profile = null;
+            hadLink = cts is not null;
         }
 
-        if (connection is null)
+        if (!hadLink)
         {
             // 没有活连接（没连过、或已经断过）：只剩收尾。
             // CloseAsync 会先把还挂着「等待回复」的记录落到「连接已断开」，再关日志。
@@ -216,17 +498,27 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
         try
         {
             _session.SetPhase(LinkPhase.Disconnecting);
-            cts?.Cancel();
+            cts!.Cancel();
 
-            if (receiveTask is not null)
+            if (supervisor is not null)
             {
-                try
+                await supervisor.ConfigureAwait(false);
+            }
+            else
+            {
+                var generation = DetachGeneration();
+                if (generation is not null)
                 {
-                    await receiveTask.ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    // 接收管线因断开而结束属于正常路径。
+                    generation.Cts.Cancel();
+                    var teardownFailure = await CleanupGenerationAsync(generation).ConfigureAwait(false);
+                    if (teardownFailure is not null)
+                    {
+                        Log?.EnqueueDetail(
+                            Loc.T(
+                            $"连接对象收尾时抛了 {teardownFailure.GetType().Name}：{teardownFailure.Message}；本端已按断开处理。",
+                            $"Connection teardown threw {teardownFailure.GetType().Name}: {teardownFailure.Message}; treating the link as disconnected.",
+                            $"연결 정리 중 {teardownFailure.GetType().Name} 예외: {teardownFailure.Message}; 로컬에서는 연결이 끊긴 것으로 처리합니다."));
+                    }
                 }
             }
         }
@@ -234,26 +526,8 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
         {
             // 清理必须跑完：漏掉 connection.DisposeAsync()，Passive 模式下端口会一直被占着，
             // 再点连接只会得到「地址已在使用」，用户看不出来是上一次没清干净。
-            Exception? teardownFailure = null;
-            try
-            {
-                gem?.Dispose();
-                await connection.DisposeAsync().ConfigureAwait(false);
-            }
-            catch (Exception exception)
-            {
-                // 实测：收管线已被取消后，Secs4Net 的 HsmsConnection.Disconnect 自己会抛
-                // NullReferenceException。断开这一步其实成功了（端口释放、记录落定），
-                // 让它抛出去只会让界面弹「这一步操作已中止」。原因在对方库里，我们改不了，
-                // 所以按 Start 失败后清理的同一口径处理：吃掉，但记进本次会话日志。
-                teardownFailure = exception;
-            }
-
-            if (teardownFailure is not null)
-            {
-                Log?.EnqueueDetail(
-                    $"连接对象收尾时抛了 {teardownFailure.GetType().Name}：{teardownFailure.Message}；本端已按断开处理。");
-            }
+            cts?.Dispose();
+            signal?.Dispose();
 
             // 把还挂着的记录落到「连接已断开」，这几条状态变化要写进本次会话的 detail.log，
             // 所以日志留到最后再关。
@@ -273,20 +547,29 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
 
         SecsGem gem;
         CancellationTokenSource linkCancellation;
+        CancellationToken generationToken;
         lock (_gate)
         {
-            if (_gem is null || _cts is null)
+            if (_generation is null || _cts is null)
             {
-                throw new InvalidOperationException("尚未连接，不能发送。");
+                throw new InvalidOperationException(Loc.T(
+                "尚未连接，不能发送。",
+                "Not connected; cannot send.",
+                "연결되어 있지 않아 보낼 수 없습니다."));
             }
 
-            gem = _gem;
+            gem = _generation.Gem;
             linkCancellation = _cts;
+            generationToken = _generation.Cts.Token;
         }
 
         // 等回复必须连着这条连接的生命周期：Secs4Net 只在回复到达或 T3 到点时落定，
         // T3 能配到 86400 秒，不取消就把发送闸门一直握着，界面会读成「按键变灰不能操作」。
-        var sendCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, linkCancellation.Token);
+        // 代 token 也挂上：重连时旧代被换掉，挂在旧代上的等待要立刻结束。
+        var sendCancellation = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellation,
+            linkCancellation.Token,
+            generationToken);
         var header = new SecsHeader(message.S, message.F, message.ReplyExpected, message.Name);
         try
         {
@@ -337,8 +620,14 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
                 {
                     Transcript.MarkTimedOut(timedOut, DateTimeOffset.Now);
                     Log?.EnqueueDetail(
-                        $"T3 超时 {header.Signature} sys={timedOut:X8}：等待回复超过 {Profile?.T3Seconds ?? 0} 秒");
-                    return $"{header.Signature} 等待回复超时（T3 {Profile?.T3Seconds ?? 0} 秒）。";
+                        Loc.T(
+                        $"T3 超时 {header.Signature} sys={timedOut:X8}：等待回复超过 {Profile?.T3Seconds ?? 0} 秒",
+                        $"T3 timeout {header.Signature} sys={timedOut:X8}: waited over {Profile?.T3Seconds ?? 0}s for reply",
+                        $"T3 타임아웃 {header.Signature} sys={timedOut:X8}: 응답 대기 {Profile?.T3Seconds ?? 0}초 초과"));
+                    return Loc.T(
+                        $"{header.Signature} 等待回复超时（T3 {Profile?.T3Seconds ?? 0} 秒）。",
+                        $"{header.Signature} reply timed out (T3 {Profile?.T3Seconds ?? 0}s).",
+                        $"{header.Signature} 응답 대기 시간 초과(T3 {Profile?.T3Seconds ?? 0}초).");
                 }
 
                 if (exception is OperationCanceledException)
@@ -347,33 +636,80 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
                     {
                         if (discarded == abandoned)
                         {
-                            Log?.EnqueueDetail(
-                                $"回复被丢弃 {header.Signature} sys={abandoned:X8}：" +
-                                "对端 DeviceId 不符，协议层没把回复交给这次发送；已跟随对端，重发这一条即可");
-                            return $"{header.Signature} 的回复被协议层丢弃（DeviceId 不符），已跟随对端，请重发。";
+                            Log?.EnqueueDetail(Loc.T(
+                                $"回复被丢弃 {header.Signature} sys={abandoned:X8}：",
+                                $"Reply dropped {header.Signature} sys={abandoned:X8}: ",
+                                $"응답 폐기 {header.Signature} sys={abandoned:X8}: ")
+                                + Loc.T(
+                                "对端 DeviceId 不符，协议层没把回复交给这次发送；已跟随对端，重发这一条即可",
+                                "peer DeviceId mismatch; the protocol layer did not deliver the reply to this send. Peer DeviceId is now followed; resend this message.",
+                                "상대 DeviceId 불일치로 프로토콜 계층이 이 응답을 전달하지 않았습니다. 상대 DeviceId를 따르도록 바꿨으니 이 메시지를 다시 보내세요."));
+                            return Loc.T(
+                                $"{header.Signature} 的回复被协议层丢弃（DeviceId 不符），已跟随对端，请重发。",
+                                $"{header.Signature} reply was dropped by the protocol layer (DeviceId mismatch); peer DeviceId is now followed, please resend.",
+                                $"{header.Signature} 응답이 프로토콜 계층에서 폐기되었습니다(DeviceId 불일치). 상대 DeviceId를 따랐으니 다시 보내세요.");
+                        }
+
+                        if (generationToken.IsCancellationRequested && !linkCancellation.IsCancellationRequested)
+                        {
+                            Log?.EnqueueDetail(Loc.T(
+                                $"连接中断，不再等 {header.Signature} sys={abandoned:X8} 的回复",
+                                $"Connection interrupted; no longer waiting for reply to {header.Signature} sys={abandoned:X8}",
+                                $"연결 중단으로 {header.Signature} sys={abandoned:X8} 응답 대기를 중단합니다"));
+                            return Loc.T(
+                                $"{SentPrefix} {header.Signature}，连接中断，没等到回复。",
+                                $"{SentPrefix} {header.Signature}, connection interrupted before reply.",
+                                $"{SentPrefix} {header.Signature}, 연결이 중단되어 응답을 받지 못했습니다.");
                         }
 
                         return AbandonWaitText(header, abandoned, linkCancellation);
                     }
 
                     // 还没上线就被叫停（排在闸门后面、或断开正好赶在发送之前）。
-                    Log?.EnqueueDetail($"未发出 {header.Signature}：{StopReason(linkCancellation)}");
+                    Log?.EnqueueDetail(Loc.T(
+                        $"未发出 {header.Signature}：{StopReason(linkCancellation)}",
+                        $"Not sent {header.Signature}: {StopReason(linkCancellation)}",
+                        $"미송신 {header.Signature}: {StopReason(linkCancellation)}"));
                     return NotSentText(header, linkCancellation);
                 }
 
-                Log?.EnqueueDetail($"发送失败 {header.Signature}：{exception.Message}");
-                return $"{header.Signature} 发送失败：{exception.Message}";
+                if (generationToken.IsCancellationRequested && !linkCancellation.IsCancellationRequested)
+                {
+                    Log?.EnqueueDetail(Loc.T(
+                        $"连接中断 {header.Signature}：{exception.Message}",
+                        $"Connection interrupted {header.Signature}: {exception.Message}",
+                        $"연결 중단 {header.Signature}: {exception.Message}"));
+                    return Loc.T(
+                        $"{header.Signature} 发送中断：连接已换了一代。",
+                        $"{header.Signature} send interrupted: the connection generation changed.",
+                        $"{header.Signature} 전송 중단: 연결 세대가 바뀌었습니다.");
+                }
+
+                Log?.EnqueueDetail(Loc.T(
+                    $"发送失败 {header.Signature}：{exception.Message}",
+                    $"Send failed {header.Signature}: {exception.Message}",
+                    $"전송 실패 {header.Signature}: {exception.Message}"));
+                return Loc.T(
+                    $"{header.Signature} 发送失败：{exception.Message}",
+                    $"{header.Signature} send failed: {exception.Message}",
+                    $"{header.Signature} 전송 실패: {exception.Message}");
             }
 
             if (reply is null)
             {
-                return $"{SentPrefix} {header.Signature}。";
+                return Loc.T(
+                    $"{SentPrefix} {header.Signature}。",
+                    $"{SentPrefix} {header.Signature}.",
+                    $"{SentPrefix} {header.Signature}.");
             }
 
             using (reply)
             {
                 var replyHeader = new SecsHeader(reply.S, reply.F, reply.ReplyExpected);
-                return $"{SentPrefix} {header.Signature}，收到 {replyHeader.Signature}。";
+                return Loc.T(
+                    $"{SentPrefix} {header.Signature}，收到 {replyHeader.Signature}。",
+                    $"{SentPrefix} {header.Signature}, received {replyHeader.Signature}.",
+                    $"{SentPrefix} {header.Signature}, {replyHeader.Signature} 수신.");
             }
         }
         finally
@@ -426,88 +762,232 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
         // 断开叫停的不改写记录：DisconnectAsync 收尾时统一落到「连接已断开」。
         if (linkCancellation.IsCancellationRequested)
         {
-            Log?.EnqueueDetail($"连接已断开，不再等 {header.Signature} sys={systemBytes:X8} 的回复");
-            return $"{SentPrefix} {header.Signature}，连接已断开，没等到回复。";
+            Log?.EnqueueDetail(Loc.T(
+                $"连接已断开，不再等 {header.Signature} sys={systemBytes:X8} 的回复",
+                $"Disconnected; no longer waiting for reply to {header.Signature} sys={systemBytes:X8}",
+                $"연결이 끊겨 {header.Signature} sys={systemBytes:X8} 응답 대기를 중단합니다"));
+            return Loc.T(
+                $"{SentPrefix} {header.Signature}，连接已断开，没等到回复。",
+                $"{SentPrefix} {header.Signature}, disconnected before reply.",
+                $"{SentPrefix} {header.Signature}, 연결이 끊겨 응답을 받지 못했습니다.");
         }
 
         Transcript.MarkWaitAbandoned(systemBytes, DateTimeOffset.Now);
-        Log?.EnqueueDetail($"取消等待 {header.Signature} sys={systemBytes:X8} 的回复");
-        return $"{SentPrefix} {header.Signature}，已取消等待回复。";
+        Log?.EnqueueDetail(Loc.T(
+                $"取消等待 {header.Signature} sys={systemBytes:X8} 的回复",
+                $"Wait cancelled for reply to {header.Signature} sys={systemBytes:X8}",
+                $"{header.Signature} sys={systemBytes:X8} 응답 대기 취소"));
+        return Loc.T(
+                $"{SentPrefix} {header.Signature}，已取消等待回复。",
+                $"{SentPrefix} {header.Signature}, wait for reply cancelled.",
+                $"{SentPrefix} {header.Signature}, 응답 대기를 취소했습니다.");
     }
 
     private static string NotSentText(SecsHeader header, CancellationTokenSource linkCancellation) =>
-        $"{header.Signature} 未发出：{StopReason(linkCancellation)}。";
+        Loc.T(
+            $"{header.Signature} 未发出：{StopReason(linkCancellation)}。",
+            $"{header.Signature} not sent: {StopReason(linkCancellation)}.",
+            $"{header.Signature} 미송신: {StopReason(linkCancellation)}.");
 
     private static string StopReason(CancellationTokenSource linkCancellation) =>
-        linkCancellation.IsCancellationRequested ? "连接已断开" : "已取消等待";
+        linkCancellation.IsCancellationRequested
+            ? Loc.T("连接已断开", "Disconnected", "연결 끊김")
+            : Loc.T("已取消等待", "Wait cancelled", "대기 취소");
 
-
-    /// <summary>
-    /// Start 失败后的端口清理：字段已经在抛出前摘掉了，这里只碰局部引用，不会干扰下一次连接。
-    /// </summary>
-    private static async Task CleanupDetachedLinkAsync(
-        SecsGem? gem,
-        HsmsConnection? connection,
-        CancellationTokenSource? cts,
-        Task? receiveTask)
-    {
-        try
-        {
-            cts?.Cancel();
-            if (receiveTask is not null)
-            {
-                await receiveTask.ConfigureAwait(false);
-            }
-
-            gem?.Dispose();
-            if (connection is not null)
-            {
-                await connection.DisposeAsync().ConfigureAwait(false);
-            }
-        }
-        catch (Exception)
-        {
-            // Start 已经失败，清理时的异常不携带额外信息，真正的原因由 Start 的异常给出。
-        }
-    }
 
     private static string DescribeStartFailure(ConnectionProfile profile, Exception ex) =>
         profile.Mode == ConnectionMode.Passive
-            ? $"无法在 {profile.IpAddress}:{profile.Port} 监听：{ex.Message}"
-            : $"无法连接 {profile.IpAddress}:{profile.Port}：{ex.Message}";
+            ? Loc.T(
+                $"无法在 {profile.IpAddress}:{profile.Port} 监听：{ex.Message}",
+                $"Cannot listen on {profile.IpAddress}:{profile.Port}: {ex.Message}",
+                $"{profile.IpAddress}:{profile.Port}에서 수신 대기할 수 없습니다: {ex.Message}")
+            : Loc.T(
+                $"无法连接 {profile.IpAddress}:{profile.Port}：{ex.Message}",
+                $"Cannot connect to {profile.IpAddress}:{profile.Port}: {ex.Message}",
+                $"{profile.IpAddress}:{profile.Port}에 연결할 수 없습니다: {ex.Message}");
 
-    private void OnConnectionChanged(object? sender, ConnectionState state)
+    private void OnConnectionChanged(Generation generation, ConnectionState state, SemaphoreSlim signal)
     {
-        var phase = state switch
-        {
-            ConnectionState.Connecting => LinkPhase.Connecting,
-            ConnectionState.Connected => LinkPhase.Connected,
-            ConnectionState.Selected => LinkPhase.Online,
-            ConnectionState.Retry => LinkPhase.Retrying,
-            _ => LinkPhase.Offline
-        };
-
         bool closing;
         lock (_gate)
         {
             closing = _closing;
-        }
-
-        // 上过线又掉回 Connecting/Retry，是对端走了，不是本端正在发起连接。
-        // 这时候显示"连接中"会让人以为还在连，其实这条连接已经废了，槽位还占着。
-        if (!closing && _session.WasOnline && phase is LinkPhase.Connecting or LinkPhase.Retrying)
-        {
-            phase = LinkPhase.PeerLost;
+            if (!ReferenceEquals(_generation, generation) || generation.Retired)
+            {
+                return;
+            }
         }
 
         // 本端正在断开时，Secs4Net 途中可能报一次 Retry（时序不定）。那不是"正在重连"，
         // 放上去只会把界面刚写好的「已断开。」盖成「正在按 T5 重试」。
-        if (closing && phase != LinkPhase.Offline)
+        if (closing)
         {
             return;
         }
 
-        _session.SetPhase(phase);
+        LinkPhase? next = null;
+        switch (state)
+        {
+            case ConnectionState.Connecting:
+            case ConnectionState.Connected:
+                lock (_gate)
+                {
+                    if (state == ConnectionState.Connected)
+                    {
+                        generation.ReachedConnected = true;
+                    }
+
+                    // 监督循环重建新代期间保持「重连中/对方已断开」，不让状态胶囊来回闪。
+                    if (!_recovering)
+                    {
+                        next = state == ConnectionState.Connected ? LinkPhase.Connected : LinkPhase.Connecting;
+                    }
+                }
+                break;
+
+            case ConnectionState.Selected:
+                lock (_gate)
+                {
+                    generation.ReachedOnline = true;
+                    _recovering = false;
+                    _prematureFailures.Clear();
+                    _occupiedPending = false;
+                    next = LinkPhase.Online;
+                }
+                break;
+
+            case ConnectionState.Retry:
+                lock (_gate)
+                {
+                    if (generation.Retired)
+                    {
+                        return;
+                    }
+
+                    generation.Retired = true;
+                    if (generation.ReachedConnected && !generation.ReachedOnline)
+                    {
+                        RecordPrematureFailureLocked();
+                    }
+
+                    _recovering = true;
+                    // 上过线又掉回 Connecting/Retry，是对端走了，不是本端正在发起连接。
+                    next = _session.WasOnline ? LinkPhase.PeerLost : LinkPhase.Retrying;
+                }
+
+                // Retry 是在 Secs4Net 自己的 CommunicationStateChanging 里同步发出来的：
+                // 先取消这一代的 token，让库里随后执行的 Start(_stoppingToken) 拿到已取消的 token
+                // 不再自行起循环；真正的新一代交给监督循环去建。
+                try
+                {
+                    generation.Cts.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+
+                try
+                {
+                    signal.Release();
+                }
+                catch (SemaphoreFullException)
+                {
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+                break;
+
+            default:
+                lock (_gate)
+                {
+                    if (!_recovering)
+                    {
+                        next = LinkPhase.Offline;
+                    }
+                }
+                break;
+        }
+
+        if (next is { } phase)
+        {
+            _session.SetPhase(phase);
+        }
+    }
+
+    private void RecordPrematureFailureLocked()
+    {
+        var now = DateTime.UtcNow;
+        _prematureFailures.Enqueue(now);
+        while (_prematureFailures.Count > 0 && now - _prematureFailures.Peek() > OccupiedFailureWindow)
+        {
+            _prematureFailures.Dequeue();
+        }
+
+        if (_prematureFailures.Count >= OccupiedFailureThreshold)
+        {
+            _occupiedPending = true;
+        }
+    }
+
+    /// <summary>对端明确回「Communication Already Active」：不必等早夭次数攒满，立刻判定占用并停掉重连。</summary>
+    private void MarkOccupiedByPeerRejection()
+    {
+        Generation? generation;
+        SemaphoreSlim? signal;
+        lock (_gate)
+        {
+            if (_closing)
+            {
+                return;
+            }
+
+            if (_occupiedPending && _generation is null)
+            {
+                return;
+            }
+
+            _occupiedPending = true;
+            generation = _generation;
+            signal = _restartSignal;
+            if (generation is not null && !generation.Retired)
+            {
+                generation.Retired = true;
+            }
+            else
+            {
+                generation = null;
+            }
+        }
+
+        Log?.EnqueueDetail(Loc.T(
+            "对端回复 SelectResponse 状态 1（Communication Already Active），判定连接已被占用，停止自动重连",
+            "Peer replied SelectResponse status 1 (Communication Already Active); marking connection occupied and stopping auto-reconnect",
+            "상대가 SelectResponse 상태 1(Communication Already Active)을 반환해 연결이 사용 중인 것으로 판단하고 자동 재연결을 중지합니다"));
+        if (generation is not null)
+        {
+            try
+            {
+                generation.Cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            if (signal is not null)
+            {
+                try
+                {
+                    signal.Release();
+                }
+                catch (SemaphoreFullException)
+                {
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+            }
+        }
     }
 
     private async Task PumpAsync(ISecsGem gem, CancellationToken cancellation)
@@ -530,7 +1010,10 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
         {
             // 管线自己断了也不能把异常抛回 Task.Run：断开时 await receiveTask 只认 OperationCanceledException，
             // 别的异常会从 DisconnectAsync 冒到界面上，用户看到的是一句莫名其妙的错误。
-            Log?.EnqueueDetail($"接收管线异常结束：{exception.GetType().Name} {exception.Message}");
+            Log?.EnqueueDetail(Loc.T(
+                $"接收管线异常结束：{exception.GetType().Name} {exception.Message}",
+                $"Receive pipeline ended with an error: {exception.GetType().Name} {exception.Message}",
+                $"수신 파이프라인 비정상 종료: {exception.GetType().Name} {exception.Message}"));
         }
     }
 
@@ -594,7 +1077,8 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
 
         lock (_gate)
         {
-            if (_gem is null)
+            var gem = _generation?.Gem;
+            if (gem is null)
             {
                 return null;
             }
@@ -603,7 +1087,7 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
             // 说明丢的是自己的回复。对不上就是拒了别人的报文，只跟随，不动本端的等待。
             int? discarded = _inFlightSystemBytes == rejectedSystemBytes ? rejectedSystemBytes : null;
 
-            if (peerDeviceId == _gem.DeviceId)
+            if (peerDeviceId == gem.DeviceId)
             {
                 return discarded;
             }
@@ -613,18 +1097,26 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
                 if (!_followFailureLogged)
                 {
                     _followFailureLogged = true;
-                    Log?.EnqueueDetail(
-                        $"对端 DeviceId={peerDeviceId}，本端 {_gem.DeviceId}；当前 Secs4Net 版本不支持自动跟随，" +
-                        "请把连接参数里的 DeviceId 改成对端的值。");
+                    Log?.EnqueueDetail(Loc.T(
+                        $"对端 DeviceId={peerDeviceId}，本端 {gem.DeviceId}；当前 Secs4Net 版本不支持自动跟随，",
+                        $"Peer DeviceId={peerDeviceId}, local {gem.DeviceId}; this Secs4Net version cannot follow automatically. ",
+                        $"상대 DeviceId={peerDeviceId}, 로컬 {gem.DeviceId}; 이 Secs4Net 버전은 자동 추적을 지원하지 않습니다. ")
+                        + Loc.T(
+                        "请把连接参数里的 DeviceId 改成对端的值。",
+                        "Change DeviceId in the connection settings to the peer's value.",
+                        "연결 설정의 DeviceId를 상대 값으로 바꾸세요."));
                 }
 
                 return discarded;
             }
 
-            var configured = _gem.DeviceId;
-            PeerDeviceIdField.SetValue(_gem, peerDeviceId);
+            var configured = gem.DeviceId;
+            PeerDeviceIdField.SetValue(gem, peerDeviceId);
             Log?.EnqueueDetail(
-                $"对端 DeviceId={peerDeviceId}，本端原为 {configured}，已跟随对端；后续收发都用 {peerDeviceId}。");
+                Loc.T(
+                $"对端 DeviceId={peerDeviceId}，本端原为 {configured}，已跟随对端；后续收发都用 {peerDeviceId}。",
+                $"Peer DeviceId={peerDeviceId}, local was {configured}; now following the peer. Subsequent traffic uses {peerDeviceId}.",
+                $"상대 DeviceId={peerDeviceId}, 로컬은 {configured}이었으며 상대를 따릅니다. 이후 송수신은 {peerDeviceId}을(를) 사용합니다."));
             _session.ReportDeviceIdFollowed(peerDeviceId);
             return discarded;
         }
@@ -654,12 +1146,19 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
     /// </summary>
     internal void ReportLinkError(string message, Exception? exception, SecsMessage? secsMessage)
     {
+        if (message.Contains("Communication Already Active", StringComparison.Ordinal))
+        {
+            MarkOccupiedByPeerRejection();
+        }
+
         bool closing;
         bool peerLost;
+        bool retrying;
         lock (_gate)
         {
             closing = _closing;
             peerLost = Phase == LinkPhase.PeerLost;
+            retrying = Phase == LinkPhase.Retrying;
         }
 
         if (closing && IsSelfCancellation(message, exception))
@@ -667,12 +1166,23 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
             return;
         }
 
-        var prefix = closing ? "断开时" : peerLost ? "对方断开后" : "异常";
+        var prefix = closing
+            ? Loc.T("断开时", "Closing", "연결 해제 중")
+            : peerLost
+                ? Loc.T("对方断开后", "After peer closed", "상대 종료 후")
+                : retrying
+                    ? Loc.T("重连时", "Reconnecting", "재연결 중")
+                    : Loc.T("异常", "Error", "오류");
 
         Log?.EnqueueDetail(
             $"{prefix} {message}" +
             (secsMessage is null ? string.Empty : $" S{secsMessage.S}F{secsMessage.F}") +
-            (exception is null ? string.Empty : $"：{exception.GetType().Name} {exception.Message}"));
+            (exception is null
+                ? string.Empty
+                : Loc.T(
+                    $"：{exception.GetType().Name} {exception.Message}",
+                    $": {exception.GetType().Name} {exception.Message}",
+                    $": {exception.GetType().Name} {exception.Message}")));
     }
 
     /// <summary>取消异常的报文是固定英文，Secs4Net 有时只给字符串不给异常对象，两种都要认。</summary>
@@ -690,7 +1200,7 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
         {
         }
 
-        public void Warning(string msg) => link.Log?.EnqueueDetail($"警告 {msg}");
+        public void Warning(string msg) => link.Log?.EnqueueDetail(Loc.T($"警告 {msg}", $"Warning {msg}", $"경고 {msg}"));
 
         public void Error(string msg) => link.ReportLinkError(msg, null, null);
 

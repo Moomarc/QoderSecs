@@ -2,6 +2,7 @@
 using System.Windows.Threading;
 using QoderSecs.App.ViewModels;
 using QoderSecs.Core.Profiles;
+using QoderSecs.Core.Localization;
 
 namespace QoderSecs.App;
 
@@ -43,7 +44,7 @@ public partial class App : Application
             // 启动路上的异常没有别的出口：async void 里逃出去就是进程直接消失，
             // 用户只看到一个没有内容的崩溃框，所以这里把原因说出来再退。
             MessageBox.Show(
-                $"初始化失败（{exception.GetType().Name}）：{exception.Message}",
+                Loc.T($"初始化失败（{exception.GetType().Name}）：{exception.Message}", $"Initialization failed ({exception.GetType().Name}): {exception.Message}", $"초기화 실패({exception.GetType().Name}): {exception.Message}"),
                 "QoderSecs",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
@@ -55,7 +56,7 @@ public partial class App : Application
     private static void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
         MessageBox.Show(
-            $"出现未处理的异常，这一步操作已中止：{e.Exception.Message}",
+            Loc.T($"出现未处理的异常，这一步操作已中止：{e.Exception.Message}", $"Unhandled exception; this step was aborted: {e.Exception.Message}", $"처리되지 않은 예외가 발생해 이 작업이 중단되었습니다: {e.Exception.Message}"),
             "QoderSecs",
             MessageBoxButton.OK,
             MessageBoxImage.Error);

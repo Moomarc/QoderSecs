@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using QoderSecs.Core.Localization;
 
 namespace QoderSecs.Core.Connection;
 
@@ -121,21 +122,23 @@ public sealed class CommunicationRecord : INotifyPropertyChanged
 
     public string StatusText => _status switch
     {
-        RecordStatus.Sent => Direction == SecsDirection.Out ? "已发送" : "已收到",
-        RecordStatus.AwaitingSecondary => "等待回复",
-        RecordStatus.SecondaryReceived => "收到回复",
-        RecordStatus.TimedOut => "T3 超时",
-        RecordStatus.SendFailed => "发送失败",
-        RecordStatus.Received => "已收到",
-        RecordStatus.AwaitingReply => "待本端回复",
-        RecordStatus.Answered => "已自动回复",
-        RecordStatus.AutoReplySkipped => "未自动回复",
-        RecordStatus.PairedSecondary => "配对回复",
-        RecordStatus.LateSecondary => "迟到回复",
-        RecordStatus.OrphanSecondary => "无人等待的回复",
-        RecordStatus.LinkClosed => "连接已断开",
-        RecordStatus.WaitAbandoned => "已取消等待",
-        RecordStatus.ReplyDiscarded => "回复被丢弃",
+        RecordStatus.Sent => Direction == SecsDirection.Out
+            ? Loc.T("已发送", "Sent", "송신됨")
+            : Loc.T("已收到", "Received", "수신됨"),
+        RecordStatus.AwaitingSecondary => Loc.T("等待回复", "Waiting reply", "응답 대기"),
+        RecordStatus.SecondaryReceived => Loc.T("收到回复", "Reply received", "응답 수신"),
+        RecordStatus.TimedOut => Loc.T("T3 超时", "T3 timeout", "T3 타임아웃"),
+        RecordStatus.SendFailed => Loc.T("发送失败", "Send failed", "전송 실패"),
+        RecordStatus.Received => Loc.T("已收到", "Received", "수신됨"),
+        RecordStatus.AwaitingReply => Loc.T("待本端回复", "Reply pending", "회신 대기"),
+        RecordStatus.Answered => Loc.T("已自动回复", "Auto-replied", "자동 응답됨"),
+        RecordStatus.AutoReplySkipped => Loc.T("未自动回复", "No auto-reply", "자동 응답 없음"),
+        RecordStatus.PairedSecondary => Loc.T("配对回复", "Paired reply", "짝 응답"),
+        RecordStatus.LateSecondary => Loc.T("迟到回复", "Late reply", "지연 응답"),
+        RecordStatus.OrphanSecondary => Loc.T("无人等待的回复", "Unmatched reply", "대기 없는 응답"),
+        RecordStatus.LinkClosed => Loc.T("连接已断开", "Link closed", "연결 끊김"),
+        RecordStatus.WaitAbandoned => Loc.T("已取消等待", "Wait cancelled", "대기 취소"),
+        RecordStatus.ReplyDiscarded => Loc.T("回复被丢弃", "Reply dropped", "응답 폐기"),
         _ => _status.ToString()
     };
 
@@ -182,7 +185,9 @@ public sealed class CommunicationRecord : INotifyPropertyChanged
         ? Signature
         : $"{Signature} {_displayName}";
 
-    public string DirectionText => Direction == SecsDirection.Out ? "发出" : "收到";
+    public string DirectionText => Direction == SecsDirection.Out
+        ? Loc.T("发出", "Out", "송신")
+        : Loc.T("收到", "In", "수신");
 
     /// <summary>方向列的箭头：右＝发出，左＝收到。文字留给日志和行提示。</summary>
     public string DirectionGlyph => Direction == SecsDirection.Out ? "→" : "←";
@@ -195,7 +200,9 @@ public sealed class CommunicationRecord : INotifyPropertyChanged
 
     /// <summary>状态列留空的那几种，全词只能在这里看到。</summary>
     public string RowTooltip => $"{SystemBytesTooltip}  {StatusText}" +
-        (_hasInferredName ? "  名称按 SxFy 从本端消息库补全" : string.Empty);
+        (_hasInferredName
+            ? Loc.T("  名称按 SxFy 从本端消息库补全", "  Name inferred from local library by SxFy", "  로컬 라이브러리의 SxFy로 이름 보완")
+            : string.Empty);
 
     public string TimeText => Timestamp.ToLocalTime().ToString("HH:mm:ss.fff");
 
@@ -209,12 +216,17 @@ public sealed class CommunicationRecord : INotifyPropertyChanged
         {
             if (Sml is { } sml)
             {
-                return $"时间     {TimeText}{Environment.NewLine}{Environment.NewLine}{sml}";
+                return Loc.T($"时间     {TimeText}", $"Time     {TimeText}", $"시간     {TimeText}")
+                    + $"{Environment.NewLine}{Environment.NewLine}{sml}";
             }
 
-            var size = SmlSizeText.Length == 0 ? "写入中" : SmlSizeText;
-            return $"时间     {TimeText}{Environment.NewLine}{Environment.NewLine}" +
-                   $"SML 共 {size}，正文在 sml.log 里，双击这里展开。";
+            var size = SmlSizeText.Length == 0 ? Loc.T("写入中", "writing", "기록 중") : SmlSizeText;
+            return Loc.T($"时间     {TimeText}", $"Time     {TimeText}", $"시간     {TimeText}")
+                   + $"{Environment.NewLine}{Environment.NewLine}"
+                   + Loc.T(
+                       $"SML 共 {size}，正文在 sml.log 里，双击这里展开。",
+                       $"SML total {size}; body is in sml.log. Double-click here to expand.",
+                       $"SML 합계 {size}, 본문은 sml.log에 있습니다. 여기를 두 번 클릭하면 펼칩니다.");
         }
     }
 

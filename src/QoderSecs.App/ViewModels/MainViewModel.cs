@@ -16,6 +16,7 @@ using QoderSecs.App.Commands;
 using QoderSecs.Core.Connection;
 using QoderSecs.Core.Messages;
 using QoderSecs.Core.Profiles;
+using QoderSecs.Core.Localization;
 
 namespace QoderSecs.App.ViewModels;
 
@@ -36,6 +37,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>状态点的颜色。冻结过的画刷可以跨线程给绑定用，不用每次新建。</summary>
     private static readonly Brush OnlineBrush = Frozen("#16A34A");
     private static readonly Brush PeerLostBrush = Frozen("#DC2626");
+    private static readonly Brush OccupiedBrush = Frozen("#B45309");
     private static readonly Brush BusyBrush = Frozen("#D97706");
     private static readonly Brush OfflineBrush = Frozen("#9CA3AF");
 
@@ -118,7 +120,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private bool _linkTestEnabled;
     private int _linkTestIntervalSeconds;
     private bool _isConfigPanelOpen;
-    private string _statusMessage = "正在读取连接参数…";
+    private string _statusMessage = Loc.T("正在读取连接参数…", "Loading connection settings…", "연결 설정 불러오는 중…");
     private bool _statusIsError;
 
     public MainViewModel(ConnectionSettingsStore settingsStore)
@@ -171,6 +173,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ClearRecordFilterCommand = new RelayCommand(
             () => ClearRecordFilter(announce: true),
             () => IsRecordFilterActive);
+        ClearSearchCommand = new RelayCommand(
+            () => SearchText = string.Empty,
+            () => SearchText.Length > 0);
         _recordsView = new ListCollectionView(Records);
         RecordsView = _recordsView;
         _link.PhaseChanged += OnLinkPhaseChanged;
@@ -239,6 +244,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand ApplyRecordFilterCommand { get; }
 
     public RelayCommand ClearRecordFilterCommand { get; }
+
+    public RelayCommand ClearSearchCommand { get; }
 
     public IReadOnlyList<ItemTypeOption> ItemTypeOptions { get; } = ItemTypeOption.All;
 
@@ -352,9 +359,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     /// <summary>结构页签没树可显示时的提示语；有树时是空串，XAML 用它把提示隐藏掉。</summary>
     public string StructureHint => SelectedMessage is null
-        ? "选择或新建消息后编辑结构"
+        ? Loc.T("选择或新建消息后编辑结构", "Select or create a message to edit its structure", "메시지를 선택하거나 새로 만든 뒤 구조를 편집하세요")
         : StructureRootItems.Count == 0
-            ? "无消息体；用「+子项」添加根节点"
+            ? Loc.T("无消息体；用「+子项」添加根节点", "No message body; use '+Child' to add a root node", "메시지 본문 없음; '+하위 항목'으로 루트 노드를 추가하세요")
             : string.Empty;
 
     /// <summary>
@@ -373,7 +380,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
             return SmlConverter.TryToPreviewSml(SelectedMessage, SmlPreviewCharacterCap, out var sml, out var error)
                 ? sml
-                : $"无法生成 SML，发送已拦截：{error}";
+                : Loc.T($"无法生成 SML，发送已拦截：{error}", $"Cannot generate SML; send blocked: {error}", $"SML을 생성할 수 없어 전송을 막았습니다: {error}");
         }
     }
 
@@ -439,9 +446,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     /// <summary>通信记录面板空着时的提示语；有记录时是空串，XAML 靠它把提示隐藏掉。</summary>
     public string RecordsHint => Records.Count == 0
-        ? "尚无通信记录"
+        ? Loc.T("尚无通信记录", "No communication records yet", "통신 기록이 아직 없습니다")
         : IsRecordFilterActive && _visibleRecordCount == 0
-            ? $"没有 {ActiveRecordFilterText} 的记录"
+            ? Loc.T($"没有 {ActiveRecordFilterText} 的记录", $"No records for {ActiveRecordFilterText}", $"{ActiveRecordFilterText} 기록이 없습니다")
             : string.Empty;
 
     /// <summary>
@@ -452,18 +459,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     /// <summary>按钮悬浮提示：说清楚打开的是当前会话还是上一次的目录。</summary>
     public string LogFolderHint => LogFolderPath is not { } path
-        ? "还没有连接过，暂无日志目录"
+        ? Loc.T("还没有连接过，暂无日志目录", "Never connected; no log folder yet", "아직 연결한 적이 없어 로그 폴더가 없습니다")
         : _link.SessionDirectory is not null
-            ? $"打开当前会话的日志目录：{path}"
-            : $"打开上次会话的日志目录：{path}";
+            ? Loc.T($"打开当前会话的日志目录：{path}", $"Open log folder for current session: {path}", $"현재 세션 로그 폴더 열기: {path}")
+            : Loc.T($"打开上次会话的日志目录：{path}", $"Open log folder for previous session: {path}", $"이전 세션 로그 폴더 열기: {path}");
 
     /// <summary>
     /// 面板标题。超出条数上限被挤掉过老记录就要在这里说一句——
     /// 面板上只剩 5000 条而会话跑了两万条，不写清楚就是「记录凭空少了」，属于交互正确性。
     /// </summary>
     public string RecordsTitle => _link.Transcript.DiscardedRecords > 0
-        ? $"通信记录（已达 {_link.Transcript.RecordCap} 条上限，丢掉最早的 {_link.Transcript.DiscardedRecords} 条）"
-        : "通信记录";
+        ? Loc.T($"通信记录（已达 {_link.Transcript.RecordCap} 条上限，丢掉最早的 {_link.Transcript.DiscardedRecords} 条）", $"Records (limit {_link.Transcript.RecordCap} reached; dropped oldest {_link.Transcript.DiscardedRecords})", $"통신 기록(상한 {_link.Transcript.RecordCap}개 도달, 가장 오래된 {_link.Transcript.DiscardedRecords}개 폐기)")
+        : Loc.T("通信记录", "Records", "통신 기록");
 
     public LinkPhase Phase
     {
@@ -479,16 +486,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public string PhaseText => Phase.Text();
 
-    /// <summary>状态点：绿=已连接，红=对方断了，橙=正在连或重连，灰=没连。</summary>
+    /// <summary>状态点：绿=已连接，红=对方断了，棕=连接被占用，橙=正在连或重连，灰=没连。</summary>
     public Brush PhaseBrush => Phase switch
     {
         LinkPhase.Online => OnlineBrush,
         LinkPhase.PeerLost => PeerLostBrush,
+        LinkPhase.Occupied => OccupiedBrush,
         LinkPhase.Offline or LinkPhase.Disconnecting => OfflineBrush,
         _ => BusyBrush
     };
 
-    public string ConnectButtonText => Phase.IsLocked() ? "断开" : "连接";
+    public string ConnectButtonText => Phase.IsLocked()
+        ? Loc.T("断开", "Disconnect", "연결 끊기")
+        : Loc.T("连接", "Connect", "연결");
 
     /// <summary>断开时「连接」是顶栏唯一的主动作，用强调色；连上后这颗变成「断开」，退回描边。</summary>
     public bool ShowsConnectAccent => !Phase.IsLocked();
@@ -521,11 +531,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
 
             OnPropertyChanged();
-            RecordDetail = value is null ? "选中一条记录看详情" : value.DetailText;
+            RecordDetail = value is null ? Loc.T("选中一条记录看详情", "Select a record to view details", "기록을 선택하면 상세를 볼 수 있습니다") : value.DetailText;
         }
     }
 
-    private string _recordDetail = "选中一条记录看详情";
+    private string _recordDetail = Loc.T("选中一条记录看详情", "Select a record to view details", "기록을 선택하면 상세를 볼 수 있습니다");
     private bool _detailExpanded;
     private CancellationTokenSource? _detailLoad;
 
@@ -549,7 +559,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _detailLoad?.Cancel();
         _detailLoad = null;
 
-        var header = $"时间     {record.TimeText}{Environment.NewLine}{Environment.NewLine}";
+        var header = Loc.T($"时间     {record.TimeText}{Environment.NewLine}{Environment.NewLine}", $"Time     {record.TimeText}{Environment.NewLine}{Environment.NewLine}", $"시간     {record.TimeText}{Environment.NewLine}{Environment.NewLine}");
 
         if (_detailExpanded)
         {
@@ -560,19 +570,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         if (record.SmlSequence is not { } sequence || _link.Log is not { } log)
         {
-            RecordDetail = header + "这次会话的日志已经关闭，正文读不出来了。";
+            RecordDetail = header + Loc.T("这次会话的日志已经关闭，正文读不出来了。", "This session's log is closed; the body cannot be read.", "이 세션의 로그가 닫혀 본문을 읽을 수 없습니다.");
             return;
         }
 
         if (!log.TryGetSmlLocation(sequence, out var location))
         {
-            RecordDetail = header + "正文还在写盘，稍后再展开。";
+            RecordDetail = header + Loc.T("正文还在写盘，稍后再展开。", "Body is still being written; expand again shortly.", "본문을 아직 기록 중입니다. 잠시 후 다시 펼치세요.");
             return;
         }
 
         _detailExpanded = true;
         var cancellation = (_detailLoad = new CancellationTokenSource()).Token;
-        RecordDetail = header + "正在读取 sml.log…";
+        RecordDetail = header + Loc.T("正在读取 sml.log…", "Reading sml.log…", "sml.log 읽는 중…");
         try
         {
             // 只往界面里灌这么多：10MB 的 B 展开成 SML 有三十兆，TextBox 装不下也画不动。
@@ -596,8 +606,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (builder.Length >= DetailCharacterCap)
             {
                 RecordDetail = builder.Append(
-                    $"{Environment.NewLine}…… 这里只显示前 {DetailCharacterCap / 1024} KB，" +
-                    $"完整正文在 {log.SmlLogPath}").ToString();
+                    Loc.T($"{Environment.NewLine}…… 这里只显示前 {DetailCharacterCap / 1024} KB，", $"{Environment.NewLine}... showing only the first {DetailCharacterCap / 1024} KB; ", $"{Environment.NewLine}... 앞 {DetailCharacterCap / 1024} KB만 표시합니다. ") +
+                    Loc.T($"完整正文在 {log.SmlLogPath}", $"full body is in {log.SmlLogPath}", $"전체 본문은 {log.SmlLogPath}에 있습니다.")).ToString();
             }
         }
         catch (OperationCanceledException)
@@ -606,7 +616,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
         catch (IOException exception)
         {
-            RecordDetail = header + $"读 sml.log 失败：{exception.Message}";
+            RecordDetail = header + Loc.T($"读 sml.log 失败：{exception.Message}", $"Failed to read sml.log: {exception.Message}", $"sml.log 읽기 실패: {exception.Message}");
         }
     }
 
@@ -772,7 +782,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// 摘要必须报实际值，否则界面说的和线上跑的是两回事。
     /// </summary>
     private string DeviceIdInUseText => _link.EffectiveDeviceId is { } followed
-        ? $"{followed}(跟随)"
+        ? Loc.T($"{followed}(跟随)", $"{followed} (peer)", $"{followed}(상대)")
         : DeviceId.ToString();
 
     /// <summary>
@@ -780,7 +790,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// 两个数都看得到，也不悄悄改持久化配置。没跟随时不占地方。
     /// </summary>
     public string DeviceIdFollowNote => _link.EffectiveDeviceId is { } followed
-        ? $"实际在用 {followed}（已跟随对端）。上面填的 {DeviceId} 不变，下次连接仍按它起。"
+        ? Loc.T($"实际在用 {followed}（已跟随对端）。上面填的 {DeviceId} 不变，下次连接仍按它起。", $"Using {followed} (following peer). The {DeviceId} above is unchanged; next connect uses it again.", $"실제 사용 중 {followed}(상대 추적). 위에 입력한 {DeviceId}은(는) 바뀌지 않으며 다음 연결 때 다시 사용됩니다.")
         : string.Empty;
 
     public Visibility DeviceIdFollowNoteVisibility => _link.EffectiveDeviceId is null
@@ -817,13 +827,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// 各写一份就会有的报有的不报。
     /// </summary>
     public void ShowValueReplaced(string typeLabel, string source, int characterCount) =>
-        StatusMessage = $"已整段替换 {typeLabel} 节点的值（{source}，{characterCount:N0} 个字符）。";
+        StatusMessage = Loc.T($"已整段替换 {typeLabel} 节点的值（{source}，{characterCount:N0} 个字符）。", $"Replaced the whole {typeLabel} node value ({source}, {characterCount:N0} chars).", $"{typeLabel} 노드 값을 전체 교체했습니다({source}, {characterCount:N0}자).");
 
     /// <summary>
     /// 关窗口时程序要落盘再断开，这期间整窗是禁用的。
     /// 不写一句，用户看到的就是一秒钟的灰窗，和卡死分不出来。
     /// </summary>
-    public void ShowShutdownNotice() => StatusMessage = "正在保存日志并断开连接，稍等…";
+    public void ShowShutdownNotice() => StatusMessage = Loc.T("正在保存日志并断开连接，稍等…", "Saving logs and disconnecting…", "로그를 저장하고 연결을 끊는 중…");
 
     /// <summary>
     /// 失败要说清楚，而且不能被随后到来的连接状态变化冲掉——
@@ -839,10 +849,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public string LibraryHeader
     {
-        // 只报条数：左栏被右侧「文件 + 新消息」挤得只剩一条窄轨。
-        // 窗口拖到最窄（860 DIP）时标题只有约 64 DIP，「消息库 40 条」和带「·」的写法
-        // 都会被裁成「消息库 …」；这个写法实测 55 DIP，两种宽度下都能完整显示。
-        get => $"消息库 {_library.Messages.Count}";
+        // 只报条数：左栏被右侧「文件 + 新消息」挤得只剩一条窄轨，
+        // 这个写法最短，三种语言的按钮宽度下都能完整显示。
+        get => Loc.T($"消息库 {_library.Messages.Count}", $"Library {_library.Messages.Count}", $"메시지 {_library.Messages.Count}");
     }
 
     public string SearchText
@@ -853,6 +862,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _searchText, value))
             {
                 RefreshMessages();
+                ClearSearchCommand.RaiseCanExecuteChanged();
             }
         }
     }
@@ -870,6 +880,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _selectedMessage, value))
             {
                 OnPropertyChanged(nameof(HasSelectedMessage));
+                EditorTab = 0;
                 SyncMessageEditor();
                 RefreshStructure();
                 SendCommand.RaiseCanExecuteChanged();
@@ -967,13 +978,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// 标签只写字段名。带上「本条 S1F2 W」在中栏 3* 的宽度里会被截成「本条 S1F…」，
     /// 而 SxFy 和 W 就在旁边那几格，标签里再写一遍只是挤占下拉框的宽度。
     /// </summary>
-    public string AutoReplyFieldLabel => "自动回复";
+    public string AutoReplyFieldLabel => Loc.T("自动回复", "Auto-reply", "자동 응답");
 
     public bool HasMessages => Messages.Count > 0;
 
     public string EmptyHint => _library.Messages.Count == 0
-        ? "消息库为空\n用「文件」菜单导入 .sxml"
-        : "没有匹配的消息";
+        ? Loc.T("消息库为空\n用「文件」菜单导入 .sxml", "Library is empty\nImport .sxml from the File menu", "메시지 라이브러리가 비어 있음\n'파일' 메뉴에서 .sxml을 가져오세요")
+        : Loc.T("没有匹配的消息", "No matching messages", "일치하는 메시지가 없습니다");
 
     /// <summary>
     /// 读那份唯一的连接参数。文件不存在或内容不可用时退回默认值，原因写在状态栏里，
@@ -994,7 +1005,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
         else
         {
-            StatusMessage = "连接参数已就绪，点「连接」开始。";
+            StatusMessage = Loc.T("连接参数已就绪，点「连接」开始。", "Settings ready; click Connect to start.", "연결 설정 준비 완료. '연결'을 누르세요.");
         }
     }
 
@@ -1070,8 +1081,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             // 这句要在 Connect 之前写：SECS-I 打开串口是同步的，连上以后阶段事件会把
             // 「已连接」先写上去，事后再写「正在打开」就把它盖掉了。
             StatusMessage = profile.Transport == TransportKind.Secs1
-                ? $"正在打开串口 {profile.SerialPortName}（{profile.BaudRate}，{profile.DataBits} 位数据）。"
-                : $"正在连接 {profile.IpAddress}:{profile.Port}（{profile.Mode}）。";
+                ? Loc.T($"正在打开串口 {profile.SerialPortName}（{profile.BaudRate}，{profile.DataBits} 位数据）。", $"Opening serial port {profile.SerialPortName} ({profile.BaudRate}, {profile.DataBits} data bits).", $"시리얼 포트 {profile.SerialPortName} 여는 중({profile.BaudRate}, 데이터 비트 {profile.DataBits}).")
+                : Loc.T($"正在连接 {profile.IpAddress}:{profile.Port}（{profile.Mode}）。", $"Connecting to {profile.IpAddress}:{profile.Port} ({profile.Mode}).", $"{profile.IpAddress}:{profile.Port} 연결 중({profile.Mode}).");
 
             var connecting = Task.Run(() => _link.Connect(profile));
             _connectInFlight = connecting;
@@ -1113,7 +1124,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         finally
         {
             SetLinkBusy(false);
-            StatusMessage = "已断开。";
+            StatusMessage = Loc.T("已断开。", "Disconnected.", "연결이 끊겼습니다.");
         }
     }
 
@@ -1126,7 +1137,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
             // 刚报过错就别盖掉：连接状态胶囊自己会用颜色和文字说清楚现在是什么阶段，
             // 状态栏留着那句失败原因更有用，否则用户只看到一句无关的话，错在哪查不到。
-            if (_statusIsError)
+            if (_statusIsError && phase != LinkPhase.Occupied)
             {
                 return;
             }
@@ -1135,11 +1146,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             // Offline 不在这里说话：断开是命令发起的，那边已经写了「已断开。」，别盖掉。
             StatusMessage = phase switch
             {
-                LinkPhase.Online => $"已连接 {_link.Profile?.Label}。",
+                LinkPhase.Online => Loc.T($"已连接 {_link.Profile?.Label}。", $"Connected to {_link.Profile?.Label}.", $"{_link.Profile?.Label}에 연결되었습니다."),
                 LinkPhase.PeerLost when _link.Profile?.Transport == TransportKind.Secs1 =>
-                    "串口无数据：对端断开或端口拔出。点「断开」后再重连。",
-                LinkPhase.PeerLost => "对方已断开；本端仍在等待，可点「断开」后重连。",
-                LinkPhase.Retrying => "还没连上，正在按 T5 重试。",
+                    Loc.T("串口无数据：对端断开或端口拔出。点「断开」后再重连。", "No data on serial port: peer disconnected or cable unplugged. Click Disconnect, then reconnect.", "시리얼 데이터 없음: 상대 연결이 끊겼거나 포트가 빠졌습니다. '연결 끊기'를 누른 뒤 다시 연결하세요."),
+                LinkPhase.PeerLost => Loc.T("对方已断开；本端仍在等待，可点「断开」后重连。", "Peer disconnected; still waiting. Click Disconnect, then reconnect.", "상대 연결이 끊겼습니다. 계속 대기 중입니다. '연결 끊기' 후 다시 연결할 수 있습니다."),
+                LinkPhase.Retrying => Loc.T("还没连上，正在重连。", "Not connected yet; reconnecting.", "아직 연결되지 않았습니다. 재연결 중입니다."),
+                LinkPhase.Occupied => Loc.T("连接已被占用：对端可能已与另一台主机相连，自动重连已停止。请确认后点「断开」再重连。", "Connection is in use: the peer may be connected to another host. Auto-reconnect stopped; check, then click Disconnect and reconnect.", "연결이 사용 중입니다: 상대가 다른 호스트에 연결되어 있을 수 있어 자동 재연결을 중지했습니다. 확인 후 '연결 끊기'를 누르고 다시 연결하세요."),
                 _ => StatusMessage
             };
         });
@@ -1177,8 +1189,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         // 发送按键变灰就又被读成程序卡死，这句提示不能省。
         SetSendWaiting(true);
         StatusMessage = entry.WBit
-            ? $"等待 {entry.Signature} 回复（T3 {_t3Seconds} 秒），可取消。"
-            : $"正在发送 {entry.Signature}。";
+            ? Loc.T($"等待 {entry.Signature} 回复（T3 {_t3Seconds} 秒），可取消。", $"Waiting for {entry.Signature} reply (T3 {_t3Seconds}s); cancellable.", $"{entry.Signature} 응답 대기 중(T3 {_t3Seconds}초), 취소 가능.")
+            : Loc.T($"正在发送 {entry.Signature}。", $"Sending {entry.Signature}.", $"{entry.Signature} 전송 중.");
 
         try
         {
@@ -1216,7 +1228,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         // 返回 false 是回复正好到了，那一句话已经在路上，这里不抢着改写。
         if (_link.CancelPendingSend())
         {
-            StatusMessage = "已取消等待回复。";
+            StatusMessage = Loc.T("已取消等待回复。", "Reply wait cancelled.", "응답 대기를 취소했습니다.");
         }
     }
 
@@ -1302,7 +1314,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (!MessageLibrary.TryParseSignatureOrStream(text, out var stream, out var function))
         {
             RecordFilterHasError = true;
-            Fail("筛选写法不对，例如 S6 或 S6F11。");
+            Fail(Loc.T("筛选写法不对，例如 S6 或 S6F11。", "Invalid filter; try S6 or S6F11.", "필터 형식이 잘못되었습니다. 예: S6 또는 S6F11."));
             return;
         }
 
@@ -1318,8 +1330,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(RecordsHint));
         ClearRecordFilterCommand.RaiseCanExecuteChanged();
         StatusMessage = _visibleRecordCount == 0
-            ? $"筛选已开启：只看 {ActiveRecordFilterText}，当前没有匹配记录（共 {Records.Count} 条）。"
-            : $"筛选已开启：只看 {ActiveRecordFilterText}（共 {Records.Count} 条，显示 {_visibleRecordCount} 条）。";
+            ? Loc.T($"筛选已开启：只看 {ActiveRecordFilterText}，当前没有匹配记录（共 {Records.Count} 条）。", $"Filter on: {ActiveRecordFilterText} only, no matches ({Records.Count} total).", $"필터 켜짐: {ActiveRecordFilterText}만 표시, 일치 기록 없음(전체 {Records.Count}개).")
+            : Loc.T($"筛选已开启：只看 {ActiveRecordFilterText}（共 {Records.Count} 条，显示 {_visibleRecordCount} 条）。", $"Filter on: {ActiveRecordFilterText} only ({Records.Count} total, showing {_visibleRecordCount}).", $"필터 켜짐: {ActiveRecordFilterText}만 표시(전체 {Records.Count}개 중 {_visibleRecordCount}개).");
     }
 
     /// <summary>
@@ -1346,7 +1358,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ClearRecordFilterCommand.RaiseCanExecuteChanged();
         if (announce && wasActive)
         {
-            StatusMessage = $"已取消筛选，恢复显示 {Records.Count} 条记录。";
+            StatusMessage = Loc.T($"已取消筛选，恢复显示 {Records.Count} 条记录。", $"Filter cleared; showing all {Records.Count} records.", $"필터를 해제했습니다. 기록 {Records.Count}개를 모두 표시합니다.");
         }
     }
 
@@ -1358,24 +1370,24 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         if (LogFolderPath is not { } path)
         {
-            Fail("还没有会话日志。先连接一次再查看。");
+            Fail(Loc.T("还没有会话日志。先连接一次再查看。", "No session log yet. Connect once first.", "세션 로그가 없습니다. 먼저 한 번 연결하세요."));
             return;
         }
 
         if (!Directory.Exists(path))
         {
-            Fail($"日志目录不存在：{path}。可能已被清理。");
+            Fail(Loc.T($"日志目录不存在：{path}。可能已被清理。", $"Log folder not found: {path}. It may have been cleaned up.", $"로그 폴더가 없습니다: {path}. 정리되었을 수 있습니다."));
             return;
         }
 
         try
         {
             Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true });
-            StatusMessage = "已在资源管理器中打开日志目录。";
+            StatusMessage = Loc.T("已在资源管理器中打开日志目录。", "Opened the log folder in Explorer.", "리소스 관리자에서 로그 폴더를 열었습니다.");
         }
         catch (Exception exception) when (exception is Win32Exception or InvalidOperationException)
         {
-            Fail($"打不开日志目录：{exception.Message}");
+            Fail(Loc.T($"打不开日志目录：{exception.Message}", $"Cannot open log folder: {exception.Message}", $"로그 폴더를 열 수 없습니다: {exception.Message}"));
         }
     }
 
@@ -1433,7 +1445,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         new(execute, canExecute, OnCommandFailed);
 
     private void OnCommandFailed(Exception exception) =>
-        Fail($"操作失败（{exception.GetType().Name}）：{exception.Message}");
+        Fail(Loc.T($"操作失败（{exception.GetType().Name}）：{exception.Message}", $"Operation failed ({exception.GetType().Name}): {exception.Message}", $"작업 실패({exception.GetType().Name}): {exception.Message}"));
 
     private void SetLinkBusy(bool value)
     {
@@ -1461,8 +1473,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         var dialog = new OpenFileDialog
         {
-            Title = "导入消息库",
-            Filter = "SecsExpress 消息库 (*.sxml)|*.sxml|所有文件 (*.*)|*.*",
+            Title = Loc.T("导入消息库", "Import library", "메시지 라이브러리 가져오기"),
+            Filter = Loc.T("SecsExpress 消息库 (*.sxml)|*.sxml|所有文件 (*.*)|*.*", "SecsExpress library (*.sxml)|*.sxml|All files (*.*)|*.*", "SecsExpress 라이브러리 (*.sxml)|*.sxml|모든 파일 (*.*)|*.*"),
             CheckFileExists = true
         };
 
@@ -1506,14 +1518,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             RefreshEntryTree();
             var entriesNote = library.DataEntries.Count == 0
                 ? string.Empty
-                : $"、{library.DataEntries.Count} 个字典条目";
-            StatusMessage = $"已导入 {library.Messages.Count} 条消息{entriesNote}：{Path.GetFileName(path)}{note}";
+                : Loc.T($"、{library.DataEntries.Count} 个字典条目", $", {library.DataEntries.Count} dictionary entries", $", 사전 항목 {library.DataEntries.Count}개");
+            StatusMessage = Loc.T($"已导入 {library.Messages.Count} 条消息{entriesNote}：{Path.GetFileName(path)}{note}", $"Imported {library.Messages.Count} messages{entriesNote}: {Path.GetFileName(path)}{note}", $"메시지 {library.Messages.Count}개{entriesNote} 가져옴: {Path.GetFileName(path)}{note}");
             return true;
         }
         catch (Exception exception) when (
             exception is IOException or UnauthorizedAccessException or XmlException or FormatException)
         {
-            Fail($"导入失败：{exception.Message}");
+            Fail(Loc.T($"导入失败：{exception.Message}", $"Import failed: {exception.Message}", $"가져오기 실패: {exception.Message}"));
             return false;
         }
     }
@@ -1528,7 +1540,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var fileName = Path.GetFileName(path);
         if (!LibraryFile.HasLibraryExtension(path))
         {
-            Fail($"拖入的不是 .sxml 或 .xml 文件：{fileName}");
+            Fail(Loc.T($"拖入的不是 .sxml 或 .xml 文件：{fileName}", $"Dropped file is not .sxml or .xml: {fileName}", $"끌어다 놓은 파일이 .sxml 또는 .xml이 아닙니다: {fileName}"));
             return;
         }
 
@@ -1537,30 +1549,30 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             // 拖放比点菜单容易误触，所以这一路加确认；默认焦点落在「否」，和清空、删除同一防线口径。
             var answer = MessageBox.Show(
-                $"消息库里有 {count} 条消息，导入 {fileName} 会全部替换。{Environment.NewLine}没有导出过的改动会丢失。",
-                "替换消息库",
+                Loc.T($"消息库里有 {count} 条消息，导入 {fileName} 会全部替换。{Environment.NewLine}没有导出过的改动会丢失。", $"The library has {count} messages; importing {fileName} replaces all of them.{Environment.NewLine}Unexported changes will be lost.", $"라이브러리에 메시지가 {count}개 있습니다. {fileName}을(를) 가져오면 모두 바뀝니다.{Environment.NewLine}내보내지 않은 변경 사항은 사라집니다."),
+                Loc.T("替换消息库", "Replace library", "라이브러리 바꾸기"),
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Warning,
                 MessageBoxResult.No);
             if (answer != MessageBoxResult.Yes)
             {
-                StatusMessage = "已取消，消息库不变。";
+                StatusMessage = Loc.T("已取消，消息库不变。", "Cancelled; library unchanged.", "취소했습니다. 라이브러리는 그대로입니다.");
                 return;
             }
         }
 
-        await ImportFromPathAsync(path, droppedCount > 1 ? $"（拖入 {droppedCount} 个文件，只用了第一个）" : null);
+        await ImportFromPathAsync(path, droppedCount > 1 ? Loc.T($"（拖入 {droppedCount} 个文件，只用了第一个）", $" (dropped {droppedCount} files; used only the first)", $"(파일 {droppedCount}개를 끌어다 놓았지만 첫 번째만 사용)") : null);
     }
 
     private async Task ExportLibraryAsync()
     {
         var dialog = new SaveFileDialog
         {
-            Title = "导出消息库",
-            Filter = "SecsExpress 消息库 (*.sxml)|*.sxml",
+            Title = Loc.T("导出消息库", "Export library", "메시지 라이브러리 내보내기"),
+            Filter = Loc.T("SecsExpress 消息库 (*.sxml)|*.sxml", "SecsExpress library (*.sxml)|*.sxml", "SecsExpress 라이브러리 (*.sxml)|*.sxml"),
             DefaultExt = ".sxml",
             AddExtension = true,
-            FileName = _libraryPath.Length == 0 ? "消息库.sxml" : Path.GetFileName(_libraryPath)
+            FileName = _libraryPath.Length == 0 ? Loc.T("消息库.sxml", "library.sxml", "라이브러리.sxml") : Path.GetFileName(_libraryPath)
         };
         if (dialog.ShowDialog() != true)
         {
@@ -1572,11 +1584,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             await LibraryFile.SaveAsync(_library, dialog.FileName);
             _libraryPath = dialog.FileName;
             OnPropertyChanged(nameof(LibraryHeader));
-            StatusMessage = $"已导出 {_library.Messages.Count} 条消息到 {dialog.FileName}";
+            StatusMessage = Loc.T($"已导出 {_library.Messages.Count} 条消息到 {dialog.FileName}", $"Exported {_library.Messages.Count} messages to {dialog.FileName}", $"메시지 {_library.Messages.Count}개를 {dialog.FileName}에 내보냈습니다");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            Fail($"导出失败：{exception.Message}");
+            Fail(Loc.T($"导出失败：{exception.Message}", $"Export failed: {exception.Message}", $"내보내기 실패: {exception.Message}"));
         }
     }
 
@@ -1587,26 +1599,26 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var parts = new List<string>();
         if (_library.Messages.Count > 0)
         {
-            parts.Add($"{_library.Messages.Count} 条消息");
+            parts.Add(Loc.T($"{_library.Messages.Count} 条消息", $"{_library.Messages.Count} messages", $"메시지 {_library.Messages.Count}개"));
         }
 
         if (_library.DataEntries.Count > 0)
         {
-            parts.Add($"{_library.DataEntries.Count} 个字典条目");
+            parts.Add(Loc.T($"{_library.DataEntries.Count} 个字典条目", $"{_library.DataEntries.Count} dictionary entries", $"사전 항목 {_library.DataEntries.Count}개"));
         }
 
         if (parts.Count == 0)
         {
-            StatusMessage = "消息库已经是空的。";
+            StatusMessage = Loc.T("消息库已经是空的。", "The library is already empty.", "메시지 라이브러리가 이미 비어 있습니다.");
             return;
         }
 
-        var summary = string.Join("、", parts);
+        var summary = string.Join(Loc.T("、", ", ", ", "), parts);
 
         // 防误触：默认焦点落在「否」上，回车不会直接清空。
         var answer = MessageBox.Show(
-            $"确定要清空消息库里的 {summary} 吗？没有导出过的改动会全部丢失。",
-            "清空消息库",
+            Loc.T($"确定要清空消息库里的 {summary} 吗？没有导出过的改动会全部丢失。", $"Clear {summary} from the library? Unexported changes will be lost.", $"라이브러리에서 {summary}을(를) 비울까요? 내보내지 않은 변경 사항은 사라집니다."),
+            Loc.T("清空消息库", "Clear library", "라이브러리 비우기"),
             MessageBoxButton.YesNo,
             MessageBoxImage.Warning,
             MessageBoxResult.No);
@@ -1621,7 +1633,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         RefreshMessages();
         RefreshDataEntries();
         RefreshEntryTree();
-        StatusMessage = $"已清空消息库（原有 {summary}）。";
+        StatusMessage = Loc.T($"已清空消息库（原有 {summary}）。", $"Library cleared (had {summary}).", $"라이브러리를 비웠습니다(기존 {summary}).");
     }
 
     /// <summary>
@@ -1635,10 +1647,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         if (!report.HasIssues)
         {
-            StatusMessage = $"自动回复检查：{count} 条消息，未发现问题。";
+            StatusMessage = Loc.T($"自动回复检查：{count} 条消息，未发现问题。", $"Auto-reply check: {count} messages, no issues.", $"자동 응답 검사: 메시지 {count}개, 문제 없음.");
             MessageBox.Show(
-                $"检查了 {count} 条消息，自动回复配置一致。",
-                "自动回复检查",
+                Loc.T($"检查了 {count} 条消息，自动回复配置一致。", $"Checked {count} messages; auto-reply settings are consistent.", $"메시지 {count}개를 검사했습니다. 자동 응답 설정이 일관됩니다."),
+                Loc.T("自动回复检查", "Auto-reply check", "자동 응답 검사"),
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
             return;
@@ -1646,24 +1658,29 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         var lines = new List<string>
         {
-            $"检查了 {count} 条消息，发现 {report.Issues.Count} 处问题"
-            + $"（错误 {report.ErrorCount}、警告 {report.WarningCount}）。",
+            Loc.T($"检查了 {count} 条消息，发现 {report.Issues.Count} 处问题", $"Checked {count} messages; found {report.Issues.Count} issue(s) ", $"메시지 {count}개 검사 결과 문제 {report.Issues.Count}건 ")
+            + Loc.T($"（错误 {report.ErrorCount}、警告 {report.WarningCount}）。", $"({report.ErrorCount} errors, {report.WarningCount} warnings).", $"(오류 {report.ErrorCount}, 경고 {report.WarningCount})."),
             string.Empty
         };
         lines.AddRange(report.Issues.Select(issue =>
-            $"[{SeverityLabel(issue.Severity)}] {MessageLabel(issue.Message)}：{issue.Text}"));
+            Loc.T(
+                $"[{SeverityLabel(issue.Severity)}] {MessageLabel(issue.Message)}：{issue.Text}",
+                $"[{SeverityLabel(issue.Severity)}] {MessageLabel(issue.Message)}: {issue.Text}",
+                $"[{SeverityLabel(issue.Severity)}] {MessageLabel(issue.Message)}: {issue.Text}")));
 
-        StatusMessage = $"自动回复检查：{count} 条消息，发现 {report.Issues.Count} 处问题"
-            + $"（错误 {report.ErrorCount}、警告 {report.WarningCount}）。";
+        StatusMessage = Loc.T($"自动回复检查：{count} 条消息，发现 {report.Issues.Count} 处问题", $"Auto-reply check: {count} messages, {report.Issues.Count} issue(s) ", $"자동 응답 검사: 메시지 {count}개, 문제 {report.Issues.Count}건 ")
+            + Loc.T($"（错误 {report.ErrorCount}、警告 {report.WarningCount}）。", $"({report.ErrorCount} errors, {report.WarningCount} warnings).", $"(오류 {report.ErrorCount}, 경고 {report.WarningCount}).");
         MessageBox.Show(
             string.Join(Environment.NewLine, lines),
-            "自动回复检查",
+            Loc.T("自动回复检查", "Auto-reply check", "자동 응답 검사"),
             MessageBoxButton.OK,
             MessageBoxImage.Warning);
     }
 
     private static string SeverityLabel(AutoReplyIssueSeverity severity) =>
-        severity == AutoReplyIssueSeverity.Error ? "错误" : "警告";
+        severity == AutoReplyIssueSeverity.Error
+            ? Loc.T("错误", "Error", "오류")
+            : Loc.T("警告", "Warning", "경고");
 
     private static string MessageLabel(MessageEntry entry) =>
         entry.Name.Length == 0 ? entry.Signature : $"{entry.Signature} · {entry.Name}";
@@ -1680,11 +1697,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(SearchText));
             RefreshMessages();
             SelectedMessage = Messages.FirstOrDefault(message => message.Index == entry.Index);
-            StatusMessage = $"已新建 {entry.Signature}「{entry.Name}」。";
+            StatusMessage = Loc.T($"已新建 {entry.Signature}「{entry.Name}」。", $"Created {entry.Signature} '{entry.Name}'.", $"새로 만듦: {entry.Signature} '{entry.Name}'.");
         }
         catch (Exception exception) when (exception is FormatException or ArgumentOutOfRangeException or ArgumentException)
         {
-            Fail($"新建消息失败：{exception.Message}");
+            Fail(Loc.T($"新建消息失败：{exception.Message}", $"New message failed: {exception.Message}", $"새 메시지 만들기 실패: {exception.Message}"));
         }
     }
 
@@ -1711,7 +1728,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
         catch (Exception exception) when (exception is ArgumentException or FormatException)
         {
-            Fail($"复制失败：{exception.Message}");
+            Fail(Loc.T($"复制失败：{exception.Message}", $"Duplicate failed: {exception.Message}", $"복제 실패: {exception.Message}"));
             return;
         }
 
@@ -1719,7 +1736,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         // 副本的名字就地可改，选中留在原条就等于让用户自己去列表里找那一行。
         RefreshMessages();
         SelectedMessage = Messages.FirstOrDefault(message => message.Index == copy.Index);
-        StatusMessage = $"已复制为 {copy.Name}。";
+        StatusMessage = Loc.T($"已复制为 {copy.Name}。", $"Duplicated as {copy.Name}.", $"{copy.Name}(으)로 복제했습니다.");
     }
 
     /// <summary>
@@ -1736,22 +1753,27 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var label = entry.Name.Length == 0 ? entry.Signature : $"{entry.Name}（{entry.Signature}）";
+        var label = entry.Name.Length == 0
+            ? entry.Signature
+            : Loc.T(
+                $"{entry.Name}（{entry.Signature}）",
+                $"{entry.Name} ({entry.Signature})",
+                $"{entry.Name} ({entry.Signature})");
 
         // 数指向它的自动回复改用 Core 那一条口径（和 FindTarget 取目标是同一比法），
         // 界面不自己数第二遍：数法不一致的话提醒说没有、实际已经断了。
         // 空名字的消息不可能被指向，Core 那边空目标直接给空列表。
         var brokenReferences = AutoReplyResolver.FindReferrers(_library, entry.Name, entry);
 
-        var lines = new List<string> { $"确定删除 {label}？不可恢复。" };
+        var lines = new List<string> { Loc.T($"确定删除 {label}？不可恢复。", $"Delete {label}? This cannot be undone.", $"{label}을(를) 삭제할까요? 되돌릴 수 없습니다.") };
         if (brokenReferences.Count > 0)
         {
-            lines.Add($"{brokenReferences.Count} 条自动回复指向它，删完之后这些引用会被置空。");
+            lines.Add(Loc.T($"{brokenReferences.Count} 条自动回复指向它，删完之后这些引用会被置空。", $"{brokenReferences.Count} auto-reply target(s) point to it; those references will be cleared after deletion.", $"자동 응답 {brokenReferences.Count}개가 이를 가리키고 있으며, 삭제 후 해당 참조는 비워집니다."));
         }
 
         var answer = MessageBox.Show(
             string.Join(Environment.NewLine, lines),
-            "删除消息",
+            Loc.T("删除消息", "Delete message", "메시지 삭제"),
             MessageBoxButton.YesNo,
             MessageBoxImage.Warning,
             MessageBoxResult.No);
@@ -1766,7 +1788,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
         catch (Exception exception) when (exception is ArgumentException or FormatException)
         {
-            Fail($"删除失败：{exception.Message}");
+            Fail(Loc.T($"删除失败：{exception.Message}", $"Delete failed: {exception.Message}", $"삭제 실패: {exception.Message}"));
             return;
         }
 
@@ -1774,8 +1796,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         // RefreshMessages 按 Index 找回选中，效果就是选中往下走一格；删的是最后一条时选中变空。
         RefreshMessages();
         StatusMessage = brokenReferences.Count == 0
-            ? $"已删除 {label}。"
-            : $"已删除 {label}，{brokenReferences.Count} 条自动回复已置空。";
+            ? Loc.T($"已删除 {label}。", $"Deleted {label}.", $"{label}을(를) 삭제했습니다.")
+            : Loc.T($"已删除 {label}，{brokenReferences.Count} 条自动回复已置空。", $"Deleted {label}; cleared {brokenReferences.Count} auto-reply reference(s).", $"{label}을(를) 삭제하고 자동 응답 {brokenReferences.Count}개의 참조를 비웠습니다.");
     }
 
     /// <summary>
@@ -1847,7 +1869,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var added = StructureEditor.AddChild(parent, type);
         if (added is null)
         {
-            Fail(isRoot ? "这条消息已经有消息体了。" : "这个位置不能加子项。");
+            Fail(isRoot ? Loc.T("这条消息已经有消息体了。", "This message already has a body.", "이 메시지에는 이미 본문이 있습니다.") : Loc.T("这个位置不能加子项。", "Cannot add a child here.", "이 위치에는 하위 항목을 추가할 수 없습니다."));
             return;
         }
 
@@ -1860,8 +1882,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         OnNodeSelected(addedNode);
         StatusMessage = isRoot
-            ? $"已添加根节点 {SecsItemTypes.ElementName(type)}。"
-            : $"已添加子项 {SecsItemTypes.ElementName(type)}。";
+            ? Loc.T($"已添加根节点 {SecsItemTypes.ElementName(type)}。", $"Added root node {SecsItemTypes.ElementName(type)}.", $"루트 노드 {SecsItemTypes.ElementName(type)}을(를) 추가했습니다.")
+            : Loc.T($"已添加子项 {SecsItemTypes.ElementName(type)}。", $"Added child {SecsItemTypes.ElementName(type)}.", $"하위 항목 {SecsItemTypes.ElementName(type)}을(를) 추가했습니다.");
     }
 
     private void AddSibling(SecsItemType type)
@@ -1882,7 +1904,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var added = StructureEditor.AddSibling(node.Element, type);
         if (added is null)
         {
-            Fail("这个位置不能加同级。");
+            Fail(Loc.T("这个位置不能加同级。", "Cannot add a sibling here.", "이 위치에는 같은 레벨 항목을 추가할 수 없습니다."));
             return;
         }
 
@@ -1894,7 +1916,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
 
         OnNodeSelected(addedNode);
-        StatusMessage = $"已添加同级 {SecsItemTypes.ElementName(type)}。";
+        StatusMessage = Loc.T($"已添加同级 {SecsItemTypes.ElementName(type)}。", $"Added sibling {SecsItemTypes.ElementName(type)}.", $"같은 레벨 항목 {SecsItemTypes.ElementName(type)}을(를) 추가했습니다.");
     }
 
     private void DeleteNode()
@@ -1918,7 +1940,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var parentElement = node.Element.Parent;
         if (!StructureEditor.Delete(node.Element))
         {
-            Fail("这个节点删不掉。");
+            Fail(Loc.T("这个节点删不掉。", "This node cannot be deleted.", "이 노드는 삭제할 수 없습니다."));
             return;
         }
 
@@ -1936,7 +1958,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             OnNodeSelected(parentNode);
         }
 
-        StatusMessage = $"已删除 {node.TypeLabel} 节点。";
+        StatusMessage = Loc.T($"已删除 {node.TypeLabel} 节点。", $"Deleted {node.TypeLabel} node.", $"{node.TypeLabel} 노드를 삭제했습니다.");
     }
 
     private void CopyNode()
@@ -1948,7 +1970,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
 
         _structureClipboard = StructureEditor.CloneSubtree(node.Element);
-        StatusMessage = $"已复制 {node.TypeLabel} 节点。";
+        StatusMessage = Loc.T($"已复制 {node.TypeLabel} 节点。", $"Copied {node.TypeLabel} node.", $"{node.TypeLabel} 노드를 복사했습니다.");
         RaiseTreeCommandCanExecute();
     }
 
@@ -1983,7 +2005,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var placement = StructureEditor.PlacementOf(target);
         if (placement == PastePlacement.Nowhere)
         {
-            Fail("这个位置不能粘贴：它既不收子项，也没有同级位置。");
+            Fail(Loc.T("这个位置不能粘贴：它既不收子项，也没有同级位置。", "Cannot paste here: it accepts neither children nor siblings.", "여기에 붙여넣을 수 없습니다. 하위 항목도, 같은 레벨 위치도 받지 않습니다."));
             return;
         }
 
@@ -1992,7 +2014,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var pasted = StructureEditor.PasteInto(StructureEditor.CloneSubtree(source), target);
         if (pasted is null)
         {
-            Fail("这个位置不能粘贴。");
+            Fail(Loc.T("这个位置不能粘贴。", "Cannot paste here.", "여기에 붙여넣을 수 없습니다."));
             return;
         }
 
@@ -2007,9 +2029,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         StatusMessage = placement switch
         {
             PastePlacement.AsChild when target.Name.LocalName == "Structure"
-                => $"已粘贴为这条消息的根节点 {pasted.Name.LocalName}。",
-            PastePlacement.AsChild => $"已粘贴为子项 {pasted.Name.LocalName}。",
-            _ => $"已粘贴为同级 {pasted.Name.LocalName}。"
+                => Loc.T($"已粘贴为这条消息的根节点 {pasted.Name.LocalName}。", $"Pasted as this message's root node {pasted.Name.LocalName}.", $"이 메시지의 루트 노드 {pasted.Name.LocalName}(으)로 붙여넣었습니다."),
+            PastePlacement.AsChild => Loc.T($"已粘贴为子项 {pasted.Name.LocalName}。", $"Pasted as child {pasted.Name.LocalName}.", $"하위 항목 {pasted.Name.LocalName}(으)로 붙여넣었습니다."),
+            _ => Loc.T($"已粘贴为同级 {pasted.Name.LocalName}。", $"Pasted as sibling {pasted.Name.LocalName}.", $"같은 레벨 항목 {pasted.Name.LocalName}(으)로 붙여넣었습니다.")
         };
     }
 
@@ -2051,7 +2073,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var copy = StructureEditor.CopyForDrop(dragged.Element, target.Element, zone);
         if (copy is null)
         {
-            Fail("这个位置不收：复制一份也插不进去。");
+            Fail(Loc.T("这个位置不收：复制一份也插不进去。", "Not accepted here: even a copy cannot be inserted.", "이 위치는 받지 않습니다. 복사본도 넣을 수 없습니다."));
             return;
         }
 
@@ -2060,10 +2082,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         StatusMessage = placement switch
         {
             PastePlacement.AsChild =>
-                $"已把 {dragged.TypeLabel} 复制一份放进 {target.TypeLabel} 里，原来那一条没动。",
+                Loc.T($"已把 {dragged.TypeLabel} 复制一份放进 {target.TypeLabel} 里，原来那一条没动。", $"Copied {dragged.TypeLabel} into {target.TypeLabel}; the original is unchanged.", $"{dragged.TypeLabel}을(를) {target.TypeLabel} 안에 복사해 넣었습니다. 원본은 그대로입니다."),
             PastePlacement.AsSiblingBefore =>
-                $"已把 {dragged.TypeLabel} 复制一份插到 {target.TypeLabel} 前面，原来那一条没动。",
-            _ => $"已把 {dragged.TypeLabel} 复制一份排到 {target.TypeLabel} 后面，原来那一条没动。"
+                Loc.T($"已把 {dragged.TypeLabel} 复制一份插到 {target.TypeLabel} 前面，原来那一条没动。", $"Copied {dragged.TypeLabel} before {target.TypeLabel}; the original is unchanged.", $"{dragged.TypeLabel}을(를) {target.TypeLabel} 앞에 복사해 넣었습니다. 원본은 그대로입니다."),
+            _ => Loc.T($"已把 {dragged.TypeLabel} 复制一份排到 {target.TypeLabel} 后面，原来那一条没动。", $"Copied {dragged.TypeLabel} after {target.TypeLabel}; the original is unchanged.", $"{dragged.TypeLabel}을(를) {target.TypeLabel} 뒤에 복사해 넣었습니다. 원본은 그대로입니다.")
         };
     }
 
@@ -2083,9 +2105,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         SelectDropped(FindNode(dragged.Element));
         StatusMessage = placement switch
         {
-            PastePlacement.AsChild => $"已把 {dragged.TypeLabel} 放进 {target.TypeLabel} 里。",
-            PastePlacement.AsSiblingBefore => $"已把 {dragged.TypeLabel} 移到 {target.TypeLabel} 前面。",
-            _ => $"已把 {dragged.TypeLabel} 移到 {target.TypeLabel} 后面。"
+            PastePlacement.AsChild => Loc.T($"已把 {dragged.TypeLabel} 放进 {target.TypeLabel} 里。", $"Moved {dragged.TypeLabel} into {target.TypeLabel}.", $"{dragged.TypeLabel}을(를) {target.TypeLabel} 안으로 옮겼습니다."),
+            PastePlacement.AsSiblingBefore => Loc.T($"已把 {dragged.TypeLabel} 移到 {target.TypeLabel} 前面。", $"Moved {dragged.TypeLabel} before {target.TypeLabel}.", $"{dragged.TypeLabel}을(를) {target.TypeLabel} 앞으로 옮겼습니다."),
+            _ => Loc.T($"已把 {dragged.TypeLabel} 移到 {target.TypeLabel} 后面。", $"Moved {dragged.TypeLabel} after {target.TypeLabel}.", $"{dragged.TypeLabel}을(를) {target.TypeLabel} 뒤로 옮겼습니다.")
         };
     }
 
@@ -2109,35 +2131,35 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         if (!StructureEditor.CanMove(dragged))
         {
-            return "这个节点不能拖：根元素只收东西，值和 Maps 不是能搬的元素。";
+            return Loc.T("这个节点不能拖：根元素只收东西，值和 Maps 不是能搬的元素。", "This node cannot be dragged: the root only receives items; values and Maps cannot be moved.", "이 노드는 끌 수 없습니다. 루트 요소는 항목만 받고, 값과 Maps는 옮길 수 없습니다.");
         }
 
         if (ReferenceEquals(dragged, target))
         {
-            return "不能放在自己身上。";
+            return Loc.T("不能放在自己身上。", "Cannot drop a node onto itself.", "자기 자신 위에는 놓을 수 없습니다.");
         }
 
         for (var parent = target.Parent; parent is not null; parent = parent.Parent)
         {
             if (ReferenceEquals(parent, dragged))
             {
-                return "不能把它放进自己的子树里。";
+                return Loc.T("不能把它放进自己的子树里。", "Cannot drop a node inside its own subtree.", "자기 하위 트리 안에는 넣을 수 없습니다.");
             }
         }
 
         if (SecsSections.Of(dragged) != SecsSections.Of(target))
         {
-            return "消息结构和数据字典之间不能拖，用右键的复制和粘贴。";
+            return Loc.T("消息结构和数据字典之间不能拖，用右键的复制和粘贴。", "Cannot drag between message structure and data dictionary; use right-click Copy and Paste.", "메시지 구조와 데이터 사전 사이에는 끌 수 없습니다. 마우스 오른쪽 메뉴의 복사/붙여넣기를 사용하세요.");
         }
 
         if (zone != DropZone.Middle && !StructureEditor.CanAddSibling(target))
         {
             return zone == DropZone.Top
-                ? "它上面没有同级位置：根元素不能再加兄弟。"
-                : "它下面没有同级位置：根元素不能再加兄弟。";
+                ? Loc.T("它上面没有同级位置：根元素不能再加兄弟。", "No sibling position above: the root cannot have siblings.", "위에 같은 레벨 위치가 없습니다. 루트 요소에는 형제를 추가할 수 없습니다.")
+                : Loc.T("它下面没有同级位置：根元素不能再加兄弟。", "No sibling position below: the root cannot have siblings.", "아래에 같은 레벨 위치가 없습니다. 루트 요소에는 형제를 추가할 수 없습니다.");
         }
 
-        return "这个位置不收：它既不能当父项，也没有同级位置。";
+        return Loc.T("这个位置不收：它既不能当父项，也没有同级位置。", "Not accepted here: it can be neither a parent nor a sibling position.", "이 위치는 받지 않습니다. 부모 항목도, 같은 레벨 위치도 될 수 없습니다.");
     }
 
     /// <summary>
@@ -2154,14 +2176,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         if (!SmlParser.TryParse(PasteSmlText, out var parsed, out var error) || parsed is null)
         {
-            Fail($"SML 解析失败：{error}");
+            Fail(Loc.T($"SML 解析失败：{error}", $"SML parse failed: {error}", $"SML 해석 실패: {error}"));
             return;
         }
 
         var updated = _library.ApplySml(entry, parsed);
         PasteSmlText = string.Empty;
         RefreshMessages();
-        StatusMessage = $"已用粘贴的 SML 覆盖 {updated.Signature} 的消息头和结构。";
+        StatusMessage = Loc.T($"已用粘贴的 SML 覆盖 {updated.Signature} 的消息头和结构。", $"Replaced the header and structure of {updated.Signature} with the pasted SML.", $"붙여넣은 SML로 {updated.Signature}의 헤더와 구조를 덮어썼습니다.");
     }
 
     /// <summary>
@@ -2218,8 +2240,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (node.CommitName() is { } trimmed)
         {
             StatusMessage = trimmed.Length == 0
-                ? "名字只剩空格，已清空。"
-                : $"已去掉名字首尾的空格，存为「{trimmed}」。";
+                ? Loc.T("名字只剩空格，已清空。", "Name was only spaces; cleared.", "이름이 공백뿐이라 비웠습니다.")
+                : Loc.T($"已去掉名字首尾的空格，存为「{trimmed}」。", $"Trimmed surrounding spaces; saved as '{trimmed}'.", $"이름 앞뒤 공백을 제거해 '{trimmed}'(으)로 저장했습니다.");
         }
     }
 
@@ -2369,13 +2391,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             var cleared = AutoReplyResolver.FindReferrers(_library, oldName);
             var updated = _library.SetName(entry, name);
             RefreshAfterMessageEdit(updated.Index);
-            StatusMessage = $"已把 {updated.Signature} 的名称改成「{updated.Name}」。{ClearedAutoReplyNote(cleared, oldName)}";
+            StatusMessage = Loc.T($"已把 {updated.Signature} 的名称改成「{updated.Name}」。{ClearedAutoReplyNote(cleared, oldName)}", $"Renamed {updated.Signature} to '{updated.Name}'. {ClearedAutoReplyNote(cleared, oldName)}", $"{updated.Signature}의 이름을 '{updated.Name}'(으)로 바꿨습니다. {ClearedAutoReplyNote(cleared, oldName)}");
         }
         catch (ArgumentException exception)
         {
             // 空名字或者撞了别的消息：名字非空且唯一是 SecsExpress 对消息体的硬要求，
             // 写进去同事那边打不开，所以这里拒掉并把框里的字改回存下来的那一个。
-            Fail($"改名失败：{exception.Message}");
+            Fail(Loc.T($"改名失败：{exception.Message}", $"Rename failed: {exception.Message}", $"이름 변경 실패: {exception.Message}"));
             SyncMessageEditor();
         }
     }
@@ -2399,8 +2421,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var updated = _library.SetDescription(entry, description);
         RefreshAfterMessageEdit(updated.Index);
         StatusMessage = description.Length == 0
-            ? $"已清空 {updated.Signature} 的描述。"
-            : $"已更新 {updated.Signature} 的描述。";
+            ? Loc.T($"已清空 {updated.Signature} 的描述。", $"Cleared the description of {updated.Signature}.", $"{updated.Signature}의 설명을 비웠습니다.")
+            : Loc.T($"已更新 {updated.Signature} 的描述。", $"Updated the description of {updated.Signature}.", $"{updated.Signature}의 설명을 업데이트했습니다.");
     }
 
     /// <summary>
@@ -2415,8 +2437,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return string.Empty;
         }
 
-        var who = string.Join("、", cleared.Select(entry => $"{entry.Signature} {entry.Name}"));
-        return $"另有 {cleared.Count} 条自动回复原来指着「{oldName}」，已置空：{who}。";
+        var who = string.Join(Loc.T("、", ", ", ", "), cleared.Select(entry => $"{entry.Signature} {entry.Name}"));
+        return Loc.T($"另有 {cleared.Count} 条自动回复原来指着「{oldName}」，已置空：{who}。", $"Cleared {cleared.Count} auto-reply target(s) that pointed to '{oldName}': {who}.", $"'{oldName}'을(를) 가리키던 자동 응답 {cleared.Count}개를 비웠습니다: {who}.");
     }
 
     private void CommitHeader()
@@ -2429,7 +2451,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         if (!TryParseHeaderField(StreamText, out var stream) || !TryParseHeaderField(FunctionText, out var function))
         {
-            Fail("S 和 F 必须是 1 到 255 之间的整数，已改回原值。");
+            Fail(Loc.T("S 和 F 必须是 1 到 255 之间的整数，已改回原值。", "S and F must be integers from 1 to 255; reverted.", "S와 F는 1에서 255 사이의 정수여야 합니다. 원래 값으로 되돌렸습니다."));
             SyncMessageEditor();
             return;
         }
@@ -2444,11 +2466,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             var updated = _library.SetHeader(entry, stream, function, MessageWBit);
             RefreshAfterMessageEdit(updated.Index);
-            StatusMessage = $"已把消息头改成 {updated.Signature}{(updated.WBit ? " W" : string.Empty)}。";
+            StatusMessage = Loc.T($"已把消息头改成 {updated.Signature}{(updated.WBit ? " W" : string.Empty)}。", $"Changed header to {updated.Signature}{(updated.WBit ? " W" : string.Empty)}.", $"헤더를 {updated.Signature}{(updated.WBit ? " W" : string.Empty)}(으)로 바꿨습니다.");
         }
         catch (ArgumentOutOfRangeException exception)
         {
-            Fail($"改消息头失败：{exception.Message}");
+            Fail(Loc.T($"改消息头失败：{exception.Message}", $"Header change failed: {exception.Message}", $"헤더 변경 실패: {exception.Message}"));
             SyncMessageEditor();
         }
     }
@@ -2470,8 +2492,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var updated = _library.SetAutoReply(entry, target);
         RefreshAfterMessageEdit(updated.Index);
         StatusMessage = target is null
-            ? $"已取消 {updated.Signature} 的自动回复。"
-            : $"已把 {updated.Signature} 的自动回复设成「{MessageAutoReply.Display}」。";
+            ? Loc.T($"已取消 {updated.Signature} 的自动回复。", $"Cleared auto-reply for {updated.Signature}.", $"{updated.Signature}의 자동 응답을 해제했습니다.")
+            : Loc.T($"已把 {updated.Signature} 的自动回复设成「{MessageAutoReply.Display}」。", $"Set auto-reply for {updated.Signature} to '{MessageAutoReply.Display}'.", $"{updated.Signature}의 자동 응답을 '{MessageAutoReply.Display}'(으)로 설정했습니다.");
     }
 
     /// <summary>
@@ -2706,7 +2728,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     /// <summary>字典页没条目时的提示语，和结构页那条同一个用法。</summary>
     public string EntryHint => DataEntries.Count == 0
-        ? "无条目；点「新增数据」新建，或在结构页将节点存入字典"
+        ? Loc.T("无条目；点「新增数据」新建，或在结构页将节点存入字典", "No entries; click New data to create one, or save a node from the Structure tab", "항목 없음. '새 데이터'를 누르거나 구조 탭에서 노드를 사전에 저장하세요")
         : string.Empty;
 
     /// <summary>
@@ -2746,15 +2768,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
         catch (Exception exception) when (exception is ArgumentException or FormatException)
         {
-            Fail($"存入字典失败：{exception.Message}");
+            Fail(Loc.T($"存入字典失败：{exception.Message}", $"Save to dictionary failed: {exception.Message}", $"사전 저장 실패: {exception.Message}"));
             return;
         }
 
         RefreshDataEntries(entry.Index);
         RefreshEntryTree();
         StatusMessage = entry.Name.Length == 0
-            ? $"已把 {node.TypeLabel} 存入字典（没有名字）。"
-            : $"已把 {node.TypeLabel} 存入字典「{entry.Name}」。";
+            ? Loc.T($"已把 {node.TypeLabel} 存入字典（没有名字）。", $"Saved {node.TypeLabel} to the dictionary (no name).", $"{node.TypeLabel}을(를) 사전에 저장했습니다(이름 없음).")
+            : Loc.T($"已把 {node.TypeLabel} 存入字典「{entry.Name}」。", $"Saved {node.TypeLabel} to the dictionary as '{entry.Name}'.", $"{node.TypeLabel}을(를) 사전에 '{entry.Name}'(으)로 저장했습니다.");
     }
 
     /// <summary>
@@ -2778,7 +2800,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
         catch (Exception exception) when (exception is ArgumentException or FormatException)
         {
-            Fail($"新建条目失败：{exception.Message}");
+            Fail(Loc.T($"新建条目失败：{exception.Message}", $"New entry failed: {exception.Message}", $"새 항목 만들기 실패: {exception.Message}"));
             return;
         }
 
@@ -2791,8 +2813,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
 
         StatusMessage = after is null
-            ? $"已在字典里新建 {SecsItemTypes.ElementName(type)} 条目，名字直接在行上填（可以留空）。"
-            : $"已在「{after.Name}」后面新建 {SecsItemTypes.ElementName(type)} 条目。";
+            ? Loc.T($"已在字典里新建 {SecsItemTypes.ElementName(type)} 条目，名字直接在行上填（可以留空）。", $"Created {SecsItemTypes.ElementName(type)} entry in the dictionary; edit the name inline (optional).", $"사전에 {SecsItemTypes.ElementName(type)} 항목을 만들었습니다. 이름은 행에서 바로 입력하세요(비워 둘 수 있음).")
+            : Loc.T($"已在「{after.Name}」后面新建 {SecsItemTypes.ElementName(type)} 条目。", $"Created {SecsItemTypes.ElementName(type)} entry after '{after.Name}'.", $"'{after.Name}' 뒤에 {SecsItemTypes.ElementName(type)} 항목을 만들었습니다.");
     }
 
     /// <summary>按顶层那一节点认条目：树里选中的可能是条目里面的某一节。</summary>
@@ -2820,10 +2842,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var label = entry.Name.Length == 0 ? "（没有名字的那一条）" : $"「{entry.Name}」";
+        var label = entry.Name.Length == 0 ? Loc.T("（没有名字的那一条）", "(the unnamed entry)", "(이름 없는 항목)") : $"「{entry.Name}」";
         var answer = MessageBox.Show(
-            $"确定删除条目{label}？不可恢复。已经复制进消息的那些内容不受影响。",
-            "删除条目",
+            Loc.T($"确定删除条目{label}？不可恢复。已经复制进消息的那些内容不受影响。", $"Delete entry {label}? This cannot be undone. Content already copied into messages is unaffected.", $"항목 {label}을(를) 삭제할까요? 되돌릴 수 없습니다. 이미 메시지에 복사된 내용은 영향받지 않습니다."),
+            Loc.T("删除条目", "Delete entry", "항목 삭제"),
             MessageBoxButton.YesNo,
             MessageBoxImage.Warning,
             MessageBoxResult.No);
@@ -2839,7 +2861,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
         catch (ArgumentException exception)
         {
-            Fail($"删除失败：{exception.Message}");
+            Fail(Loc.T($"删除失败：{exception.Message}", $"Delete failed: {exception.Message}", $"삭제 실패: {exception.Message}"));
             RefreshDataEntries();
             RefreshEntryTree();
             return;
@@ -2848,7 +2870,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         // 删完往下走一格，和删消息同一行为；删的是最后一条时选中变空。
         RefreshDataEntries(index);
         RefreshEntryTree();
-        StatusMessage = $"已删除条目{label}。";
+        StatusMessage = Loc.T($"已删除条目{label}。", $"Deleted entry {label}.", $"항목 {label}을(를) 삭제했습니다.");
     }
 
     private void RaiseEntryCommandCanExecute()
@@ -3007,11 +3029,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
 
             _profile = profile;
-            StatusMessage = $"连接参数已保存：{profile.Label}";
+            StatusMessage = Loc.T($"连接参数已保存：{profile.Label}", $"Connection settings saved: {profile.Label}", $"연결 설정 저장됨: {profile.Label}");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            Fail($"连接参数没能存下来：{exception.Message}");
+            Fail(Loc.T($"连接参数没能存下来：{exception.Message}", $"Could not save connection settings: {exception.Message}", $"연결 설정을 저장하지 못했습니다: {exception.Message}"));
         }
     }
 }

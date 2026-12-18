@@ -1,5 +1,6 @@
 using QoderSecs.Core.Profiles;
 using Secs4Net;
+using QoderSecs.Core.Localization;
 
 namespace QoderSecs.Core.Connection;
 
@@ -9,7 +10,10 @@ public static class SecsGemOptionsFactory
     {
         if (profile.Transport != TransportKind.Hsms)
         {
-            throw new ArgumentException("这份连接参数不是 HSMS 的。", nameof(profile));
+            throw new ArgumentException(Loc.T(
+                "这份连接参数不是 HSMS 的。",
+                "These connection settings are not for HSMS.",
+                "이 연결 설정은 HSMS용이 아닙니다."), nameof(profile));
         }
 
         var errors = ConnectionProfileValidator.Validate(profile);
