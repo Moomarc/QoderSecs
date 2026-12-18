@@ -158,9 +158,12 @@ try {
         $exe = $hashes[$lang].Path
         $localExe = Join-Path $localRelease "QoderSecs-$lang.exe"
         Copy-Item -Path $exe -Destination $localExe -Force -ErrorAction Stop
-        $pdb = Join-Path $publicRelease "publish-$lang\QoderSecs.App.pdb"
-        if (Test-Path $pdb) {
-            Copy-Item -Path $pdb -Destination (Join-Path $localRelease "QoderSecs-$lang.pdb") -Force -ErrorAction Stop
+        foreach ($pdbName in @('QoderSecs.App.pdb', 'QoderSecs.Core.pdb')) {
+            $pdb = Join-Path $stage $pdbName
+            if (Test-Path $pdb) {
+                $targetPdb = if ($pdbName -eq 'QoderSecs.App.pdb') { "QoderSecs-$lang.pdb" } else { "QoderSecs-$lang.Core.pdb" }
+                Copy-Item -Path $pdb -Destination (Join-Path $localRelease $targetPdb) -Force -ErrorAction Stop
+            }
         }
     }
 } catch {
