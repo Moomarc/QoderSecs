@@ -41,8 +41,8 @@ QoderSecs.Tests → QoderSecs.Core
 ```text
 QoderSecsData/
 ├─ settings.json
-├─ rich-set.sxml
-├─ raw-set.sxml
+├─ sample-msg-rich.sxml
+├─ sample-msg-raw.sxml
 └─ logs/<配置 Id>/<yyyyMMdd_HHmmssfff_pid>/
    ├─ effective-profile.json
    ├─ sml.log
@@ -52,7 +52,7 @@ QoderSecsData/
 ## 5. 消息库与 SXML
 
 - 启动时消息库为空，只保存在内存；导出是唯一持久化方式。
-- 两份样本内嵌在 exe：rich-set 42 条、raw-set 14 条。首次启动缺哪份解哪份；解出来后是普通文件，改、删、换都不再管。解出来不等于加载。
+- 两份样本内嵌在 exe：sample-msg-rich 40 条、sample-msg-raw 12 条。首次启动缺哪份解哪份；解出来后是普通文件，改、删、换都不再管。解出来不等于加载。
 - 导入 `.sxml` 或拖入 `.sxml`／`.xml` 会替换当前库；非空时先确认。
 - 消息按 SxFy 升序；搜索支持消息名、`S10F3`、`10 3`。
 - 消息名非空且唯一；SxFy 可重复。复制消息为深拷贝，插在原条后，名字为「原名 Copy」，撞名依次加 ` 2`、` 3`。

@@ -16,13 +16,13 @@ public sealed class AppDataPaths
 
     /// <summary>
     /// 内嵌在程序里、启动时解到数据目录第一层的两份样本库。
-    /// 两份都填成即用：rich-set 是 GEM 常用命令的全量，raw-set 是较小的子集，
-    /// 变量都带能直接发出去的默认值，带 W 的请求都配了同名标准应答。
+    /// 两份都填成即用：sample-msg-rich 是 GEM 常用命令的全量，sample-msg-raw 是较小的子集，
+    /// 变量都带能直接发出去的默认值，带 W 的请求都配了标准应答。
     /// 这两个名字同时是 exe 里内嵌资源的后缀，改一处要改两处（见 QoderSecs.App.csproj）。
     /// </summary>
-    public const string RichSampleFileName = "rich-set.sxml";
+    public const string RichSampleFileName = "sample-msg-rich.sxml";
 
-    public const string RawSampleFileName = "raw-set.sxml";
+    public const string RawSampleFileName = "sample-msg-raw.sxml";
 
     /// <summary>启动时按这个顺序解包。两份都缺才需要提示，缺一份也只提示一份。</summary>
     public static readonly IReadOnlyList<string> SampleFileNames = new[]
@@ -59,10 +59,10 @@ public sealed class AppDataPaths
     /// <summary>样本消息库所在目录：和 settings.json 同层，不再单独占一个 samples 文件夹。</summary>
     public string SampleDirectory { get; }
 
-    /// <summary>rich-set 解出来之后的完整路径。程序只负责在文件不存在时解一份，之后不再管。</summary>
+    /// <summary>sample-msg-rich 解出来之后的完整路径。程序只负责在文件不存在时解一份，之后不再管。</summary>
     public string SampleFilePath { get; }
 
-    /// <summary>raw-set 解出来之后的完整路径，规则同上。</summary>
+    /// <summary>sample-msg-raw 解出来之后的完整路径，规则同上。</summary>
     public string RawSampleFilePath { get; }
 
     /// <summary>

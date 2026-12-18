@@ -237,7 +237,7 @@ public sealed class HsmsLinkLoopbackTests
     }
 
     /// <summary>
-    /// 两份样本库都填成即用。这里拿新的 rich-set 走一遍新增和改过的命令：
+    /// 两份样本库都填成即用。这里拿新的 sample-msg-rich 走一遍新增和改过的命令：
     /// S2F41 三条、S12F5/6、S14F1/2，验证结构真能发出去、应答按 SystemBytes 配上、
     /// 应答码是填好的 00 而不是空。
     /// </summary>
@@ -254,9 +254,9 @@ public sealed class HsmsLinkLoopbackTests
         var library = CommonCommands();
         (string Name, string Reply)[] round =
         [
-            ("HostCommandStart", "S2F42"),
-            ("HostCommandStop", "S2F42"),
-            ("HostCommandPPSelect", "S2F42"),
+            ("START", "S2F42"),
+            ("STOP", "S2F42"),
+            ("PP_SELECT", "S2F42"),
             ("MapTransmitInquire", "S12F6"),
             ("MapDataRequest", "S12F16"),
             ("GetAttrRequest", "S14F2"),
@@ -294,7 +294,7 @@ public sealed class HsmsLinkLoopbackTests
         }
 
         // PP_SELECT 带参数，S14F1 要的是 MapData 属性，正文得真的上线。
-        var select = sent.Single(record => record.MessageText.Contains("HostCommandPPSelect"));
+        var select = sent.Single(record => record.MessageText.Contains("PP_SELECT"));
         StringAssert.Contains(select.Sml!, "'PP_SELECT'");
         StringAssert.Contains(select.Sml!, "'RECIPE01'");
         var getAttr = sent.Single(record => record.MessageText.Contains("GetAttrRequest"));
@@ -1401,7 +1401,7 @@ public sealed class HsmsLinkLoopbackTests
 
     /// <summary>随程序发的全量样本库，S1F1、S1F13 这些都配好了自动回复。</summary>
     private static MessageLibrary CommonCommands() => MessageLibrary.Load(
-        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestData", "rich-set.sxml")));
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestData", "sample-msg-rich.sxml")));
 
     /// <summary>上下图素材：S12F9 带 7482 字符地图、按 E5 回 S12F10；S12F15 请求、回 S12F16 同一张图。</summary>
     private static MessageLibrary WaferMapLibrary() => MessageLibrary.Load(

@@ -39,8 +39,8 @@
 
 首次启动会在 `QoderSecsData/` 解出两份样本，它们是普通文件，可修改、删除或替换；解出后不会自动加载。
 
-- `rich-set.sxml`：42 条 GEM 常用命令，包含 S1、S2、S5、S6、S7、S10、S12、S14 等常用流程。
-- `raw-set.sxml`：14 条精简单集，适合快速联调。
+- `sample-msg-rich.sxml`：40 条 GEM 常用命令，包含 S1、S2、S5、S6、S7、S10、S12、S14 等常用流程。
+- `sample-msg-raw.sxml`：12 条精简单集，适合快速联调。
 
 样本已填写示例结构和默认值，应答码统一为 `00`；编号、机台名和配方名都是占位值，不是真实设备数据。带 W 的请求已配置对应 `AutoReply`。
 
@@ -49,8 +49,8 @@
 ```text
 QoderSecsData/
 ├─ settings.json
-├─ rich-set.sxml
-├─ raw-set.sxml
+├─ sample-msg-rich.sxml
+├─ sample-msg-raw.sxml
 └─ logs/<配置 Id>/<时间_进程号>/
    ├─ effective-profile.json
    ├─ sml.log

@@ -52,11 +52,11 @@
                 </L>
             </Structure>
         </Message>
-        <Message Name="HostCommandStart">
+        <Message Name="START">
             <Stream>2</Stream>
             <Function>41</Function>
             <WBit>1</WBit>
-            <AutoReply>HostCommandStartAck</AutoReply>
+            <AutoReply>HostCommandAck</AutoReply>
             <Structure>
                 <L>
                     <A Name="RCMD">
@@ -69,26 +69,11 @@
                 </L>
             </Structure>
         </Message>
-        <Message Name="HostCommandStartAck">
-            <Stream>2</Stream>
-            <Function>42</Function>
-            <Structure>
-                <L>
-                    <B Name="HCACK">
-                        <Value>00</Value>
-                        <Maps Type="1024">
-                        </Maps>
-                    </B>
-                    <L Name="CPList">
-                    </L>
-                </L>
-            </Structure>
-        </Message>
-        <Message Name="HostCommandStop">
+        <Message Name="STOP">
             <Stream>2</Stream>
             <Function>41</Function>
             <WBit>1</WBit>
-            <AutoReply>HostCommandStopAck</AutoReply>
+            <AutoReply>HostCommandAck</AutoReply>
             <Structure>
                 <L>
                     <A Name="RCMD">
@@ -101,26 +86,11 @@
                 </L>
             </Structure>
         </Message>
-        <Message Name="HostCommandStopAck">
-            <Stream>2</Stream>
-            <Function>42</Function>
-            <Structure>
-                <L>
-                    <B Name="HCACK">
-                        <Value>00</Value>
-                        <Maps Type="1024">
-                        </Maps>
-                    </B>
-                    <L Name="CPList">
-                    </L>
-                </L>
-            </Structure>
-        </Message>
-        <Message Name="HostCommandPPSelect">
+        <Message Name="PP_SELECT">
             <Stream>2</Stream>
             <Function>41</Function>
             <WBit>1</WBit>
-            <AutoReply>HostCommandPPSelectAck</AutoReply>
+            <AutoReply>HostCommandAck</AutoReply>
             <Structure>
                 <L>
                     <A Name="RCMD">
@@ -145,7 +115,7 @@
                 </L>
             </Structure>
         </Message>
-        <Message Name="HostCommandPPSelectAck">
+        <Message Name="HostCommandAck">
             <Stream>2</Stream>
             <Function>42</Function>
             <Structure>
@@ -156,18 +126,6 @@
                         </Maps>
                     </B>
                     <L Name="CPList">
-                        <L>
-                            <A Name="CPNAME">
-                                <Value>PPID</Value>
-                                <Maps Type="4096">
-                                </Maps>
-                            </A>
-                            <B Name="CPACK">
-                                <Value>00</Value>
-                                <Maps Type="1024">
-                                </Maps>
-                            </B>
-                        </L>
                     </L>
                 </L>
             </Structure>
