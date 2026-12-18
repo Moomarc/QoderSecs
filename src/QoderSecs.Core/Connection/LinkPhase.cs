@@ -20,6 +20,9 @@ public enum LinkPhase
     /// <summary>对端断开后 Secs4Net 正在重连。</summary>
     Retrying,
 
+    /// <summary>连上 TCP 却反复在 Select 之前夭折（或对端回 Communication Already Active）：对端已被别的主机占用，已停止自动重连。</summary>
+    Occupied,
+
     /// <summary>正在主动断开。</summary>
     Disconnecting
 }
@@ -36,6 +39,7 @@ public static class LinkPhaseExtensions
         LinkPhase.Online => "已连接",
         LinkPhase.PeerLost => "对方已断开",
         LinkPhase.Retrying => "重连中",
+        LinkPhase.Occupied => "连接已被占用",
         LinkPhase.Disconnecting => "断开中",
         _ => phase.ToString()
     };

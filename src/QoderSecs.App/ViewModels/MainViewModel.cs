@@ -36,6 +36,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>状态点的颜色。冻结过的画刷可以跨线程给绑定用，不用每次新建。</summary>
     private static readonly Brush OnlineBrush = Frozen("#16A34A");
     private static readonly Brush PeerLostBrush = Frozen("#DC2626");
+    private static readonly Brush OccupiedBrush = Frozen("#B45309");
     private static readonly Brush BusyBrush = Frozen("#D97706");
     private static readonly Brush OfflineBrush = Frozen("#9CA3AF");
 
@@ -479,11 +480,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public string PhaseText => Phase.Text();
 
-    /// <summary>状态点：绿=已连接，红=对方断了，橙=正在连或重连，灰=没连。</summary>
+    /// <summary>状态点：绿=已连接，红=对方断了，棕=连接被占用，橙=正在连或重连，灰=没连。</summary>
     public Brush PhaseBrush => Phase switch
     {
         LinkPhase.Online => OnlineBrush,
         LinkPhase.PeerLost => PeerLostBrush,
+        LinkPhase.Occupied => OccupiedBrush,
         LinkPhase.Offline or LinkPhase.Disconnecting => OfflineBrush,
         _ => BusyBrush
     };
@@ -1126,7 +1128,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
             // 刚报过错就别盖掉：连接状态胶囊自己会用颜色和文字说清楚现在是什么阶段，
             // 状态栏留着那句失败原因更有用，否则用户只看到一句无关的话，错在哪查不到。
-            if (_statusIsError)
+            if (_statusIsError && phase != LinkPhase.Occupied)
             {
                 return;
             }
@@ -1139,7 +1141,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 LinkPhase.PeerLost when _link.Profile?.Transport == TransportKind.Secs1 =>
                     "串口无数据：对端断开或端口拔出。点「断开」后再重连。",
                 LinkPhase.PeerLost => "对方已断开；本端仍在等待，可点「断开」后重连。",
-                LinkPhase.Retrying => "还没连上，正在按 T5 重试。",
+                LinkPhase.Retrying => "还没连上，正在重连。",
+                LinkPhase.Occupied => "连接已被占用：对端可能已与另一台主机相连，自动重连已停止。请确认后点「断开」再重连。",
                 _ => StatusMessage
             };
         });
