@@ -47,6 +47,9 @@ public sealed record MessageEntry
 
     public int Index { get; }
 
+    /// <summary>同奇偶 Function 内的底色槽位（0/1），由消息库按 SxFy 排序交替分配。</summary>
+    public int ColorSlot { get; init; }
+
     public string Signature => $"S{Stream}F{Function}";
 
     /// <summary>

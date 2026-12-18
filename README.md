@@ -39,7 +39,7 @@ HSMS Active 连接遇到对端回 `Communication Already Active`，或 30 秒内
 
 ## 内置样本
 
-首次启动会在 `QoderSecsData/` 解出两份样本，它们是普通文件，可修改、删除或替换；解出后不会自动加载。
+首次启动会在 `QoderSecsData/message-set/`（与 `logs/` 同级）解出两份样本，它们是普通文件，可修改、删除或替换；解出后不会自动加载。导入和导出对话框默认打开这个目录；新建或修改的消息只留在内存，不自动落盘。
 
 - `sample-msg-rich.sxml`：40 条 GEM 常用命令，包含 S1、S2、S5、S6、S7、S10、S12、S14 等常用流程。
 - `sample-msg-raw.sxml`：12 条精简单集，适合快速联调。
@@ -51,8 +51,9 @@ HSMS Active 连接遇到对端回 `Communication Already Active`，或 30 秒内
 ```text
 QoderSecsData/
 ├─ settings.json
-├─ sample-msg-rich.sxml
-├─ sample-msg-raw.sxml
+├─ message-set/
+│  ├─ sample-msg-rich.sxml
+│  └─ sample-msg-raw.sxml
 └─ logs/<配置 Id>/<时间_进程号>/
    ├─ effective-profile.json
    ├─ sml.log

@@ -729,7 +729,36 @@ public sealed class MessageLibrary
             index++;
         }
 
-        return entries;
+        return AssignColorSlots(entries);
+    }
+
+    /// <summary>
+    /// 每个 Function 奇偶性各两色：同一 SxFy 固定同色，同奇偶内按 SxFy 排序交替分配槽位。
+    /// 槽位存在条目上，搜索过滤后同一 SxFy 仍保持原色。
+    /// </summary>
+    private static IReadOnlyList<MessageEntry> AssignColorSlots(IReadOnlyList<MessageEntry> entries)
+    {
+        if (entries.Count == 0)
+        {
+            return entries;
+        }
+
+        var slots = new Dictionary<(int Stream, int Function), int>();
+        var next = new[] { 0, 0 };
+        foreach (var signature in entries
+                     .Select(entry => (entry.Stream, entry.Function))
+                     .Distinct()
+                     .OrderBy(signature => signature.Stream)
+                     .ThenBy(signature => signature.Function))
+        {
+            var parity = signature.Function & 1;
+            slots[signature] = next[parity];
+            next[parity] ^= 1;
+        }
+
+        return entries
+            .Select(entry => entry with { ColorSlot = slots[(entry.Stream, entry.Function)] })
+            .ToList();
     }
 
     private static MessageEntry ParseMessage(XElement message, int index)

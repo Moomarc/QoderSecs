@@ -104,4 +104,40 @@ public sealed class MessageLibraryQueryTests
         Assert.IsEmpty(library.Query(null));
         Assert.IsEmpty(library.Query("S1F1"));
     }
+
+    [TestMethod]
+    public void ColorSlots_AlternateWithinEachFunctionParity()
+    {
+        var library = MessageLibrary.Load("""
+            <SXML>
+                <MessageDictionary>
+                    <Message Name="S1F3"><Stream>1</Stream><Function>3</Function><Structure/></Message>
+                    <Message Name="S1F1"><Stream>1</Stream><Function>1</Function><Structure/></Message>
+                    <Message Name="S1F2"><Stream>1</Stream><Function>2</Function><Structure/></Message>
+                    <Message Name="S1F4"><Stream>1</Stream><Function>4</Function><Structure/></Message>
+                    <Message Name="S1F5"><Stream>1</Stream><Function>5</Function><Structure/></Message>
+                    <Message Name="S2F41A"><Stream>2</Stream><Function>41</Function><Structure/></Message>
+                    <Message Name="S2F41B"><Stream>2</Stream><Function>41</Function><Structure/></Message>
+                    <Message Name="S2F42"><Stream>2</Stream><Function>42</Function><Structure/></Message>
+                </MessageDictionary>
+            </SXML>
+            """);
+
+        var slots = library.Messages.ToDictionary(entry => entry.Name, entry => entry.ColorSlot);
+
+        // 奇数 F 按 SxFy 排序：S1F1 -> 0, S1F3 -> 1, S1F5 -> 0, S2F41 -> 1（两条同 SxFy 同槽）。
+        Assert.AreEqual(0, slots["S1F1"]);
+        Assert.AreEqual(1, slots["S1F3"]);
+        Assert.AreEqual(0, slots["S1F5"]);
+        Assert.AreEqual(1, slots["S2F41A"]);
+        Assert.AreEqual(1, slots["S2F41B"]);
+
+        // 偶数 F：S1F2 -> 0, S1F4 -> 1, S2F42 -> 0。
+        Assert.AreEqual(0, slots["S1F2"]);
+        Assert.AreEqual(1, slots["S1F4"]);
+        Assert.AreEqual(0, slots["S2F42"]);
+
+        // 搜索过滤只裁列表，不改条目上的槽位。
+        Assert.AreEqual(1, library.Query("S2F41")[0].ColorSlot);
+    }
 }

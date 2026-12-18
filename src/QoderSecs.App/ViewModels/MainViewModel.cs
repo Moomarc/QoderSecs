@@ -1478,15 +1478,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             CheckFileExists = true
         };
 
-        // 这次会话还没导入过东西时，把对话框停在样本库所在的数据目录
-        // （启动时从程序里解出来的那份和 settings.json 并排）。
+        // 这次会话还没导入过东西时，把对话框停在默认消息集目录
+        // （启动时从程序里解出来的样本就在这儿）。
         // 导入过了就按系统记住的位置走，别每次都跳回来。
         if (_libraryPath.Length == 0)
         {
-            var samples = new AppDataPaths(AppContext.BaseDirectory).SampleDirectory;
-            if (Directory.Exists(samples))
+            var messageSet = new AppDataPaths(AppContext.BaseDirectory).MessageSetDirectory;
+            if (Directory.Exists(messageSet))
             {
-                dialog.InitialDirectory = samples;
+                dialog.InitialDirectory = messageSet;
             }
         }
 
@@ -1574,6 +1574,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             AddExtension = true,
             FileName = _libraryPath.Length == 0 ? Loc.T("消息库.sxml", "library.sxml", "라이브러리.sxml") : Path.GetFileName(_libraryPath)
         };
+        var messageSet = new AppDataPaths(AppContext.BaseDirectory).MessageSetDirectory;
+        var initialDirectory = _libraryPath.Length > 0 ? Path.GetDirectoryName(_libraryPath) : null;
+        if (string.IsNullOrEmpty(initialDirectory) || !Directory.Exists(initialDirectory))
+        {
+            initialDirectory = Directory.Exists(messageSet) ? messageSet : null;
+        }
+
+        if (initialDirectory is not null)
+        {
+            dialog.InitialDirectory = initialDirectory;
+        }
+
         if (dialog.ShowDialog() != true)
         {
             return;
