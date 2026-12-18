@@ -128,47 +128,68 @@ if ($LASTEXITCODE -ne 0) { Fail 'Build failed.' }
 dotnet test tests/QoderSecs.Tests/QoderSecs.Tests.csproj -c Release --no-build
 if ($LASTEXITCODE -ne 0) { Fail 'Tests failed.' }
 
-dotnet publish src/QoderSecs.App/QoderSecs.App.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true
-if ($LASTEXITCODE -ne 0) { Fail 'Publish failed.' }
-
+$languages = @('zh', 'en', 'ko')
 $publicRelease = Join-Path $publicRoot 'release'
-$exe = Join-Path $publicRelease 'QoderSecs.App.exe'
-if (-not (Test-Path $exe)) { Fail "Publish output missing: $exe" }
-
-$hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
-$size = (Get-Item $exe).Length
+New-Item -ItemType Directory -Force -Path $publicRelease | Out-Null
+$artifacts = @()
+$hashes = [ordered]@{}
+foreach ($lang in $languages) {
+    $stage = Join-Path $publicRelease "publish-$lang"
+    if (Test-Path $stage) { Remove-Item -Path $stage -Recurse -Force -ErrorAction Stop }
+    dotnet publish src/QoderSecs.App/QoderSecs.App.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:UiLanguage=$lang -o $stage
+    if ($LASTEXITCODE -ne 0) { Fail "Publish ($lang) failed." }
+    $built = Join-Path $stage 'QoderSecs.App.exe'
+    if (-not (Test-Path $built)) { Fail "Publish output missing: $built" }
+    $exe = Join-Path $publicRelease "QoderSecs-$lang.exe"
+    Copy-Item -Path $built -Destination $exe -Force -ErrorAction Stop
+    $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+    $size = (Get-Item $exe).Length
+    $hashes[$lang] = @{ Hash = $hash; Size = $size; Path = $exe }
+    $artifacts += $exe
+    Write-Host "Published $lang exe: $exe ($size bytes, SHA256 $hash)"
+}
 
 # The public build is the one we upload; mirror the same bytes into the private
 # workspace so the exe the user double-clicks for local testing is never stale.
-$localExe = Join-Path $localRelease 'QoderSecs.App.exe'
+$localRelease = Join-Path $privateRoot 'release'
 try {
     New-Item -ItemType Directory -Force -Path $localRelease | Out-Null
-    Copy-Item -Path $exe -Destination $localExe -Force -ErrorAction Stop
-    foreach ($pdbName in @('QoderSecs.App.pdb', 'QoderSecs.Core.pdb')) {
-        $pdb = Join-Path $publicRelease $pdbName
+    foreach ($lang in $languages) {
+        $exe = $hashes[$lang].Path
+        $localExe = Join-Path $localRelease "QoderSecs-$lang.exe"
+        Copy-Item -Path $exe -Destination $localExe -Force -ErrorAction Stop
+        $pdb = Join-Path $publicRelease "publish-$lang\QoderSecs.App.pdb"
         if (Test-Path $pdb) {
-            Copy-Item -Path $pdb -Destination (Join-Path $localRelease $pdbName) -Force -ErrorAction Stop
+            Copy-Item -Path $pdb -Destination (Join-Path $localRelease "QoderSecs-$lang.pdb") -Force -ErrorAction Stop
         }
     }
 } catch {
-    Fail "Local release copy failed (close the running QoderSecs.App.exe and retry): $($_.Exception.Message)"
+    Fail "Local release copy failed (close the running QoderSecs exe and retry): $($_.Exception.Message)"
 }
-$localHash = (Get-FileHash $localExe -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($localHash -ne $hash) { Fail 'Local release copy does not match the published artifact.' }
-Write-Host "Local release updated: $localExe"
+foreach ($lang in $languages) {
+    $localExe = Join-Path $localRelease "QoderSecs-$lang.exe"
+    $localHash = (Get-FileHash $localExe -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($localHash -ne $hashes[$lang].Hash) { Fail "Local release copy ($lang) does not match the published artifact." }
+}
+Write-Host "Local release updated: $localRelease (zh, en, ko)"
 
 if (-not $Notes) {
-    $Notes = "Framework-dependent single-file exe (win-x64). Requires .NET 8 Windows Desktop Runtime.`n`nSHA256: $hash`nSize: $size bytes"
+    $noteLines = foreach ($lang in $languages) {
+        "QoderSecs-$lang.exe  SHA256: $($hashes[$lang].Hash)  Size: $($hashes[$lang].Size) bytes"
+    }
+    $Notes = "Framework-dependent single-file exe (win-x64), three separate builds: Chinese (zh), English (en), Korean (ko). Requires .NET 8 Windows Desktop Runtime (or a newer major runtime when 8 is absent).`n`n" + ($noteLines -join "`n")
 }
 
 if ($DryRun) {
     Write-Host 'Dry run OK.'
     Write-Host "  tag:     $Version"
-    Write-Host "  exe:     $exe"
-    Write-Host "  local:   $localExe"
-    Write-Host "  sha256:  $hash"
-    Write-Host "  size:    $size bytes"
-    Write-Host "  release: gh release create $Version <exe> --repo Moomarc/QoderSecs --title $Title"
+    foreach ($lang in $languages) {
+        Write-Host "  $lang exe: $($hashes[$lang].Path)"
+        Write-Host "  $lang local: $(Join-Path $localRelease "QoderSecs-$lang.exe")"
+        Write-Host "  $lang sha256: $($hashes[$lang].Hash)"
+        Write-Host "  $lang size: $($hashes[$lang].Size) bytes"
+    }
+    Write-Host "  release: gh release create $Version <zh/en/ko exe> --repo Moomarc/QoderSecs --title $Title"
     return
 }
 
@@ -178,8 +199,10 @@ if ($LASTEXITCODE -ne 0) { Fail 'Tag creation failed.' }
 git push origin $Version
 if ($LASTEXITCODE -ne 0) { Fail 'Tag push failed.' }
 
-& $gh release create $Version $exe --repo Moomarc/QoderSecs --title $Title --notes $Notes
+& $gh release create $Version @artifacts --repo Moomarc/QoderSecs --title $Title --notes $Notes
 if ($LASTEXITCODE -ne 0) { Fail 'Release creation failed; the tag is already pushed.' }
 
 Write-Host "Released $Version"
-Write-Host "SHA256 $hash"
+foreach ($lang in $languages) {
+    Write-Host "SHA256 $lang $($hashes[$lang].Hash)"
+}
