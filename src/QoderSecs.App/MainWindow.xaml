@@ -48,6 +48,8 @@
         <SolidColorBrush x:Key="ScrollThumbBrush" Color="#C9CFD9" />
         <SolidColorBrush x:Key="ScrollThumbHoverBrush" Color="#A8B0BC" />
         <SolidColorBrush x:Key="WarningBrush" Color="#B45309" />
+        <!-- 结构树的层级连接线：比 DividerBrush 深一档才看得出纵向脉络，又不至于压过类型色块。 -->
+        <SolidColorBrush x:Key="TreeGuideBrush" Color="#D2D9E3" />
         <CornerRadius x:Key="ControlCornerRadius">4</CornerRadius>
         <CornerRadius x:Key="PanelCornerRadius">6</CornerRadius>
         <CornerRadius x:Key="OverlayCornerRadius">8</CornerRadius>
@@ -1232,7 +1234,7 @@
                                     Grid.Row="0"
                                     MinHeight="26"
                                     Margin="0,1"
-                                    Padding="2,0"
+                                    Padding="8,0"
                                     Background="Transparent"
                                     CornerRadius="{StaticResource ControlCornerRadius}">
                                 <Border.Style>
@@ -1290,6 +1292,55 @@
                                                       HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                                       VerticalAlignment="Center" />
                                 </Grid>
+                            </Border>
+                            <!-- 层级连接线：子项容器左缘正好落在父行展开箭头中心
+                                 （PART_Header 左内边距 8 + 箭头半宽 8 = 16，子项左缩也 16），
+                                 所以竖线贴本行左缘画就能和父箭头对齐，横线接到本行箭头左侧。
+                                 非末项竖线贯穿整行（含子树）接到下一同级；末项只画到分支点，避免线条拖过子树。
+                                 IsHitTestVisible=False，不挡拖放和点击。 -->
+                            <Border x:Name="GuideVertical"
+                                    Grid.RowSpan="2"
+                                    Width="1"
+                                    HorizontalAlignment="Left"
+                                    Background="{StaticResource TreeGuideBrush}"
+                                    IsHitTestVisible="False"
+                                    SnapsToDevicePixels="True">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Setter Property="VerticalAlignment" Value="Stretch" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasParent}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsLastChild}" Value="True">
+                                                <Setter Property="VerticalAlignment" Value="Top" />
+                                                <Setter Property="Height" Value="15" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                            </Border>
+                            <Border x:Name="GuideHorizontal"
+                                    Grid.Row="0"
+                                    Width="8"
+                                    Height="1"
+                                    Margin="0,14,0,0"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Top"
+                                    Background="{StaticResource TreeGuideBrush}"
+                                    IsHitTestVisible="False"
+                                    SnapsToDevicePixels="True">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasParent}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
                             </Border>
                             <ItemsPresenter x:Name="ItemsHost"
                                             Grid.Row="1"

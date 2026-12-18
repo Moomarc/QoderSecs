@@ -67,6 +67,12 @@ public sealed class StructureNodeViewModel : ObservableObject
 
     public StructureNodeViewModel? Parent { get; }
 
+    /// <summary>根节点没有父级，不画树形连接线。</summary>
+    public bool HasParent => Parent is not null;
+
+    /// <summary>同一父级下的最后一项：竖线画到这一行的分支点就结束，不再往下拖。</summary>
+    public bool IsLastChild => Parent is { Children.Count: > 0 } && ReferenceEquals(Parent.Children[^1], this);
+
     public MainViewModel Owner { get; }
 
     public ObservableCollection<StructureNodeViewModel> Children { get; } = [];
