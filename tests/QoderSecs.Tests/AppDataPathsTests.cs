@@ -102,20 +102,55 @@ public sealed class AppDataPathsTests
     }
 
     [TestMethod]
-    public void SampleLibraryLivesInTheDataDirectory()
+    public void SampleLibraryLivesInMessageSetDirectory()
     {
         var paths = new AppDataPaths(_testDirectory);
+        paths.EnsureCreated();
 
-        // 导入对话框停在哪儿、启动时往哪儿解，都只看这一份路径，不能各算各的。
-        Assert.AreEqual(paths.DataDirectory, paths.SampleDirectory);
+        // 导入/导出对话框和启动解包都只看这一份路径，message-set 与 logs 同级。
+        Assert.AreEqual(
+            Path.Combine(paths.DataDirectory, AppDataPaths.MessageSetDirectoryName),
+            paths.MessageSetDirectory);
+        Assert.AreEqual(Path.Combine(paths.DataDirectory, "logs"), paths.LogsDirectory);
+        Assert.IsTrue(Directory.Exists(paths.MessageSetDirectory));
 
-        // 样本和 settings.json 并排，不再单独占一个 samples 文件夹；
         // 解包按这些文件名去找内嵌资源，它们和 csproj 里的文件对不上就会静默少解一份。
         Assert.AreEqual(
-            Path.Combine(paths.DataDirectory, AppDataPaths.RichSampleFileName),
+            Path.Combine(paths.MessageSetDirectory, AppDataPaths.RichSampleFileName),
             paths.SampleFilePath);
         Assert.AreEqual(
-            Path.Combine(paths.DataDirectory, AppDataPaths.RawSampleFileName),
+            Path.Combine(paths.MessageSetDirectory, AppDataPaths.RawSampleFileName),
             paths.RawSampleFilePath);
+    }
+
+    [TestMethod]
+    public void MovesSamplesFromDataRootIntoMessageSet()
+    {
+        var paths = new AppDataPaths(_testDirectory);
+        Directory.CreateDirectory(paths.DataDirectory);
+        File.WriteAllText(Path.Combine(paths.DataDirectory, AppDataPaths.RichSampleFileName), "old rich");
+        File.WriteAllText(Path.Combine(paths.DataDirectory, AppDataPaths.RawSampleFileName), "old raw");
+
+        paths.EnsureCreated();
+
+        Assert.IsFalse(File.Exists(Path.Combine(paths.DataDirectory, AppDataPaths.RichSampleFileName)));
+        Assert.IsFalse(File.Exists(Path.Combine(paths.DataDirectory, AppDataPaths.RawSampleFileName)));
+        Assert.AreEqual("old rich", File.ReadAllText(paths.SampleFilePath));
+        Assert.AreEqual("old raw", File.ReadAllText(paths.RawSampleFilePath));
+    }
+
+    [TestMethod]
+    public void KeepsExistingMessageSetFilesWhenLegacyCopyAlsoExists()
+    {
+        var paths = new AppDataPaths(_testDirectory);
+        Directory.CreateDirectory(paths.DataDirectory);
+        Directory.CreateDirectory(paths.MessageSetDirectory);
+        File.WriteAllText(Path.Combine(paths.DataDirectory, AppDataPaths.RichSampleFileName), "legacy");
+        File.WriteAllText(paths.SampleFilePath, "current");
+
+        paths.EnsureCreated();
+
+        Assert.AreEqual("current", File.ReadAllText(paths.SampleFilePath));
+        Assert.AreEqual("legacy", File.ReadAllText(Path.Combine(paths.DataDirectory, AppDataPaths.RichSampleFileName)));
     }
 }

@@ -17,7 +17,7 @@ public sealed class AppDataPaths
     private const string LegacyDataDirectoryName = "data";
 
     /// <summary>
-    /// 内嵌在程序里、启动时解到数据目录第一层的两份样本库。
+    /// 内嵌在程序里、启动时解到消息集目录的两份样本库。
     /// 两份都填成即用：sample-msg-rich 是 GEM 常用命令的全量，sample-msg-raw 是较小的子集，
     /// 变量都带能直接发出去的默认值，带 W 的请求都配了标准应答。
     /// 这两个名字同时是 exe 里内嵌资源的后缀，改一处要改两处（见 QoderSecs.App.csproj）。
@@ -25,6 +25,9 @@ public sealed class AppDataPaths
     public const string RichSampleFileName = "sample-msg-rich.sxml";
 
     public const string RawSampleFileName = "sample-msg-raw.sxml";
+
+    /// <summary>默认消息集目录名：和 logs 同级，放样本库和用户导出的消息库。</summary>
+    public const string MessageSetDirectoryName = "message-set";
 
     /// <summary>启动时按这个顺序解包。两份都缺才需要提示，缺一份也只提示一份。</summary>
     public static readonly IReadOnlyList<string> SampleFileNames = new[]
@@ -41,9 +44,9 @@ public sealed class AppDataPaths
         LegacyDataDirectory = Path.Combine(root, LegacyDataDirectoryName);
         SettingsPath = Path.Combine(DataDirectory, "settings.json");
         LogsDirectory = Path.Combine(DataDirectory, "logs");
-        SampleDirectory = DataDirectory;
-        SampleFilePath = Path.Combine(SampleDirectory, RichSampleFileName);
-        RawSampleFilePath = Path.Combine(SampleDirectory, RawSampleFileName);
+        MessageSetDirectory = Path.Combine(DataDirectory, MessageSetDirectoryName);
+        SampleFilePath = Path.Combine(MessageSetDirectory, RichSampleFileName);
+        RawSampleFilePath = Path.Combine(MessageSetDirectory, RawSampleFileName);
     }
 
     /// <summary>exe 所在目录，所有伴生文件都以这儿为根。</summary>
@@ -58,8 +61,8 @@ public sealed class AppDataPaths
 
     public string LogsDirectory { get; }
 
-    /// <summary>样本消息库所在目录：和 settings.json 同层，不再单独占一个 samples 文件夹。</summary>
-    public string SampleDirectory { get; }
+    /// <summary>默认消息集目录：和 logs、settings.json 同层，样本与用户导出的消息库都放这里。</summary>
+    public string MessageSetDirectory { get; }
 
     /// <summary>sample-msg-rich 解出来之后的完整路径。程序只负责在文件不存在时解一份，之后不再管。</summary>
     public string SampleFilePath { get; }
@@ -76,7 +79,35 @@ public sealed class AppDataPaths
         var notice = MigrateLegacyDirectory();
         Directory.CreateDirectory(DataDirectory);
         Directory.CreateDirectory(LogsDirectory);
+        Directory.CreateDirectory(MessageSetDirectory);
+        MigrateSampleFiles();
         return notice;
+    }
+
+    /// <summary>
+    /// 旧版本把样本直接解在 QoderSecsData 第一层；新位置没有同名文件时搬进 message-set。
+    /// 两边都有或搬不动时保留旧文件，不覆盖用户改过的内容，也不拦启动。
+    /// </summary>
+    private void MigrateSampleFiles()
+    {
+        foreach (var fileName in SampleFileNames)
+        {
+            var legacyPath = Path.Combine(DataDirectory, fileName);
+            var targetPath = Path.Combine(MessageSetDirectory, fileName);
+            if (!File.Exists(legacyPath) || File.Exists(targetPath))
+            {
+                continue;
+            }
+
+            try
+            {
+                File.Move(legacyPath, targetPath);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // 搬不动就留在原处，后续解包必要时会在新目录补一份。
+            }
+        }
     }
 
     /// <summary>

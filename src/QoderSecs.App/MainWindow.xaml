@@ -1949,8 +1949,8 @@
                         </ListBox.ContextMenu>
                         <ListBox.ItemContainerStyle>
                             <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
-                                <!-- 同一个 SxFy 共用一种极浅底色，不同的 SxFy 色相错开：
-                                     左栏扫一眼就能按 S/F 分组，和右栏的斑马纹同一种「浅底分组」思路。 -->
+                                <!-- 同一个 SxFy 共用一种极浅底色；按 F 奇偶分两组色系，同奇偶内不同 SxFy 交替：
+                                     奇数 F 浅蓝/浅绿，偶数 F 浅紫/浅橙，和右栏的浅底分组同一种思路。 -->
                                 <Setter Property="Background">
                                     <Setter.Value>
                                         <Binding Converter="{StaticResource SignatureBackgroundConverter}" />

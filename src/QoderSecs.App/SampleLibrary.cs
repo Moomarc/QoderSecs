@@ -15,7 +15,7 @@ namespace QoderSecs.App;
 internal static class SampleLibrary
 {
     /// <summary>
-    /// 把内嵌的样本解到 QoderSecsData 第一层，和 settings.json 并排。
+    /// 把内嵌的样本解到 QoderSecsData/message-set/，和 logs 同级。
     /// 已经在的不覆盖：那说明用户改过或者换成了自己的一份，程序不能再伸手。
     /// 返回要给界面看的一句话，null 表示没什么要交代的。
     /// 解不出来（目录只读、权限不够）也不算错，顶多是样本暂时不可用，不能拦住程序启动。

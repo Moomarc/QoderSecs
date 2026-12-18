@@ -44,8 +44,9 @@ QoderSecs.Tests → QoderSecs.Core
 ```text
 QoderSecsData/
 ├─ settings.json
-├─ sample-msg-rich.sxml
-├─ sample-msg-raw.sxml
+├─ message-set/
+│  ├─ sample-msg-rich.sxml
+│  └─ sample-msg-raw.sxml
 └─ logs/<配置 Id>/<yyyyMMdd_HHmmssfff_pid>/
    ├─ effective-profile.json
    ├─ sml.log
@@ -55,7 +56,8 @@ QoderSecsData/
 ## 5. 消息库与 SXML
 
 - 启动时消息库为空，只保存在内存；导出是唯一持久化方式。
-- 两份样本内嵌在 exe：sample-msg-rich 40 条、sample-msg-raw 12 条。首次启动缺哪份解哪份；解出来后是普通文件，改、删、换都不再管。解出来不等于加载。
+- 两份样本内嵌在 exe：sample-msg-rich 40 条、sample-msg-raw 12 条。首次启动缺哪份解哪份，解到 `QoderSecsData/message-set/`；版本升级时把仍在 `QoderSecsData/` 根下的旧样本移到 `message-set/`（目标已存在则都不动）。解出来后是普通文件，改、删、换都不再管。解出来不等于加载。
+- 导入／导出对话框默认指向 `message-set/`（已有库导出时优先当前库所在目录）；新建或修改的消息不自动保存到 `message-set/`。
 - S2F41 远程命令按命令名命名（`START`、`STOP`、`PP_SELECT`）；三种远程命令的应答合并为一条 `HostCommandAck`（`HCACK` 为 `00`，空 `CPList`）。
 - 导入 `.sxml` 或拖入 `.sxml`／`.xml` 会替换当前库；非空时先确认。
 - 消息按 SxFy 升序；搜索支持消息名、`S10F3`、`10 3`。
@@ -120,7 +122,7 @@ SecsExpress 要求 `<DataDictionary>` 段存在。读入缺段时补一个空段
 
 「左边选、中间改、右边看」三栏：顶部参数摘要与连接状态；左栏消息库；中栏消息属性、结构／SML 页签、属性栏与发送；右栏通信记录与详情，上下分栏可拖动。字典页与结构页共用底部属性栏。
 
-- 左栏消息按 SxFy 分浅底色：同一 SxFy 同色，不同 SxFy 异色，相邻色相错开。
+- 左栏消息按 F 奇偶分四色：奇数 F 用浅蓝／浅绿，偶数 F 用浅紫／浅橙；同一 SxFy 同色，同奇偶内不同 SxFy 按 SxFy 排序交替；搜索过滤不改变颜色。
 - 中栏停在数据字典页时，点左栏切换消息，中栏自动回到结构页显示该消息结构。
 - 左栏搜索框有内容时出现清空按钮，点击清空并恢复完整列表。
 - 结构树与字典树用层级连接线表现父子与兄弟关系：非末项竖线贯穿子树接到下一同级，末项止于分支点，横线接到本行箭头左侧。

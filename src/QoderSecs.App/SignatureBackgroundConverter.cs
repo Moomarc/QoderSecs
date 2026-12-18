@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Globalization;
 using System.Windows.Data;
 using System.Windows.Media;
@@ -7,16 +6,24 @@ using QoderSecs.Core.Messages;
 namespace QoderSecs.App;
 
 /// <summary>
-/// 左栏每条消息的底色：只由 (Stream, Function) 决定，同一个 SxFy 永远同一色，
-/// 相邻的 Function 色相按黄金角错开，S1F1 / S1F2 / S1F3 一眼能分开。
-/// 极浅的粉彩色，不抢正文的对比度；选中与悬停仍由行模板的触发器盖掉。
+/// 左栏每条消息的底色：按 Function 奇偶性分组，每组两种浅色。
+/// 奇数 F 用浅蓝/浅绿，偶数 F 用浅紫/浅橙；
+/// 同一 SxFy 永远同一色，同奇偶内不同 SxFy 按消息库顺序在两种颜色间交替。
+/// 选中与悬停仍由行模板的触发器盖掉。
 /// </summary>
 public sealed class SignatureBackgroundConverter : IValueConverter
 {
-    private const double Saturation = 0.62;
-    private const double Lightness = 0.915;
-    private const double GoldenAngle = 137.508;
-    private static readonly ConcurrentDictionary<(int Stream, int Function), SolidColorBrush> Cache = new();
+    private static readonly SolidColorBrush[] OddBrushes =
+    {
+        CreateBrush(FromHsl(210, 0.55, 0.915)),
+        CreateBrush(FromHsl(140, 0.45, 0.915))
+    };
+
+    private static readonly SolidColorBrush[] EvenBrushes =
+    {
+        CreateBrush(FromHsl(270, 0.50, 0.92)),
+        CreateBrush(FromHsl(30, 0.80, 0.91))
+    };
 
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
     {
@@ -25,22 +32,16 @@ public sealed class SignatureBackgroundConverter : IValueConverter
             return Brushes.Transparent;
         }
 
-        return Cache.GetOrAdd((entry.Stream, entry.Function), static key => CreateBrush(key.Stream, key.Function));
+        var palette = (entry.Function & 1) == 0 ? EvenBrushes : OddBrushes;
+        return palette[entry.ColorSlot & 1];
     }
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
         throw new NotSupportedException();
 
-    internal static Color ColorFor(int stream, int function)
+    private static SolidColorBrush CreateBrush(Color color)
     {
-        var hue = stream * 100 + function;
-        var degrees = hue * GoldenAngle % 360.0;
-        return FromHsl(degrees, Saturation, Lightness);
-    }
-
-    private static SolidColorBrush CreateBrush(int stream, int function)
-    {
-        var brush = new SolidColorBrush(ColorFor(stream, function));
+        var brush = new SolidColorBrush(color);
         brush.Freeze();
         return brush;
     }
