@@ -6,7 +6,7 @@
 
 ## 获取与运行
 
-- 下载 [v1.7.0](https://github.com/Moomarc/QoderSecs/releases/tag/v1.7.0) 中对应语言的 exe：`QoderSecs-zh.exe`（中文）、`QoderSecs-en.exe`（英文）、`QoderSecs-ko.exe`（韩文）。
+- 下载 [v2.0.0](https://github.com/Moomarc/QoderSecs/releases/tag/v2.0.0) 中对应语言的 exe：`QoderSecs-zh.exe`（中文）、`QoderSecs-en.exe`（英文）、`QoderSecs-ko.exe`（韩文）。
 - 目标机需要 .NET 8 Windows Desktop Runtime（x64）；只装了更高主版本运行时（如 .NET 10）也能启动，两者都在时优先用 .NET 8。exe 为框架依赖单文件，不包含运行时。
 - exe 所在目录必须可写，配置、样本和日志都保存在旁边的 `QoderSecsData/`；三个语言版本放在同一目录时共用这份数据。
 - 一个进程运行一条连接；需要多条连接时打开多个实例。
