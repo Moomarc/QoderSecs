@@ -130,32 +130,45 @@ if ($LASTEXITCODE -ne 0) { Fail 'Tests failed.' }
 
 $languages = @('zh', 'en', 'ko')
 $publicRelease = Join-Path $publicRoot 'release'
-New-Item -ItemType Directory -Force -Path $publicRelease | Out-Null
-$artifacts = @()
-$hashes = [ordered]@{}
+$stageRoot = Join-Path $localRelease ".publish-$Version"
+if (Test-Path $stageRoot) { Remove-Item -Path $stageRoot -Recurse -Force -ErrorAction Stop }
+
+$stages = @{}
 foreach ($lang in $languages) {
-    $stage = Join-Path $publicRelease "publish-$lang"
-    if (Test-Path $stage) { Remove-Item -Path $stage -Recurse -Force -ErrorAction Stop }
+    $stage = Join-Path $stageRoot $lang
+    New-Item -ItemType Directory -Force -Path $stage | Out-Null
     dotnet publish src/QoderSecs.App/QoderSecs.App.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:UiLanguage=$lang -o $stage
     if ($LASTEXITCODE -ne 0) { Fail "Publish ($lang) failed." }
     $built = Join-Path $stage 'QoderSecs.App.exe'
     if (-not (Test-Path $built)) { Fail "Publish output missing: $built" }
+    $stages[$lang] = $stage
+}
+
+# Rebuild the public release folder from scratch so old exe names and staging
+# directories cannot pile up next to the three current artifacts.
+if (Test-Path $publicRelease) { Remove-Item -Path $publicRelease -Recurse -Force -ErrorAction Stop }
+New-Item -ItemType Directory -Force -Path $publicRelease | Out-Null
+$artifacts = @()
+$hashes = [ordered]@{}
+foreach ($lang in $languages) {
+    $stage = $stages[$lang]
+    $built = Join-Path $stage 'QoderSecs.App.exe'
     $exe = Join-Path $publicRelease "QoderSecs-$lang.exe"
     Copy-Item -Path $built -Destination $exe -Force -ErrorAction Stop
     $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
     $size = (Get-Item $exe).Length
-    $hashes[$lang] = @{ Hash = $hash; Size = $size; Path = $exe }
+    $hashes[$lang] = @{ Hash = $hash; Size = $size; Path = $exe; Stage = $stage }
     $artifacts += $exe
     Write-Host "Published $lang exe: $exe ($size bytes, SHA256 $hash)"
 }
 
 # The public build is the one we upload; mirror the same bytes into the private
 # workspace so the exe the user double-clicks for local testing is never stale.
-$localRelease = Join-Path $privateRoot 'release'
 try {
     New-Item -ItemType Directory -Force -Path $localRelease | Out-Null
     foreach ($lang in $languages) {
         $exe = $hashes[$lang].Path
+        $stage = $hashes[$lang].Stage
         $localExe = Join-Path $localRelease "QoderSecs-$lang.exe"
         Copy-Item -Path $exe -Destination $localExe -Force -ErrorAction Stop
         foreach ($pdbName in @('QoderSecs.App.pdb', 'QoderSecs.Core.pdb')) {
@@ -167,6 +180,7 @@ try {
         }
     }
 } catch {
+    Remove-Item -Path $stageRoot -Recurse -Force -ErrorAction SilentlyContinue
     Fail "Local release copy failed (close the running QoderSecs exe and retry): $($_.Exception.Message)"
 }
 foreach ($lang in $languages) {
@@ -174,6 +188,7 @@ foreach ($lang in $languages) {
     $localHash = (Get-FileHash $localExe -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($localHash -ne $hashes[$lang].Hash) { Fail "Local release copy ($lang) does not match the published artifact." }
 }
+Remove-Item -Path $stageRoot -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host "Local release updated: $localRelease (zh, en, ko)"
 
 if (-not $Notes) {
