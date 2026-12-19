@@ -35,15 +35,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private const int StructureRefreshDelayMilliseconds = 250;
 
     /// <summary>状态点的颜色。冻结过的画刷可以跨线程给绑定用，不用每次新建。</summary>
-    private static readonly Brush OnlineBrush = Frozen("#16A34A");
-    private static readonly Brush PeerLostBrush = Frozen("#DC2626");
+    private static readonly Brush OnlineBrush = Frozen("#15803D");
+    private static readonly Brush PeerLostBrush = Frozen("#C8322A");
     private static readonly Brush OccupiedBrush = Frozen("#B45309");
-    private static readonly Brush BusyBrush = Frozen("#D97706");
-    private static readonly Brush OfflineBrush = Frozen("#9CA3AF");
+    private static readonly Brush BusyBrush = Frozen("#C2710C");
+    private static readonly Brush OfflineBrush = Frozen("#94A3B3");
 
     /// <summary>状态栏两种颜色：平时和 XAML 里的 MutedBrush 一致，报错用红。</summary>
-    private static readonly Brush StatusMutedBrush = Frozen("#667085");
-    private static readonly Brush StatusErrorBrush = Frozen("#DC2626");
+    private static readonly Brush StatusMutedBrush = Frozen("#5F7075");
+    private static readonly Brush StatusErrorBrush = Frozen("#C8322A");
 
     private readonly ConnectionSettingsStore _settingsStore;
     private readonly ConnectionLink _link = new();
@@ -2712,11 +2712,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             _editingNode = null;
         }
 
-        foreach (var entry in DataEntries)
+        for (var i = 0; i < DataEntries.Count; i++)
         {
             // 从活元素重新拍一份，不能用 entry.Node：那份是条目解析时的快照，
             // 之后在字典里加的子项、改的值都不在里面——旧写法就是这么让树上一个字没变的。
-            EntryRootItems.Add(new StructureNodeViewModel(new StructureNode(entry.Element), null, this));
+            EntryRootItems.Add(new StructureNodeViewModel(
+                new StructureNode(DataEntries[i].Element),
+                null,
+                this,
+                hasNextSibling: i < DataEntries.Count - 1));
         }
 
         foreach (var node in _entryNodes)

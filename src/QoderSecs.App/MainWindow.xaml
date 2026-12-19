@@ -11,7 +11,7 @@
         MinHeight="680"
         UseLayoutRounding="True"
         TextOptions.TextFormattingMode="Display"
-        Background="#F4F5F7"
+        Background="#EDF1F2"
         FontFamily="{DynamicResource UiFontFamily}"
         FontSize="13"
         PreviewKeyDown="WindowPreviewKeyDown"
@@ -26,34 +26,35 @@
              设计 Token
              数值取自 lepoco/WPF UI 与 Kinnara/ModernWpf 的 Fluent token：
              控件圆角 4、浮层圆角 8、卡片静止态无阴影、描边走深色的低透明度、
-             正文近黑、次要文字 62% 黑。强调色沿用本项目既有的 #2563EB。
+             正文近黑、次要文字 62% 黑。强调色改用深青 #0B6E75，与墨青 logo 同一色系，
+             比原来的亮蓝沉一些，不抢内容。
              要调整观感只改这一段，下面所有模板都引用这些 key。
              ============================================================ -->
-        <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#F4F5F7" />
+        <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#EDF1F2" />
         <SolidColorBrush x:Key="PanelBrush" Color="#FFFFFF" />
-        <SolidColorBrush x:Key="SubtleSurfaceBrush" Color="#F7F8FA" />
-        <SolidColorBrush x:Key="BorderBrush" Color="#E3E7ED" />
-        <SolidColorBrush x:Key="DividerBrush" Color="#EEF1F5" />
-        <SolidColorBrush x:Key="ControlBorderBrush" Color="#D5DAE2" />
-        <SolidColorBrush x:Key="ControlHoverBorderBrush" Color="#BFC6D1" />
-        <SolidColorBrush x:Key="HoverBrush" Color="#F4F6F8" />
-        <SolidColorBrush x:Key="SelectedBrush" Color="#EDF3FF" />
-        <SolidColorBrush x:Key="TextPrimaryBrush" Color="#1F2328" />
-        <SolidColorBrush x:Key="MutedBrush" Color="#667085" />
-        <SolidColorBrush x:Key="PrimaryBrush" Color="#2563EB" />
-        <SolidColorBrush x:Key="PrimaryHoverBrush" Color="#1D4ED8" />
-        <SolidColorBrush x:Key="PrimaryPressedBrush" Color="#1E40AF" />
-        <SolidColorBrush x:Key="DangerBrush" Color="#D92D20" />
-        <!-- 成功色目前只给「收到」那个方向点：发出用强调蓝，收到用绿，一眼分左右。 -->
+        <SolidColorBrush x:Key="SubtleSurfaceBrush" Color="#F5F8F8" />
+        <SolidColorBrush x:Key="BorderBrush" Color="#DCE4E6" />
+        <SolidColorBrush x:Key="DividerBrush" Color="#E8EEF0" />
+        <SolidColorBrush x:Key="ControlBorderBrush" Color="#CBD7DA" />
+        <SolidColorBrush x:Key="ControlHoverBorderBrush" Color="#AEC0C4" />
+        <SolidColorBrush x:Key="HoverBrush" Color="#F1F5F6" />
+        <SolidColorBrush x:Key="SelectedBrush" Color="#DEF0EF" />
+        <SolidColorBrush x:Key="TextPrimaryBrush" Color="#162429" />
+        <SolidColorBrush x:Key="MutedBrush" Color="#5F7075" />
+        <SolidColorBrush x:Key="PrimaryBrush" Color="#0B6E75" />
+        <SolidColorBrush x:Key="PrimaryHoverBrush" Color="#095D63" />
+        <SolidColorBrush x:Key="PrimaryPressedBrush" Color="#074C52" />
+        <SolidColorBrush x:Key="DangerBrush" Color="#C8322A" />
+        <!-- 成功色目前只给「收到」那个方向点：发出用深青，收到用绿，一眼分左右。 -->
         <SolidColorBrush x:Key="SuccessBrush" Color="#15803D" />
-        <SolidColorBrush x:Key="ScrollThumbBrush" Color="#C9CFD9" />
-        <SolidColorBrush x:Key="ScrollThumbHoverBrush" Color="#A8B0BC" />
+        <SolidColorBrush x:Key="ScrollThumbBrush" Color="#C2CED1" />
+        <SolidColorBrush x:Key="ScrollThumbHoverBrush" Color="#A0B2B6" />
         <SolidColorBrush x:Key="WarningBrush" Color="#B45309" />
         <!-- 结构树的层级连接线：比 DividerBrush 深一档才看得出纵向脉络，又不至于压过类型色块。 -->
-        <SolidColorBrush x:Key="TreeGuideBrush" Color="#D2D9E3" />
-        <CornerRadius x:Key="ControlCornerRadius">4</CornerRadius>
-        <CornerRadius x:Key="PanelCornerRadius">6</CornerRadius>
-        <CornerRadius x:Key="OverlayCornerRadius">8</CornerRadius>
+        <SolidColorBrush x:Key="TreeGuideBrush" Color="#C8D6D9" />
+        <CornerRadius x:Key="ControlCornerRadius">5</CornerRadius>
+        <CornerRadius x:Key="PanelCornerRadius">8</CornerRadius>
+        <CornerRadius x:Key="OverlayCornerRadius">10</CornerRadius>
 
         <!-- 字体三档，各留回退：本机 Win11 有 Segoe UI Variable 和 Cascadia Mono，
              同事的机器缺字时依次落到 Segoe UI / Consolas，不会变成宋体或方框。
@@ -1220,6 +1221,7 @@
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
                             <!-- 两层的用意：底下一层铺选中色（整行），上面这层只负责悬浮反馈。
                                  悬浮色带透明度，压在选中色上不会把选中状态盖掉；
@@ -1297,10 +1299,10 @@
                             <!-- 层级连接线：子项容器左缘正好落在父行展开箭头中心
                                  （PART_Header 左内边距 8 + 箭头半宽 8 = 16，子项左缩也 16），
                                  所以竖线贴本行左缘画就能和父箭头对齐，横线接到本行箭头左侧。
-                                 非末项竖线贯穿整行（含子树）接到下一同级；末项只画到分支点，避免线条拖过子树。
+                                 非末项竖线贯穿整行（含子树和同级间空隙）接到下一同级；末项只画到分支点，避免线条拖过子树。
                                  IsHitTestVisible=False，不挡拖放和点击。 -->
                             <Border x:Name="GuideVertical"
-                                    Grid.RowSpan="2"
+                                    Grid.RowSpan="3"
                                     Width="1"
                                     HorizontalAlignment="Left"
                                     Background="{StaticResource TreeGuideBrush}"
@@ -1346,6 +1348,24 @@
                             <ItemsPresenter x:Name="ItemsHost"
                                             Grid.Row="1"
                                             Margin="16,0,0,0" />
+                            <!-- 同级节点之间的呼吸位：挂在非末项整棵子树的底下，
+                                 父子之间不留额外空隙。竖线 RowSpan 覆盖这一行，所以线条不断。 -->
+                            <Border x:Name="SiblingGap"
+                                    Grid.Row="2"
+                                    Height="8"
+                                    Background="Transparent"
+                                    IsHitTestVisible="False">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasNextSibling}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                            </Border>
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsExpanded" Value="False">
@@ -1529,7 +1549,7 @@
                 Grid.Row="0"
                 Height="52"
                 Padding="14,0"
-                Background="White"
+                Background="{StaticResource PanelBrush}"
                 BorderBrush="{StaticResource BorderBrush}"
                 BorderThickness="0,0,0,1">
             <Grid>
@@ -1541,13 +1561,48 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <TextBlock Margin="0,0,16,0"
-                           VerticalAlignment="Center"
-                           FontFamily="{StaticResource DisplayFontFamily}"
-                           FontSize="16"
-                           FontWeight="SemiBold"
-                           Foreground="{StaticResource TextPrimaryBrush}"
-                           Text="QoderSecs" />
+                <StackPanel Margin="0,0,16,0"
+                            VerticalAlignment="Center"
+                            AutomationProperties.AutomationId="AppBrand"
+                            Orientation="Horizontal">
+                    <Viewbox Width="28" Height="28" SnapsToDevicePixels="True">
+                        <Canvas Width="256" Height="256">
+                            <Rectangle Canvas.Left="6"
+                                       Canvas.Top="6"
+                                       Width="244"
+                                       Height="244"
+                                       RadiusX="58"
+                                       RadiusY="58"
+                                       Stroke="#1CFFFFFF"
+                                       StrokeThickness="1.6">
+                                <Rectangle.Fill>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                        <GradientStop Offset="0" Color="#142A38" />
+                                        <GradientStop Offset="1" Color="#0A1620" />
+                                    </LinearGradientBrush>
+                                </Rectangle.Fill>
+                            </Rectangle>
+                            <Path Data="M 180,82 L 112,82 C 98.746,82 88,92.746 88,106 C 88,119.254 98.746,130 112,130 L 128,130"
+                                  Stroke="#F7FBFB"
+                                  StrokeThickness="34"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Flat"
+                                  StrokeLineJoin="Round" />
+                            <Path Data="M 128,130 L 144,130 C 157.254,130 168,140.746 168,154 C 168,167.254 157.254,178 144,178 L 76,178"
+                                  Stroke="#48C6B8"
+                                  StrokeThickness="34"
+                                  StrokeStartLineCap="Flat"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round" />
+                        </Canvas>
+                    </Viewbox>
+                    <TextBlock Margin="8,0,0,0"
+                               VerticalAlignment="Center"
+                               FontFamily="{StaticResource DisplayFontFamily}"
+                               FontSize="16"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource TextPrimaryBrush}"><Run Foreground="{StaticResource TextPrimaryBrush}">Qoder</Run><Run Foreground="{StaticResource PrimaryBrush}">Secs</Run></TextBlock>
+                </StackPanel>
 
                 <TextBlock Grid.Column="1"
                            Margin="0,0,12,0"
@@ -2114,12 +2169,45 @@
                                         Width="200"
                                         IsEnabled="{Binding HasSelectedMessage}">
                                 <TextBlock Style="{StaticResource FieldLabelStyle}" Text="{Binding AutoReplyFieldLabel}" />
-                                <ComboBox AutomationProperties.AutomationId="MessageAutoReply"
+                                <ComboBox x:Name="MessageAutoReplyCombo"
+                                          AutomationProperties.AutomationId="MessageAutoReply"
                                           AutomationProperties.Name="{Binding AutoReplyFieldLabel}"
-                                          DisplayMemberPath="Display"
+                                          DropDownOpened="MessageAutoReplyDropDownOpened"
                                           ItemsSource="{Binding AutoReplyCandidates}"
                                           SelectedItem="{Binding MessageAutoReply}"
                                           ToolTip="{x:Static loc:AppStrings.AutoReplyTip}">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <!-- F+1 匹配项置顶，前面给一颗强调色圆点：不靠颜色染整行，
+                                                 也不加文字标签，扫一眼就知道哪几项是常见的应答。 -->
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="12" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Ellipse Width="5"
+                                                         Height="5"
+                                                         HorizontalAlignment="Left"
+                                                         VerticalAlignment="Center"
+                                                         Fill="{StaticResource PrimaryBrush}">
+                                                    <Ellipse.Style>
+                                                        <Style TargetType="Ellipse">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsReplyMatch}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Visible" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Ellipse.Style>
+                                                </Ellipse>
+                                                <TextBlock Grid.Column="1"
+                                                           VerticalAlignment="Center"
+                                                           Text="{Binding Display}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
                                     <ComboBox.ItemContainerStyle>
                                         <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
                                             <!-- 不加这个，下拉项的 UIA 名字就是 AutoReplyOption 的 ToString()，
@@ -2913,7 +3001,6 @@
                                  AcceptsReturn="True"
                                  Background="{StaticResource SubtleSurfaceBrush}"
                                  BorderBrush="{StaticResource DividerBrush}"
-                                 FontFamily="{StaticResource MonoFontFamily}"
                                  FontSize="12"
                                  HorizontalScrollBarVisibility="Auto"
                                  IsReadOnly="True"
@@ -2928,6 +3015,7 @@
                                      只设 VerticalContentAlignment 只做到上下居中，文字还贴在
                                      左边，和上面「尚无通信记录」的居中对不上，所以补 TextAlignment。 -->
                                 <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+                                    <Setter Property="FontFamily" Value="{StaticResource MonoFontFamily}" />
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding SelectedRecord}" Value="{x:Null}">
                                             <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -2948,7 +3036,7 @@
         <Border Grid.Row="2"
                 Height="30"
                 Padding="12,0"
-                Background="White"
+                Background="{StaticResource PanelBrush}"
                 BorderBrush="{StaticResource BorderBrush}"
                 BorderThickness="0,1,0,0">
             <!-- 出错时变红：状态栏一句话要能区分「刚才那句是报错了」还是「已保存」这类提示。 -->

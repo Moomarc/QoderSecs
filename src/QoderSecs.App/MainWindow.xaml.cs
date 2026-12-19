@@ -119,6 +119,32 @@ public partial class MainWindow : Window
         return null;
     }
 
+    /// <summary>
+    /// 自动回复下拉框每次打开都从顶上开始看：匹配的 F+1 候选排在最前面，
+    /// 不能被「当前选中项在下面」的自动滚动顶走。WPF 的自动滚动在打开后才落地，
+    /// 所以排到 Loaded 优先级再拉回顶部。
+    /// </summary>
+    private void MessageAutoReplyDropDownOpened(object? sender, EventArgs e)
+    {
+        if (sender is not ComboBox combo)
+        {
+            return;
+        }
+
+        Dispatcher.BeginInvoke(
+            DispatcherPriority.Loaded,
+            new Action(() =>
+            {
+                if (!combo.IsDropDownOpen
+                    || combo.Template.FindName("PART_Popup", combo) is not Popup { Child: { } popupChild })
+                {
+                    return;
+                }
+
+                FindVisualChild<ScrollViewer>(popupChild)?.ScrollToTop();
+            }));
+    }
+
     private void ConfigPanelTogglePreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (!ConfigPanelPopup.IsOpen)

@@ -48,17 +48,26 @@ public sealed class StructureNodeViewModel : ObservableObject
     private bool _isSelected;
     private bool _isEditing;
 
-    public StructureNodeViewModel(StructureNode node, StructureNodeViewModel? parent, MainViewModel owner)
+    public StructureNodeViewModel(
+        StructureNode node,
+        StructureNodeViewModel? parent,
+        MainViewModel owner,
+        bool hasNextSibling = false)
     {
         Node = node;
         Element = node.Element;
         Parent = parent;
+        HasNextSibling = hasNextSibling;
         Owner = owner;
         owner.RegisterNode(this);
 
-        foreach (var child in node.Children)
+        for (var i = 0; i < node.Children.Count; i++)
         {
-            Children.Add(new StructureNodeViewModel(child, this, owner));
+            Children.Add(new StructureNodeViewModel(
+                node.Children[i],
+                this,
+                owner,
+                hasNextSibling: i < node.Children.Count - 1));
         }
     }
 
@@ -73,6 +82,9 @@ public sealed class StructureNodeViewModel : ObservableObject
 
     /// <summary>同一父级下的最后一项：竖线画到这一行的分支点就结束，不再往下拖。</summary>
     public bool IsLastChild => Parent is { Children.Count: > 0 } && ReferenceEquals(Parent.Children[^1], this);
+
+    /// <summary>同级后面还有节点：子树底部留一段空隙，把同级的相邻分支隔开。</summary>
+    public bool HasNextSibling { get; }
 
     public MainViewModel Owner { get; }
 

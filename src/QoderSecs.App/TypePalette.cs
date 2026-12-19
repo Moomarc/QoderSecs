@@ -9,17 +9,17 @@ namespace QoderSecs.App;
 /// </summary>
 public static class TypePalette
 {
-    public static SolidColorBrush List { get; } = Frozen(0x64, 0x74, 0x8B);
+    public static SolidColorBrush List { get; } = Frozen(0x5E, 0x6E, 0x80);
 
-    public static SolidColorBrush Text { get; } = Frozen(0x16, 0xA3, 0x4A);
+    public static SolidColorBrush Text { get; } = Frozen(0x1A, 0x87, 0x54);
 
-    public static SolidColorBrush Binary { get; } = Frozen(0xD9, 0x77, 0x06);
+    public static SolidColorBrush Binary { get; } = Frozen(0xC4, 0x7A, 0x10);
 
-    public static SolidColorBrush Boolean { get; } = Frozen(0x93, 0x33, 0xEA);
+    public static SolidColorBrush Boolean { get; } = Frozen(0x7F, 0x4B, 0xC0);
 
-    public static SolidColorBrush Unknown { get; } = Frozen(0x9C, 0xA3, 0xAF);
+    public static SolidColorBrush Unknown { get; } = Frozen(0x94, 0xA0, 0xA8);
 
-    public static SolidColorBrush Numeric { get; } = Frozen(0x25, 0x63, 0xEB);
+    public static SolidColorBrush Numeric { get; } = Frozen(0x2E, 0x6F, 0xB0);
 
     public static SolidColorBrush Of(SecsItemType? type) => type switch
     {
