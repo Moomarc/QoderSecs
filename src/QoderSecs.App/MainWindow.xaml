@@ -124,21 +124,25 @@
         <!-- 类型徽标（L / A / U4 …）：三处同源，写在一处才不会漂移。
              字母必须显式 VerticalAlignment=Center：水平 StackPanel 会把子元素拉到
              整行高，TextBlock 拉伸后文字贴的是行盒顶部，看起来就落在色块中间偏上。
-             色块也固定 16 高并居中，不跟着旁边的名称行盒变高。 -->
+             色块也固定 16 高并居中，不跟着旁边的名称行盒变高。
+             浅底、细描边、深色字，和 TypePalette 的三个颜色一一对应。 -->
         <Style x:Key="TypeBadgeBorderStyle" TargetType="Border">
             <Setter Property="Height" Value="16" />
             <Setter Property="MinWidth" Value="18" />
-            <Setter Property="Padding" Value="5,0" />
+            <Setter Property="Padding" Value="4,0" />
             <Setter Property="Margin" Value="0,0,6,0" />
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="Background" Value="{Binding BadgeBrush}" />
-            <Setter Property="CornerRadius" Value="3" />
+            <Setter Property="BorderBrush" Value="{Binding BadgeBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
         </Style>
         <Style x:Key="TypeBadgeTextStyle" TargetType="TextBlock">
             <Setter Property="FontFamily" Value="{StaticResource MonoFontFamily}" />
             <Setter Property="FontSize" Value="10.5" />
             <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Foreground" Value="{Binding BadgeForegroundBrush}" />
             <Setter Property="HorizontalAlignment" Value="Center" />
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="TextAlignment" Value="Center" />
@@ -1155,7 +1159,8 @@
         <!-- 挂在 TreeViewItem 上而不是行内容上：整行（含展开箭头）右键都能出菜单。
              共享实例，DataContext 由 PlacementTarget 继承，所以绑定照旧走节点 VM。
              两个添加项按节点类型收掉：非列表元素加不了子项、根元素没有同级，
-             留着只会让人点下去看状态栏报错。 -->
+             留着只会让人点下去看状态栏报错。字典树不出现「+同级」，新增条目统一走
+             工具栏；「存入字典」只在结构页工具栏，不在这份右键里重复。 -->
         <ContextMenu x:Key="NodeContextMenu">
             <MenuItem Header="{x:Static loc:AppStrings.AddChild}"
                       Visibility="{Binding AddChildVisibility}"
@@ -1192,12 +1197,6 @@
             <MenuItem Header="{x:Static loc:AppStrings.Paste}"
                       InputGestureText="Ctrl+V"
                       Command="{Binding Owner.PasteNodeCommand}" />
-            <Separator />
-            <Separator Visibility="{Binding SaveAsEntryVisibility}" />
-            <MenuItem Header="{x:Static loc:AppStrings.SaveToDictionary}"
-                      Visibility="{Binding SaveAsEntryVisibility}"
-                      Command="{Binding Owner.SaveNodeAsEntryCommand}"
-                      ToolTip="{x:Static loc:AppStrings.SaveToDictionaryTip}" />
         </ContextMenu>
 
         <!-- 两棵树共用同一套行样式：结构页那棵和字典页那棵都是 SECS-II 子树，
@@ -1348,8 +1347,9 @@
                             <ItemsPresenter x:Name="ItemsHost"
                                             Grid.Row="1"
                                             Margin="16,0,0,0" />
-                            <!-- 同级节点之间的呼吸位：挂在非末项整棵子树的底下，
-                                 父子之间不留额外空隙。竖线 RowSpan 覆盖这一行，所以线条不断。 -->
+                            <!-- 同级列表之间的呼吸位：挂在非末项整棵子树的底下；
+                                 并列 L 之间留空，同级叶子（多个 A）不留，和父子一样紧凑。
+                                 竖线 RowSpan 覆盖这一行，所以线条不断。 -->
                             <Border x:Name="SiblingGap"
                                     Grid.Row="2"
                                     Height="8"
@@ -1359,7 +1359,7 @@
                                     <Style TargetType="Border">
                                         <Setter Property="Visibility" Value="Collapsed" />
                                         <Style.Triggers>
-                                            <DataTrigger Binding="{Binding HasNextSibling}" Value="True">
+                                            <DataTrigger Binding="{Binding ShowsSiblingGap}" Value="True">
                                                 <Setter Property="Visibility" Value="Visible" />
                                             </DataTrigger>
                                         </Style.Triggers>
@@ -1567,33 +1567,25 @@
                             Orientation="Horizontal">
                     <Viewbox Width="28" Height="28" SnapsToDevicePixels="True">
                         <Canvas Width="256" Height="256">
-                            <Rectangle Canvas.Left="6"
-                                       Canvas.Top="6"
-                                       Width="244"
-                                       Height="244"
-                                       RadiusX="58"
-                                       RadiusY="58"
-                                       Stroke="#1CFFFFFF"
-                                       StrokeThickness="1.6">
-                                <Rectangle.Fill>
-                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                        <GradientStop Offset="0" Color="#142A38" />
-                                        <GradientStop Offset="1" Color="#0A1620" />
-                                    </LinearGradientBrush>
-                                </Rectangle.Fill>
-                            </Rectangle>
-                            <Path Data="M 180,82 L 112,82 C 98.746,82 88,92.746 88,106 C 88,119.254 98.746,130 112,130 L 128,130"
-                                  Stroke="#F7FBFB"
-                                  StrokeThickness="34"
-                                  StrokeStartLineCap="Round"
-                                  StrokeEndLineCap="Flat"
-                                  StrokeLineJoin="Round" />
-                            <Path Data="M 128,130 L 144,130 C 157.254,130 168,140.746 168,154 C 168,167.254 157.254,178 144,178 L 76,178"
-                                  Stroke="#48C6B8"
-                                  StrokeThickness="34"
+                            <Rectangle Canvas.Left="8"
+                                       Canvas.Top="8"
+                                       Width="240"
+                                       Height="240"
+                                       Fill="#0F292E"
+                                       RadiusX="54"
+                                       RadiusY="54" />
+                            <Path Data="M 132,68 L 82,128 L 132,188"
+                                  Stroke="#EAF3F1"
+                                  StrokeThickness="24"
                                   StrokeStartLineCap="Flat"
-                                  StrokeEndLineCap="Round"
-                                  StrokeLineJoin="Round" />
+                                  StrokeEndLineCap="Flat"
+                                  StrokeLineJoin="Miter" />
+                            <Path Data="M 124,68 L 174,128 L 124,188"
+                                  Stroke="#57BEB4"
+                                  StrokeThickness="24"
+                                  StrokeStartLineCap="Flat"
+                                  StrokeEndLineCap="Flat"
+                                  StrokeLineJoin="Miter" />
                         </Canvas>
                     </Viewbox>
                     <TextBlock Margin="8,0,0,0"

@@ -153,7 +153,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         AddChildCommand = new RelayCommand<SecsItemType>(AddChild, CanAddChildToSelection);
         AddSiblingCommand = new RelayCommand<SecsItemType>(
             AddSibling,
-            () => SelectedNode is not null && StructureEditor.CanAddSibling(SelectedNode.Element));
+            () => SelectedNode is { IsDictionaryTree: false } node && StructureEditor.CanAddSibling(node.Element));
         DeleteNodeCommand = new RelayCommand(DeleteNode, () => SelectedNode is not null);
         CopyNodeCommand = new RelayCommand(CopyNode, () => SelectedNode is not null);
         PasteNodeCommand = new RelayCommand(PasteNode, CanPasteNode);
@@ -1906,13 +1906,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        // 条目那一层的「同级」是另一条条目，归字典那条排版路管，不走结构树那一步。
-        if (IsEntryNode(node) && node.Parent is null && FindDataEntry(node) is { } currentEntry)
-        {
-            CreateEntry(type, currentEntry);
-            return;
-        }
-
         var added = StructureEditor.AddSibling(node.Element, type);
         if (added is null)
         {
@@ -2630,8 +2623,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// </summary>
     public bool HasAddChildTarget => CanAddChildToSelection();
 
-    public bool HasAddSiblingTarget => SelectedNode is not null
-        && StructureEditor.CanAddSibling(SelectedNode.Element);
+    public bool HasAddSiblingTarget => SelectedNode is { IsDictionaryTree: false } node
+        && StructureEditor.CanAddSibling(node.Element);
 
     // ---------- 数据字典条目：单独存起来的 data 和 list ----------
 
@@ -2720,7 +2713,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 new StructureNode(DataEntries[i].Element),
                 null,
                 this,
-                hasNextSibling: i < DataEntries.Count - 1));
+                hasNextSibling: i < DataEntries.Count - 1,
+                isDictionaryTree: true));
         }
 
         foreach (var node in _entryNodes)
@@ -2798,21 +2792,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>
     /// 「新增数据」的类型菜单走这里，建在末尾。
     /// </summary>
-    private void NewEntry(SecsItemType type) => CreateEntry(type, null);
+    private void NewEntry(SecsItemType type) => CreateEntry(type);
 
     /// <summary>
     /// 建一条条目。建出来先不带名字：数据元素的名字可空也可重（SecsExpress 实测），
     /// 空着让人在行上填，比编一个「新条目」那种假名字干净。
-    /// <paramref name="after"/> 是给「在某一条目下面添加同级」用的——条目那一层的同级就是另一条条目，
-    /// 必须走 Core 的 NewEntry 那条排版路（它管着条目之间那格换行和 8 空格），
-    /// 直接用 StructureEditor.AddSibling 会把两行挤成一行。
     /// </summary>
-    private void CreateEntry(SecsItemType type, DataEntry? after)
+    private void CreateEntry(SecsItemType type)
     {
         DataEntry entry;
         try
         {
-            entry = _library.NewEntry(string.Empty, type, after);
+            entry = _library.NewEntry(string.Empty, type);
         }
         catch (Exception exception) when (exception is ArgumentException or FormatException)
         {
@@ -2828,21 +2819,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             BeginStructureEdit(node);
         }
 
-        StatusMessage = after is null
-            ? Loc.T($"已在字典里新建 {SecsItemTypes.ElementName(type)} 条目，名字直接在行上填（可以留空）。", $"Created {SecsItemTypes.ElementName(type)} entry in the dictionary; edit the name inline (optional).", $"사전에 {SecsItemTypes.ElementName(type)} 항목을 만들었습니다. 이름은 행에서 바로 입력하세요(비워 둘 수 있음).")
-            : Loc.T($"已在「{after.Name}」后面新建 {SecsItemTypes.ElementName(type)} 条目。", $"Created {SecsItemTypes.ElementName(type)} entry after '{after.Name}'.", $"'{after.Name}' 뒤에 {SecsItemTypes.ElementName(type)} 항목을 만들었습니다.");
-    }
-
-    /// <summary>按顶层那一节点认条目：树里选中的可能是条目里面的某一节。</summary>
-    private DataEntry? FindDataEntry(StructureNodeViewModel node)
-    {
-        var root = node;
-        while (root.Parent is { } parent)
-        {
-            root = parent;
-        }
-
-        return DataEntries.FirstOrDefault(entry => ReferenceEquals(entry.Element, root.Element));
+        StatusMessage = Loc.T($"已在字典里新建 {SecsItemTypes.ElementName(type)} 条目，名字直接在行上填（可以留空）。", $"Created {SecsItemTypes.ElementName(type)} entry in the dictionary; edit the name inline (optional).", $"사전에 {SecsItemTypes.ElementName(type)} 항목을 만들었습니다. 이름은 행에서 바로 입력하세요(비워 둘 수 있음).");
     }
 
     /// <summary>

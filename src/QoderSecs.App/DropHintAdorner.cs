@@ -11,8 +11,8 @@ namespace QoderSecs.App;
 /// </summary>
 internal sealed class DropHintAdorner : Adorner
 {
-    private static readonly Brush HintBrush = Frozen(Color.FromRgb(0x25, 0x63, 0xEB));
-    private static readonly Brush MiddleFill = Frozen(Color.FromArgb(0x18, 0x25, 0x63, 0xEB));
+    private static readonly Brush HintBrush = Frozen(Color.FromRgb(0x0B, 0x6E, 0x75));
+    private static readonly Brush MiddleFill = Frozen(Color.FromArgb(0x18, 0x0B, 0x6E, 0x75));
     private static readonly Pen HintPen = FrozenPen(HintBrush, 2);
     private static readonly Pen MiddlePen = FrozenPen(HintBrush, 1.5);
 

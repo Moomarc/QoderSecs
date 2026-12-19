@@ -5,22 +5,24 @@
     <Application.Resources>
         <!-- 类型选项的图形标签：工具栏下拉和右键「+子项 / +同级」共用这一份。
              色块和结构树同源（TypePalette），同一个 U4 在两处不会认成两种颜色。
-             只画代号，不放中文说明；15 格排 3 行 5 列，组别靠色块区分。 -->
+             只画代号，不放中文说明；15 格排 3 行 5 列，组别靠浅底色区分。 -->
         <DataTemplate x:Key="TypeOptionContentTemplate">
             <Border Height="18"
                     MinWidth="18"
                     Padding="7,0"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
-                    Background="{Binding Accent}"
-                    CornerRadius="3"
+                    Background="{Binding Background}"
+                    BorderBrush="{Binding Border}"
+                    BorderThickness="1"
+                    CornerRadius="4"
                     SnapsToDevicePixels="True">
                 <TextBlock HorizontalAlignment="Center"
                            VerticalAlignment="Center"
                            FontFamily="{DynamicResource MonoFontFamily}"
                            FontSize="12"
                            FontWeight="SemiBold"
-                           Foreground="White"
+                           Foreground="{Binding Foreground}"
                            Text="{Binding Header}"
                            TextAlignment="Center" />
             </Border>

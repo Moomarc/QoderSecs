@@ -3,25 +3,29 @@ using QoderSecs.Core.Messages;
 
 namespace QoderSecs.App;
 
+/// <summary>元素类型的徽标底色、描边和文字色，三个值一起取，避免各自配错。</summary>
+public readonly record struct TypeTone(SolidColorBrush Background, SolidColorBrush Border, SolidColorBrush Foreground);
+
 /// <summary>
 /// 元素类型的那套颜色，结构树的色块和类型下拉的色条共用一份。
 /// 分开写两份的话，下拉里 U4 是蓝的、树里是另一个蓝，对照起来反而更乱。
+/// 用浅底深字的低饱和配色，压过墨青主色的存在感，不抢名称和值。
 /// </summary>
 public static class TypePalette
 {
-    public static SolidColorBrush List { get; } = Frozen(0x5E, 0x6E, 0x80);
+    public static TypeTone List { get; } = Tone(0xE6, 0xEC, 0xEE, 0xCF, 0xDB, 0xDF, 0x37, 0x4B, 0x52);
 
-    public static SolidColorBrush Text { get; } = Frozen(0x1A, 0x87, 0x54);
+    public static TypeTone Text { get; } = Tone(0xE2, 0xF1, 0xEA, 0xC3, 0xDE, 0xD2, 0x1F, 0x60, 0x48);
 
-    public static SolidColorBrush Binary { get; } = Frozen(0xC4, 0x7A, 0x10);
+    public static TypeTone Binary { get; } = Tone(0xF6, 0xED, 0xDC, 0xE7, 0xD6, 0xB4, 0x7A, 0x50, 0x0F);
 
-    public static SolidColorBrush Boolean { get; } = Frozen(0x7F, 0x4B, 0xC0);
+    public static TypeTone Boolean { get; } = Tone(0xEE, 0xE8, 0xF5, 0xD9, 0xCC, 0xE8, 0x5A, 0x3C, 0x87);
 
-    public static SolidColorBrush Unknown { get; } = Frozen(0x94, 0xA0, 0xA8);
+    public static TypeTone Unknown { get; } = Tone(0xEE, 0xF1, 0xF2, 0xDC, 0xE2, 0xE4, 0x5C, 0x6E, 0x73);
 
-    public static SolidColorBrush Numeric { get; } = Frozen(0x2E, 0x6F, 0xB0);
+    public static TypeTone Numeric { get; } = Tone(0xE5, 0xEC, 0xF5, 0xC8, 0xD4, 0xE5, 0x2F, 0x52, 0x78);
 
-    public static SolidColorBrush Of(SecsItemType? type) => type switch
+    public static TypeTone Of(SecsItemType? type) => type switch
     {
         SecsItemType.List => List,
         SecsItemType.A or SecsItemType.J => Text,
@@ -30,6 +34,12 @@ public static class TypePalette
         null => Unknown,
         _ => Numeric
     };
+
+    private static TypeTone Tone(
+        byte backR, byte backG, byte backB,
+        byte lineR, byte lineG, byte lineB,
+        byte inkR, byte inkG, byte inkB) =>
+        new(Frozen(backR, backG, backB), Frozen(lineR, lineG, lineB), Frozen(inkR, inkG, inkB));
 
     private static SolidColorBrush Frozen(byte r, byte g, byte b)
     {
