@@ -4,8 +4,8 @@ namespace QoderSecs.Tests;
 
 /// <summary>
 /// 自动回复那一栏光看名字没用，要看得见目标消息的 S/F。
-/// 下拉框只显示 Core 算好的这份 Display，所以文案在这里测，不在界面里测。
-/// v1 只支持指向单条消息，不再按「像不像 F+1」加标注。
+/// 下拉框只显示 Core 算好的这份 Display，所以文案与置顶顺序都在这里测，不在界面里测。
+/// v1 只支持指向单条消息；F+1 只用于候选项排序与提示，运行时仍按名字精确取目标。
 /// </summary>
 [TestClass]
 public sealed class AutoReplyOptionTests
@@ -59,16 +59,54 @@ public sealed class AutoReplyOptionTests
         var options = AutoReplyOptions.Build(library, Current(library));
 
         // 除了「不自动回复」，只剩 别的流 / 上传图 / 就是这条：本条自己和那条没名字的不进来。
-        // 排序按 Query 的 SxF 来，所以 S1F2 在 S12 之前。
+        // 上传图是当前 S12F1 的 F+1，排到最前；其余仍按 Query 的 SxF 顺序。
         CollectionAssert.AreEqual(
             new[]
             {
                 AutoReplyOptions.NoneText,
-                "S1F2 · 别的流",
                 "S12F2 · 上传图",
+                "S1F2 · 别的流",
                 "S12F3 · 就是这条"
             },
             options.Select(option => option.Display).ToArray());
+    }
+
+    [TestMethod]
+    public void F1CandidatesAreMarkedAndPlacedFirst()
+    {
+        var library = MessageLibrary.Load(LibraryXml);
+        var options = AutoReplyOptions.Build(library, Current(library));
+
+        Assert.IsFalse(options[0].IsReplyMatch, "不自动回复不是应答匹配项");
+        Assert.IsTrue(options[1].IsReplyMatch, "同 Stream 的 F+1 是应答匹配项");
+        Assert.AreEqual("上传图", options[1].TargetName);
+        Assert.IsFalse(options[2].IsReplyMatch);
+        Assert.IsFalse(options[3].IsReplyMatch);
+    }
+
+    [TestMethod]
+    public void MultipleF1CandidatesKeepTheirSxFOrderAheadOfOthers()
+    {
+        var library = MessageLibrary.Load(
+            """
+            <SXML>
+                <MessageDictionary>
+                    <Message Name="Ack1"><Stream>2</Stream><Function>42</Function><Structure/></Message>
+                    <Message Name="Other"><Stream>1</Stream><Function>2</Function><Structure/></Message>
+                    <Message Name="Cmd"><Stream>2</Stream><Function>41</Function><WBit>1</WBit><Structure/></Message>
+                    <Message Name="Ack2"><Stream>2</Stream><Function>42</Function><Structure/></Message>
+                </MessageDictionary>
+            </SXML>
+            """);
+        var current = library.Messages.Single(entry => entry.Name == "Cmd");
+        var options = AutoReplyOptions.Build(library, current);
+
+        CollectionAssert.AreEqual(
+            new[] { AutoReplyOptions.NoneText, "S2F42 · Ack1", "S2F42 · Ack2", "S1F2 · Other" },
+            options.Select(option => option.Display).ToArray());
+        Assert.IsTrue(options[1].IsReplyMatch);
+        Assert.IsTrue(options[2].IsReplyMatch);
+        Assert.IsFalse(options[3].IsReplyMatch);
     }
 
     /// <summary>

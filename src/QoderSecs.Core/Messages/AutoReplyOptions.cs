@@ -8,12 +8,13 @@ namespace QoderSecs.Core.Messages;
 /// </summary>
 /// <param name="TargetName">写进 AutoReply 元素的那个名字；「不自动回复」这一项是 null。</param>
 /// <param name="Display">下拉框那一行的文字。</param>
-public sealed record AutoReplyOption(string? TargetName, string Display);
+/// <param name="IsReplyMatch">同 Stream 且 Function 为当前消息 F+1，只在界面上置顶提示，不参与运行时匹配。</param>
+public sealed record AutoReplyOption(string? TargetName, string Display, bool IsReplyMatch = false);
 
 /// <summary>
 /// 候选列表怎么生成放在这里而不是界面里：下拉框只显示这份 Display，不再自己算第二遍。
-/// v1 只支持指向单条消息，所以候选不再标注它像不像本条回复；当前选中的是哪一条，
-/// 由下拉框自己的选中高亮表示。
+/// v1 只支持指向单条消息；同 Stream 且 F+1 的候选排在「不自动回复」之后的最前面，
+/// 只是让常见应答更容易选到，发送时仍按名字精确取目标，不按 SxF(y+1) 推导。
 /// </summary>
 public static class AutoReplyOptions
 {
@@ -34,19 +35,28 @@ public static class AutoReplyOptions
     {
         ArgumentNullException.ThrowIfNull(library);
 
-        var options = new List<AutoReplyOption> { None };
+        var matches = new List<AutoReplyOption>();
+        var others = new List<AutoReplyOption>();
         foreach (var candidate in library.Query(null))
         {
             if (candidate.Name.Length == 0
                 || (current is not null && candidate.Index == current.Index)
-                || options.Any(option => option.TargetName == candidate.Name))
+                || others.Any(option => option.TargetName == candidate.Name)
+                || matches.Any(option => option.TargetName == candidate.Name))
             {
                 continue;
             }
 
-            options.Add(new AutoReplyOption(candidate.Name, $"{candidate.Signature} · {candidate.Name}"));
+            var isReplyMatch = current is not null
+                && candidate.Stream == current.Stream
+                && candidate.Function == current.Function + 1;
+            var option = new AutoReplyOption(candidate.Name, $"{candidate.Signature} · {candidate.Name}", isReplyMatch);
+            (isReplyMatch ? matches : others).Add(option);
         }
 
+        var options = new List<AutoReplyOption>(1 + matches.Count + others.Count) { None };
+        options.AddRange(matches);
+        options.AddRange(others);
         return options;
     }
 

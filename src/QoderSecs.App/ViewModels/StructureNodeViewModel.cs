@@ -16,7 +16,13 @@ namespace QoderSecs.App.ViewModels;
 public sealed record ItemTypeOption(SecsItemType Type, string Header)
 {
     /// <summary>和结构树的类型色块同一份颜色，两处对同一类型不会认成两种颜色。</summary>
-    public SolidColorBrush Accent => TypePalette.Of(Type);
+    private TypeTone Tone => TypePalette.Of(Type);
+
+    public SolidColorBrush Background => Tone.Background;
+
+    public SolidColorBrush Border => Tone.Border;
+
+    public SolidColorBrush Foreground => Tone.Foreground;
 
     public static IReadOnlyList<ItemTypeOption> All { get; } =
     [
@@ -48,17 +54,36 @@ public sealed class StructureNodeViewModel : ObservableObject
     private bool _isSelected;
     private bool _isEditing;
 
-    public StructureNodeViewModel(StructureNode node, StructureNodeViewModel? parent, MainViewModel owner)
+    public StructureNodeViewModel(
+        StructureNode node,
+        StructureNodeViewModel? parent,
+        MainViewModel owner,
+        bool hasNextSibling = false,
+        bool nextSiblingIsList = false,
+        bool isDictionaryTree = false)
     {
         Node = node;
         Element = node.Element;
         Parent = parent;
+        HasNextSibling = hasNextSibling;
+        ShowsSiblingGap = hasNextSibling
+            && ((parent is null && isDictionaryTree)
+                || node.ItemType == SecsItemType.List
+                || nextSiblingIsList);
+        IsDictionaryTree = isDictionaryTree;
         Owner = owner;
         owner.RegisterNode(this);
 
-        foreach (var child in node.Children)
+        for (var i = 0; i < node.Children.Count; i++)
         {
-            Children.Add(new StructureNodeViewModel(child, this, owner));
+            Children.Add(new StructureNodeViewModel(
+                node.Children[i],
+                this,
+                owner,
+                hasNextSibling: i < node.Children.Count - 1,
+                nextSiblingIsList: i < node.Children.Count - 1
+                    && node.Children[i + 1].ItemType == SecsItemType.List,
+                isDictionaryTree: isDictionaryTree));
         }
     }
 
@@ -73,6 +98,16 @@ public sealed class StructureNodeViewModel : ObservableObject
 
     /// <summary>同一父级下的最后一项：竖线画到这一行的分支点就结束，不再往下拖。</summary>
     public bool IsLastChild => Parent is { Children.Count: > 0 } && ReferenceEquals(Parent.Children[^1], this);
+
+    /// <summary>同级后面还有节点。</summary>
+    public bool HasNextSibling { get; }
+
+    /// <summary>
+    /// 子树底部是否留 8 DIP 空隙：只在同级里有列表 L 时留，
+    /// 并列的 L 彼此疏离；同级叶子（如多个 A）保持紧凑，和父子间距一致。
+    /// 字典树顶层条目各是一份独立定义，非末项一律留空。
+    /// </summary>
+    public bool ShowsSiblingGap { get; }
 
     public MainViewModel Owner { get; }
 
@@ -111,10 +146,17 @@ public sealed class StructureNodeViewModel : ObservableObject
         }
     }
 
+    /// <summary>这一行属于数据字典那棵树。</summary>
+    public bool IsDictionaryTree { get; }
+
     /// <summary>色块上的字。未知类型原样显示元素名，让"v1 不编辑"的东西也看得见是什么。</summary>
     public string TypeLabel => Node.ElementName;
 
-    public SolidColorBrush BadgeBrush => TypePalette.Of(Node.ItemType);
+    public SolidColorBrush BadgeBrush => TypePalette.Of(Node.ItemType).Background;
+
+    public SolidColorBrush BadgeBorderBrush => TypePalette.Of(Node.ItemType).Border;
+
+    public SolidColorBrush BadgeForegroundBrush => TypePalette.Of(Node.ItemType).Foreground;
 
     public string DisplayName => Node.Name ?? string.Empty;
 
@@ -170,18 +212,14 @@ public sealed class StructureNodeViewModel : ObservableObject
 
     public Visibility AddChildVisibility => CanAddChild ? Visibility.Visible : Visibility.Collapsed;
 
-    public Visibility AddSiblingVisibility => CanAddSibling ? Visibility.Visible : Visibility.Collapsed;
+    /// <summary>字典页的新增条目统一走工具栏「新增数据」，右键不再提供同级入口。</summary>
+    public bool ShowsAddSibling => CanAddSibling && !IsDictionaryTree;
+
+    public Visibility AddSiblingVisibility => ShowsAddSibling ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>两个添加项都收起来时，分隔线不能一个人留在菜单顶上。</summary>
     public Visibility AddSeparatorVisibility =>
-        CanAddChild || CanAddSibling ? Visibility.Visible : Visibility.Collapsed;
-
-    /// <summary>
-    /// 已经在字典里的节点不给「存为条目」：那一条本来就在字典里，再存一次是给自己复制一份，
-    /// 菜单里留着只会让人以为还要按这个才算保存。要另一条同级条目用「+同级」。
-    /// </summary>
-    public Visibility SaveAsEntryVisibility =>
-        SecsSections.Of(Element) == SecsSection.Dictionary ? Visibility.Collapsed : Visibility.Visible;
+        CanAddChild || ShowsAddSibling ? Visibility.Visible : Visibility.Collapsed;
 
     // ---------- 属性编辑 ----------
 

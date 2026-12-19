@@ -35,7 +35,7 @@
     <PublishDir>$(MSBuildThisFileDirectory)..\..\release\</PublishDir>
 
     <!-- exe 的版本号跟 Release 标签走，发新版时一起改。 -->
-    <Version>1.7.0</Version>
+    <Version>2.0.0</Version>
   </PropertyGroup>
 
 </Project>

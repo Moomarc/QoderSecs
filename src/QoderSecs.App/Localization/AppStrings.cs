@@ -50,7 +50,7 @@ public static class AppStrings
     public static string MessageStreamAuto => Loc.T("消息 Stream", "Message Stream", "메시지 Stream");
     public static string MessageFunctionAuto => Loc.T("消息 Function", "Message Function", "메시지 Function");
     public static string MessageWAuto => Loc.T("消息 W 位", "Message W bit", "메시지 W 비트");
-    public static string AutoReplyTip => Loc.T("收到后自动回复的消息；按名称精确匹配，单选", "Message to auto-reply with; exact name match, single choice", "수신 시 자동 응답할 메시지; 이름 정확히 일치, 단일 선택");
+    public static string AutoReplyTip => Loc.T("收到后自动回复的消息；按名称精确匹配，单选。同 Stream 的 F+1 候选置顶并带圆点", "Message to auto-reply with; exact name match, single choice. Same-stream F+1 candidates are pinned on top with a dot", "수신 시 자동 응답할 메시지; 이름 정확히 일치, 단일 선택. 같은 Stream의 F+1 후보는 점 표시와 함께 맨 위에 고정");
     public static string MessageDescriptionLabel => Loc.T("消息描述", "Message description", "메시지 설명");
     public static string MessageDescriptionTip => Loc.T("用途说明；显示在左栏悬停", "Purpose note; shown on hover in the left list", "용도 설명; 왼쪽 목록에서 마우스 오버 시 표시");
     public static string CancelWait => Loc.T("取消等待", "Cancel wait", "대기 취소");
