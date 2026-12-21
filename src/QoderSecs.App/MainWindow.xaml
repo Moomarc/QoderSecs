@@ -10,7 +10,8 @@
         MinWidth="1040"
         MinHeight="680"
         UseLayoutRounding="True"
-        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextFormattingMode="Ideal"
+        TextOptions.TextRenderingMode="Grayscale"
         Background="#EDF1F2"
         FontFamily="{DynamicResource UiFontFamily}"
         FontSize="13"
@@ -56,13 +57,16 @@
         <CornerRadius x:Key="ControlCornerRadius">5</CornerRadius>
         <CornerRadius x:Key="PanelCornerRadius">8</CornerRadius>
         <CornerRadius x:Key="OverlayCornerRadius">10</CornerRadius>
+        <!-- 内嵌卡片 / 详情框共用的边距与内边距；两侧距面板内沿 12，顶部 8、底部 12。 -->
+        <Thickness x:Key="InsetSurfaceMargin">12,8,12,12</Thickness>
+        <Thickness x:Key="InsetSurfacePadding">10,8</Thickness>
 
-        <!-- 字体三档，各留回退：本机 Win11 有 Segoe UI Variable 和 Cascadia Mono，
-             同事的机器缺字时依次落到 Segoe UI / Consolas，不会变成宋体或方框。
-             图标字体优先 Segoe Fluent Icons（Win11），回退到 MDL2（Win10 也有）。 -->
-        <FontFamily x:Key="UiFontFamily">Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Malgun Gothic</FontFamily>
-        <FontFamily x:Key="DisplayFontFamily">Segoe UI Variable Display, Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Malgun Gothic</FontFamily>
-        <FontFamily x:Key="MonoFontFamily">Cascadia Mono, Consolas, Malgun Gothic, Microsoft YaHei UI</FontFamily>
+        <!-- 字体三档都内嵌进 exe，不从系统拼字体：
+             正文与标题用更纱黑体 UI SC（拉丁与中文同族，Regular + 真实 SemiBold），
+             等宽栏位用 Cascadia Mono；系统回退只兜生僻字、箭头符号与未发布的韩文。 -->
+        <FontFamily x:Key="UiFontFamily">/QoderSecs.App;component/Fonts/#Sarasa UI SC, Microsoft YaHei UI, Segoe UI, Malgun Gothic</FontFamily>
+        <FontFamily x:Key="DisplayFontFamily">/QoderSecs.App;component/Fonts/#Sarasa UI SC, Microsoft YaHei UI, Segoe UI, Malgun Gothic</FontFamily>
+        <FontFamily x:Key="MonoFontFamily">/QoderSecs.App;component/Fonts/#Cascadia Mono, Consolas, Microsoft YaHei UI, Malgun Gothic</FontFamily>
         <FontFamily x:Key="IconFontFamily">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
         <!-- 键盘焦点框：系统那圈黑色虚线是整套界面里最后的旧控件痕迹。
@@ -112,8 +116,8 @@
             <Setter Property="LineHeight" Value="19" />
             <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
         </Style>
-        <!-- 三栏共用的栏头：36 高、单一分隔线。左中右三栏的标题从同一个样式出来，
-             避免再出现「一栏 48 一栏 28」那种各写各的。 -->
+        <!-- 三栏共用的栏头：36 高、单一分隔线、左右各 12 内边距。左中右三栏的标题和
+             栏头动作从同一个样式出来，避免再出现「一栏 48 一栏 28」那种各写各的。 -->
         <Style x:Key="PanelHeaderBorderStyle" TargetType="Border">
             <Setter Property="Height" Value="36" />
             <Setter Property="Padding" Value="12,0" />
@@ -1883,7 +1887,6 @@
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
                     <Border Grid.Row="0"
-                            Padding="12,0,8,0"
                             Style="{StaticResource PanelHeaderBorderStyle}">
                         <DockPanel>
                             <StackPanel DockPanel.Dock="Right"
@@ -2130,6 +2133,10 @@
                                       AutomationProperties.AutomationId="MessageWBit"
                                       AutomationProperties.Name="{x:Static loc:AppStrings.MessageWAuto}"
                                       Content="W"
+                                      FontFamily="{StaticResource MonoFontFamily}"
+                                      FontSize="13"
+                                      FontWeight="SemiBold"
+                                      Foreground="{StaticResource TextPrimaryBrush}"
                                       IsChecked="{Binding MessageWBit}"
                                       ToolTip="{x:Static loc:AppStrings.ReplyRequiredTip}" />
                         </Grid>
@@ -2316,7 +2323,7 @@
                                 <!-- 只读预览给一块浅底，和右栏详情区同一句话：等宽正文放在带底色的
                                      框里，和普通输入框区分开。 -->
                                 <TextBox Margin="0"
-                                         Padding="10,8"
+                                         Padding="{StaticResource InsetSurfacePadding}"
                                          AcceptsReturn="True"
                                          AutomationProperties.Name="{x:Static loc:AppStrings.SmlPreviewAuto}"
                                          Background="{StaticResource SubtleSurfaceBrush}"
@@ -2346,7 +2353,7 @@
                                            TextWrapping="Wrap" />
                                 <TextBox Grid.Row="2"
                                          Margin="0"
-                                         Padding="10,8"
+                                         Padding="{StaticResource InsetSurfacePadding}"
                                          AcceptsReturn="True"
                                          AutomationProperties.Name="{x:Static loc:AppStrings.PasteSmlAuto}"
                                          FontFamily="{StaticResource MonoFontFamily}"
@@ -2420,8 +2427,8 @@
                          SML 页没有树也没有选中节点，整条收起。 -->
                     <Border x:Name="PropertyBar"
                             Grid.Row="3"
-                            Margin="12,8,12,12"
-                            Padding="10,8"
+                            Margin="{StaticResource InsetSurfaceMargin}"
+                            Padding="{StaticResource InsetSurfacePadding}"
                             AutomationProperties.AutomationId="PropertyBar">
                         <Border.Style>
                             <Style TargetType="Border" BasedOn="{StaticResource InsetSurfaceStyle}">
@@ -2683,7 +2690,6 @@
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
                         <Border Grid.Row="0"
-                                Padding="12,0,8,0"
                                 Style="{StaticResource PanelHeaderBorderStyle}">
                             <DockPanel LastChildFill="True">
                                 <!-- 筛选和日志都塞在栏头这一行：表格上方的 36px 是唯一不占
@@ -2969,12 +2975,12 @@
                         <Border Grid.Row="0" Style="{StaticResource PanelHeaderBorderStyle}">
                             <TextBlock Style="{StaticResource SectionTitleStyle}" Text="{x:Static loc:AppStrings.DetailsTitle}" />
                         </Border>
-                        <!-- 和上面那张表用同一套表面：浅底、1px 描边、4 圆角。
+                        <!-- 和上面那张表、中栏属性栏用同一套浅底、1px 描边和 12 DIP 卡片边距；
                              以前这里是零边框的裸文本，和上方的表格格格不入。 -->
                         <TextBox x:Name="RecordDetailBox"
                                  Grid.Row="1"
-                                 Margin="4,4,4,8"
-                                 Padding="10,8"
+                                 Margin="{StaticResource InsetSurfaceMargin}"
+                                 Padding="{StaticResource InsetSurfacePadding}"
                                  AcceptsReturn="True"
                                  Background="{StaticResource SubtleSurfaceBrush}"
                                  BorderBrush="{StaticResource DividerBrush}"

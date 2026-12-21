@@ -1,14 +1,14 @@
 # QoderSecs
 
-自用的 SECS/GEM 模拟器，Windows 桌面版。v2.0.0 提供中文、英文、韩文三个独立构建；自 v2.1.0 起只发布中文版 `QoderSecs.exe`。可作为 Host 测试机台参数，也可作为 Equipment 测试 CIM；两种角色使用同一套核心代码。
+自用的 SECS/GEM 模拟器，Windows 桌面版。自 v2.1.0 起只发布中文版 `QoderSecs.exe`；v2.0.0 仍保留当时的中文、英文、韩文三份历史附件。可作为 Host 测试机台参数，也可作为 Equipment 测试 CIM；两种角色使用同一套核心代码。
 
 ![QoderSecs 主界面](docs/design/screenshots/main-window.png)
 
 ## 获取与运行
 
-- 下载 [v2.0.0](https://github.com/Moomarc/QoderSecs/releases/tag/v2.0.0) 中对应语言的 exe：`QoderSecs-zh.exe`（中文）、`QoderSecs-en.exe`（English）、`QoderSecs-ko.exe`（한국어）。三个构建功能相同，仅界面与日志文案随构建语言变化；v2.0.0 附件已于 2026-12-21 更新为修复版。自 v2.1.0 起只发布中文版 `QoderSecs.exe`。
+- 下载 [v2.1.0](https://github.com/Moomarc/QoderSecs/releases/tag/v2.1.0) 的 `QoderSecs.exe`（中文版）。旧版 [v2.0.0](https://github.com/Moomarc/QoderSecs/releases/tag/v2.0.0) 仍保留 `QoderSecs-zh.exe`、`QoderSecs-en.exe`、`QoderSecs-ko.exe` 三语附件（2026-12-21 已更新为修复版）；自 v2.1.0 起英文、韩文不再更新。
 - 目标机需要 .NET 8 Windows Desktop Runtime（x64）；只装了更高主版本运行时（如 .NET 10）也能启动，两者都在时优先使用 .NET 8。exe 为框架依赖单文件，不包含运行时。
-- exe 所在目录必须可写，配置、样本和日志都保存在旁边的 `QoderSecsData/`；多个语言版本放在同一目录时共用这份数据。
+- exe 所在目录必须可写，配置、样本和日志都保存在旁边的 `QoderSecsData/`；同目录下的多个实例共用这份数据。
 - 一个进程运行一条连接；需要多条连接时打开多个实例。
 
 ## 快速上手
@@ -51,7 +51,8 @@
 - 类型徽标采用低饱和浅底深字：L 灰、A/J 绿、B 琥珀、Boolean 紫、U/I/F 蓝，文本与数值分色。
 - 结构树右键不重复「存入字典」（结构页工具栏保留）；字典树右键不出现「+同级」，新增条目走工具栏「新增数据」。
 - 连接参数弹层与类型下拉一致：点窗外、Esc、再点触发键或主窗口切到后台都会关闭；没有单独的右上角关闭按钮。
-- 中栏底部属性栏是完整圆角卡片，与 SML 预览、右栏详情使用同一套浅底和描边。
+- 中栏底部属性栏与右栏详情使用相同的圆角卡片、浅底描边和 12 DIP 外边距；三栏栏头左右内边距统一 12 DIP。
+- 界面字体内嵌（更纱黑体 UI SC + Cascadia Mono），中英同族，不依赖目标机器字体；150% 高 DPI 下使用理想定位与灰度抗锯齿；W 标签用等宽半粗突出。
 
 ## 内置样本
 
@@ -98,7 +99,7 @@ dotnet publish src/QoderSecs.App/QoderSecs.App.csproj \
   -p:UiLanguage=zh
 ```
 
-产物在仓库根的 `release/QoderSecs.exe`；发布脚本 `tools/release.ps1` 只构建中文版并清理旧的 zh／en／ko 与韩文自包含产物。项目分为不依赖 WPF 的 `QoderSecs.Core`、WPF 界面 `QoderSecs.App` 和测试项目 `QoderSecs.Tests`。完整产品约束见 [产品规格](docs/v1-spec.md)。
+产物在仓库根的 `release/QoderSecs.exe`；自 v2.1.0 起只构建和发布中文版，旧的多语言与韩文自包含产物不再保留。界面字体随 exe 内嵌：`src/QoderSecs.App/Fonts/` 下是更纱黑体 UI SC 子集与 Cascadia Mono，许可原文同目录。项目分为不依赖 WPF 的 `QoderSecs.Core`、WPF 界面 `QoderSecs.App` 和测试项目 `QoderSecs.Tests`。完整产品约束见 [产品规格](docs/v1-spec.md)。
 
 ## 范围边界
 
@@ -108,5 +109,7 @@ SECS-I 只做点对点，不实现 SELECT/ENABLE 等控制块和多点共线。�
 
 - SecsExpress：消息库格式与使用习惯的主要参考。
 - [Secs4Net](https://github.com/mkjeff/secs4net)（MIT）：SECS/GEM 协议实现。
+- [Sarasa Gothic / 更纱黑体](https://github.com/be5invis/Sarasa-Gothic)（SIL OFL 1.1）：界面与标题字体；仓库内为 GB2312 + ASCII + 常用符号子集。
+- [Cascadia Code / Mono](https://github.com/microsoft/cascadia-code)（SIL OFL 1.1）：等宽栏位字体。
 
-本项目采用 [MIT](LICENSE) 许可。
+本项目采用 [MIT](LICENSE) 许可。字体许可原文见 `src/QoderSecs.App/Fonts/OFL-SarasaGothic.txt` 与 `OFL-CascadiaCode.txt`。
