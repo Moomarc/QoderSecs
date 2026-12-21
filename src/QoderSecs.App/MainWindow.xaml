@@ -14,6 +14,7 @@
         Background="#EDF1F2"
         FontFamily="{DynamicResource UiFontFamily}"
         FontSize="13"
+        Deactivated="WindowDeactivated"
         PreviewKeyDown="WindowPreviewKeyDown"
         PreviewMouseDown="WindowPreviewMouseDown">
     <!-- MinWidth 1040 的来由：三栏下限 230 + 460 + 300、两条分隔条 10、主区左右
@@ -158,6 +159,28 @@
             <Setter Property="SnapsToDevicePixels" Value="True" />
         </Style>
 
+        <!-- 浮层与内嵌卡片共用表面：所有浮层用同一套描边、圆角、投影，内嵌浅底区域用同一套描边和圆角。
+             各处只覆盖自身的间距与尺寸，不再各写一份颜色、圆角和阴影数值。 -->
+        <DropShadowEffect x:Key="OverlayShadowEffect"
+                          BlurRadius="18"
+                          Opacity="0.14"
+                          ShadowDepth="3" />
+        <Style x:Key="OverlaySurfaceStyle" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource PanelBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="{StaticResource OverlayCornerRadius}" />
+            <Setter Property="Effect" Value="{StaticResource OverlayShadowEffect}" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+        </Style>
+        <Style x:Key="InsetSurfaceStyle" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource SubtleSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource DividerBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+        </Style>
+
         <!-- ============================ 按钮 ============================
              尺寸与 WPF UI 一致：高 32、左右内边距 12、圆角 4、字重不加粗。
              主按钮单独一套模板，因为它悬浮/按下的颜色不能跟着次要按钮走。 -->
@@ -229,9 +252,12 @@
         </Style>
         <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}" />
 
+        <!-- 实心主按钮不画边框：背景与边框同色时圆角处两层抗锯齿叠加，150% DPI 下会露出一圈浅色细边；
+             圆角由背景自身完成。 -->
         <Style x:Key="PrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
             <Setter Property="Background" Value="{StaticResource PrimaryBrush}" />
             <Setter Property="BorderBrush" Value="{StaticResource PrimaryBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Foreground" Value="White" />
             <Setter Property="Template" Value="{StaticResource PrimaryButtonTemplate}" />
         </Style>
@@ -511,15 +537,7 @@
                                         MaxHeight="{TemplateBinding MaxDropDownHeight}"
                                         Margin="0,0,8,10"
                                         Padding="4,4,4,5"
-                                        Background="{StaticResource PanelBrush}"
-                                        BorderBrush="{StaticResource BorderBrush}"
-                                        BorderThickness="1"
-                                        CornerRadius="{StaticResource OverlayCornerRadius}">
-                                    <Border.Effect>
-                                        <DropShadowEffect BlurRadius="16"
-                                                          Opacity="0.14"
-                                                          ShadowDepth="3" />
-                                    </Border.Effect>
+                                        Style="{StaticResource OverlaySurfaceStyle}">
                                     <ScrollViewer CanContentScroll="True"
                                                   HorizontalScrollBarVisibility="Disabled"
                                                   VerticalScrollBarVisibility="Auto">
@@ -654,15 +672,7 @@
                                    VerticalOffset="-5">
                                 <Border Margin="0,0,12,12"
                                         Padding="4,5"
-                                        Background="{StaticResource PanelBrush}"
-                                        BorderBrush="{StaticResource BorderBrush}"
-                                        BorderThickness="1"
-                                        CornerRadius="{StaticResource OverlayCornerRadius}">
-                                    <Border.Effect>
-                                        <DropShadowEffect BlurRadius="18"
-                                                          Opacity="0.14"
-                                                          ShadowDepth="3" />
-                                    </Border.Effect>
+                                        Style="{StaticResource OverlaySurfaceStyle}">
                                     <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
                                 </Border>
                             </Popup>
@@ -789,15 +799,7 @@
                     <ControlTemplate TargetType="ContextMenu">
                         <Border Margin="0,0,12,12"
                                 Padding="{TemplateBinding Padding}"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{StaticResource BorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="{StaticResource OverlayCornerRadius}">
-                            <Border.Effect>
-                                <DropShadowEffect BlurRadius="18"
-                                                  Opacity="0.14"
-                                                  ShadowDepth="3" />
-                            </Border.Effect>
+                                Style="{StaticResource OverlaySurfaceStyle}">
                             <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
                         </Border>
                     </ControlTemplate>
@@ -1649,6 +1651,7 @@
                                     <Setter Property="Template" Value="{StaticResource PrimaryButtonTemplate}" />
                                     <Setter Property="Background" Value="{StaticResource PrimaryBrush}" />
                                     <Setter Property="BorderBrush" Value="{StaticResource PrimaryBrush}" />
+                                    <Setter Property="BorderThickness" Value="0" />
                                     <Setter Property="Foreground" Value="White" />
                                 </DataTrigger>
                             </Style.Triggers>
@@ -1669,32 +1672,15 @@
                     <Border MaxWidth="940"
                             Margin="10,4,10,18"
                             Padding="16"
-                            Background="{StaticResource PanelBrush}"
-                            BorderBrush="{StaticResource BorderBrush}"
-                            BorderThickness="1"
-                            CornerRadius="{StaticResource OverlayCornerRadius}">
-                        <Border.Effect>
-                            <DropShadowEffect BlurRadius="24"
-                                              Opacity="0.16"
-                                              ShadowDepth="4" />
-                        </Border.Effect>
+                            Style="{StaticResource OverlaySurfaceStyle}">
                         <StackPanel>
-                            <!-- 头部：标题 + 右侧无边框图标按钮 + 一条细分隔线。
-                                 关闭键和标题同为 28 高，分隔线压在主内容上方，层次比原来自带方框的 ✕ 清楚。 -->
                             <Border Margin="0,0,0,12"
                                     Padding="0,0,0,10"
                                     BorderBrush="{StaticResource DividerBrush}"
                                     BorderThickness="0,0,0,1">
-                                <DockPanel>
-                                    <Button DockPanel.Dock="Right"
-                                            Style="{StaticResource IconButtonStyle}"
-                                            Command="{Binding CloseConfigPanelCommand}"
-                                            Content="&#xE8BB;"
-                                            ToolTip="{x:Static loc:AppStrings.CloseTip}" />
-                                    <TextBlock FontSize="15"
-                                               Style="{StaticResource SectionTitleStyle}"
-                                               Text="{x:Static loc:AppStrings.SettingsTitle}" />
-                                </DockPanel>
+                                <TextBlock FontSize="15"
+                                           Style="{StaticResource SectionTitleStyle}"
+                                           Text="{x:Static loc:AppStrings.SettingsTitle}" />
                             </Border>
                             <WrapPanel IsEnabled="{Binding AreParametersEditable}">
                                 <StackPanel Width="145">
@@ -2432,14 +2418,13 @@
                          （条目名称 + 元素描述）删掉了：条目名称写的就是顶层元素那个 Name 属性，
                          两个框迟早对不上，选中顶层行改「名称」或树上就地改都够。
                          SML 页没有树也没有选中节点，整条收起。 -->
-                    <Border Grid.Row="3"
-                            Margin="12,8,12,0"
+                    <Border x:Name="PropertyBar"
+                            Grid.Row="3"
+                            Margin="12,8,12,12"
                             Padding="10,8"
-                            Background="{StaticResource SubtleSurfaceBrush}"
-                            BorderBrush="{StaticResource DividerBrush}"
-                            BorderThickness="0,1,0,0">
+                            AutomationProperties.AutomationId="PropertyBar">
                         <Border.Style>
-                            <Style TargetType="Border">
+                            <Style TargetType="Border" BasedOn="{StaticResource InsetSurfaceStyle}">
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding ShowsPropertyBar}" Value="False">
                                         <Setter Property="Visibility" Value="Collapsed" />

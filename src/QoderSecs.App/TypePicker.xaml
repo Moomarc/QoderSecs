@@ -68,15 +68,7 @@
                VerticalOffset="4">
             <Border Margin="0,0,12,12"
                     Padding="4,5"
-                    Background="{DynamicResource PanelBrush}"
-                    BorderBrush="{DynamicResource BorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="{DynamicResource OverlayCornerRadius}">
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="18"
-                                      Opacity="0.14"
-                                      ShadowDepth="3" />
-                </Border.Effect>
+                    Style="{DynamicResource OverlaySurfaceStyle}">
                 <!-- 15 个类型固定 5 列排 3 行；和右键菜单那份是同一个面板。 -->
                 <local:TypeMenuPanel x:Name="TypePanel" />
             </Border>

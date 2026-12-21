@@ -154,6 +154,38 @@ public partial class MainWindow : Window
 
         // StaysOpen=True 后点触发键不再被 light-dismiss 抢先收起，这里看到的就是开着的
         // 状态：手动收起并吃掉这次点击，免得 ToggleButton 鼠标抬起时又把它翻开。
+        CloseConfigPanel();
+        e.Handled = true;
+    }
+
+    /// <summary>切到别的程序时连接参数弹层跟着收起，和新增参数的类型下拉一样不独立留在前台。</summary>
+    private void WindowDeactivated(object? sender, EventArgs e)
+    {
+        if (DataContext is MainViewModel viewModel && viewModel.IsConfigPanelOpen)
+        {
+            CloseConfigPanel();
+        }
+    }
+
+    /// <summary>
+    /// 连接参数弹层的统一关闭入口：先把还停在输入框里的值写回绑定，再收起并交回焦点。
+    /// 主干、Esc、点窗外、再点触发键和切到后台都走这里，避免关闭时丢掉刚改的参数。
+    /// </summary>
+    private void CloseConfigPanel()
+    {
+        if (ConfigPanelPopup.Child is DependencyObject root)
+        {
+            foreach (var box in EnumerateVisuals<TextBox>(root))
+            {
+                box.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+            }
+
+            if (Keyboard.FocusedElement is DependencyObject focused && IsVisualDescendantOf(focused, root))
+            {
+                Keyboard.ClearFocus();
+            }
+        }
+
         if (DataContext is MainViewModel viewModel)
         {
             viewModel.IsConfigPanelOpen = false;
@@ -162,8 +194,6 @@ public partial class MainWindow : Window
         {
             ConfigPanelPopup.IsOpen = false;
         }
-
-        e.Handled = true;
     }
 
     private bool IsWithinConfigPanel(DependencyObject source)
@@ -467,7 +497,7 @@ public partial class MainWindow : Window
         // Esc 关连接参数弹层；点窗外由 WindowPreviewMouseDown 收，触发键的再次点击在它的 Preview 里收。
         if (e.Key == Key.Escape && viewModel.IsConfigPanelOpen)
         {
-            viewModel.IsConfigPanelOpen = false;
+            CloseConfigPanel();
             e.Handled = true;
             return;
         }
@@ -631,7 +661,7 @@ public partial class MainWindow : Window
             && !ConfigPanelToggle.IsAncestorOf(clickSource)
             && !IsWithinConfigPanel(clickSource))
         {
-            viewModel.IsConfigPanelOpen = false;
+            CloseConfigPanel();
         }
 
         if (e.OriginalSource is Visual source)

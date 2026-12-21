@@ -18,7 +18,6 @@ public static class AppStrings
     public static string BooleanTipShort => Loc.T("下拉选，或直接按 0 / 1", "Pick from the list or type 0 / 1", "목록에서 선택하거나 0 / 1 입력");
     public static string LargeValueInline => Loc.T("大值，行内不展开", "Large value; not expanded inline", "큰 값, 행 내에서 펼치지 않음");
     public static string SettingsButton => Loc.T("连接参数 ▾", "Settings ▾", "연결 설정 ▾");
-    public static string CloseTip => Loc.T("关闭", "Close", "닫기");
     public static string SettingsTitle => Loc.T("连接参数", "Connection settings", "연결 설정");
     public static string RoleLabel => Loc.T("角色", "Role", "역할");
     public static string TransportLabel => Loc.T("传输方式", "Transport", "전송");

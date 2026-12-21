@@ -126,11 +126,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public MainViewModel(ConnectionSettingsStore settingsStore)
     {
         _settingsStore = settingsStore;
-        CloseConfigPanelCommand = AsyncCommand(() =>
-        {
-            IsConfigPanelOpen = false;
-            return Task.CompletedTask;
-        });
         ImportLibraryCommand = AsyncCommand(ImportLibraryAsync);
         ExportLibraryCommand = AsyncCommand(ExportLibraryAsync);
         ClearLibraryCommand = AsyncCommand(() =>
@@ -204,8 +199,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public IReadOnlyList<SerialStopBits> SerialStopBitOptions { get; } = Enum.GetValues<SerialStopBits>();
 
     public IReadOnlyList<SerialFlowControl> SerialFlowControls { get; } = Enum.GetValues<SerialFlowControl>();
-
-    public AsyncRelayCommand CloseConfigPanelCommand { get; }
 
     public AsyncRelayCommand ImportLibraryCommand { get; }
 
