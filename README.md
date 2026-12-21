@@ -1,14 +1,14 @@
 # QoderSecs
 
-自用的 SECS/GEM 模拟器，Windows 桌面版，提供中文、英文、韩文三个独立构建（软件内不切换语言）。可作为 Host 测试机台参数，也可作为 Equipment 测试 CIM；两种角色使用同一套核心代码。
+自用的 SECS/GEM 模拟器，Windows 桌面版。v2.0.0 提供中文、英文、韩文三个独立构建；自 v2.1.0 起只发布中文版 `QoderSecs.exe`。可作为 Host 测试机台参数，也可作为 Equipment 测试 CIM；两种角色使用同一套核心代码。
 
 ![QoderSecs 主界面](docs/design/screenshots/main-window.png)
 
 ## 获取与运行
 
-- 下载 [v2.0.0](https://github.com/Moomarc/QoderSecs/releases/tag/v2.0.0) 中对应语言的 exe：`QoderSecs-zh.exe`（中文）、`QoderSecs-en.exe`（English）、`QoderSecs-ko.exe`（한국어）。三个构建功能相同，仅界面与日志文案随构建语言变化。
+- 下载 [v2.0.0](https://github.com/Moomarc/QoderSecs/releases/tag/v2.0.0) 中对应语言的 exe：`QoderSecs-zh.exe`（中文）、`QoderSecs-en.exe`（English）、`QoderSecs-ko.exe`（한국어）。三个构建功能相同，仅界面与日志文案随构建语言变化；v2.0.0 附件已于 2026-12-21 更新为修复版。自 v2.1.0 起只发布中文版 `QoderSecs.exe`。
 - 目标机需要 .NET 8 Windows Desktop Runtime（x64）；只装了更高主版本运行时（如 .NET 10）也能启动，两者都在时优先使用 .NET 8。exe 为框架依赖单文件，不包含运行时。
-- exe 所在目录必须可写，配置、样本和日志都保存在旁边的 `QoderSecsData/`；三个语言版本放在同一目录时共用这份数据。
+- exe 所在目录必须可写，配置、样本和日志都保存在旁边的 `QoderSecsData/`；多个语言版本放在同一目录时共用这份数据。
 - 一个进程运行一条连接；需要多条连接时打开多个实例。
 
 ## 快速上手
@@ -30,7 +30,7 @@
 | 结构编辑 | L、A、B、Boolean、整数、浮点及数组；类型菜单、右键、复制粘贴、拖动、数据字典和就地校验；长值折叠与整段替换 |
 | 收发配对 | SystemBytes 严格配对；T3 超时、迟到回复、无人等待应答、取消等待和断线均有明确状态 |
 | 自动回复 | 只使用消息库的 `AutoReply` 字段，按消息名精确引用；同 Stream 且 F+1 的候选在选择器中置顶；可检查断指、自引用和重名问题 |
-| 界面 | 左栏按 F 奇偶四色区分 SxFy；结构树与字典树带层级连接线；低饱和类型徽标；中文、英文、韩文独立构建 |
+| 界面 | 左栏按 F 奇偶四色区分 SxFy；结构树与字典树带层级连接线；低饱和类型徽标；中文构建（v2.1.0 起只发中文） |
 | 记录与日志 | 方向箭头、S+F 筛选、按 SxFy 补显示名、分栏详情；`sml.log` 与 `detail.log` 可按 seq 对照 |
 | 大消息 | 不设 4KB 应用层上限；长值折叠、整段替换、异步日志；1MB / 10MB B 数据收发不阻塞界面 |
 
@@ -50,6 +50,8 @@
 - 自动回复下拉中，同 Stream 且 F+1 的候选紧跟「不自动回复」置顶并带强调色圆点；每次打开回到顶部。
 - 类型徽标采用低饱和浅底深字：L 灰、A/J 绿、B 琥珀、Boolean 紫、U/I/F 蓝，文本与数值分色。
 - 结构树右键不重复「存入字典」（结构页工具栏保留）；字典树右键不出现「+同级」，新增条目走工具栏「新增数据」。
+- 连接参数弹层与类型下拉一致：点窗外、Esc、再点触发键或主窗口切到后台都会关闭；没有单独的右上角关闭按钮。
+- 中栏底部属性栏是完整圆角卡片，与 SML 预览、右栏详情使用同一套浅底和描边。
 
 ## 内置样本
 
@@ -85,7 +87,7 @@ dotnet build QoderSecs.sln --configuration Release
 dotnet test QoderSecs.sln --configuration Release --no-build
 ```
 
-发布单文件 exe（`-p:UiLanguage` 取 `zh`、`en`、`ko`，不写时为 `zh`；语言在编译期固定，运行时不切换）：
+发布单文件中文 exe（`-p:UiLanguage=zh` 可省略，默认即中文；`en`／`ko` 编译选项保留但 v2.1.0 起不再发布）：
 
 ```bash
 dotnet publish src/QoderSecs.App/QoderSecs.App.csproj \
@@ -96,7 +98,7 @@ dotnet publish src/QoderSecs.App/QoderSecs.App.csproj \
   -p:UiLanguage=zh
 ```
 
-产物在仓库根的 `release/` 下；一次发布三个语言时分别指定 `UiLanguage` 并把 exe 改名为 `QoderSecs-zh.exe`、`QoderSecs-en.exe`、`QoderSecs-ko.exe`。项目分为不依赖 WPF 的 `QoderSecs.Core`、WPF 界面 `QoderSecs.App` 和测试项目 `QoderSecs.Tests`。完整产品约束见 [产品规格](docs/v1-spec.md)。
+产物在仓库根的 `release/QoderSecs.exe`；发布脚本 `tools/release.ps1` 只构建中文版并清理旧的 zh／en／ko 与韩文自包含产物。项目分为不依赖 WPF 的 `QoderSecs.Core`、WPF 界面 `QoderSecs.App` 和测试项目 `QoderSecs.Tests`。完整产品约束见 [产品规格](docs/v1-spec.md)。
 
 ## 范围边界
 
