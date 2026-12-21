@@ -44,7 +44,7 @@ public sealed class SampleLibraryTests
     }
 
     /// <summary>
-    /// 应答消息的正文不能省：S2F32 的 TIACK、S12F6 的 GRNT1 是对方判断结果的唯一依据，
+    /// 应答消息的正文不能省：S7F2 的 PPGNT、S12F6 的 GRNT1 是对方判断结果的唯一依据，
     /// 空着发出去对面解析不到应答码。这几条之前都被写成了「不带正文」。
     /// </summary>
     [TestMethod]
@@ -52,7 +52,7 @@ public sealed class SampleLibraryTests
     {
         var library = Sample();
 
-        AssertAckBody(library, 2, 32, "TIACK");
+        AssertAckBody(library, 7, 2, "PPGNT");
         AssertAckBody(library, 2, 34, "DRACK");
         AssertAckBody(library, 2, 36, "LRACK");
         AssertAckBody(library, 2, 38, "ERACK");
@@ -147,7 +147,7 @@ public sealed class SampleLibraryTests
     {
         string[] codes =
         [
-            "COMMACK", "TIACK", "DRACK", "LRACK", "ERACK", "HCACK", "CPACK",
+            "COMMACK", "DRACK", "LRACK", "ERACK", "HCACK", "CPACK", "PPGNT",
             "ACKC5", "ACKC6", "ACKC7", "ACKC10", "GRNT1",
         ];
 
@@ -259,8 +259,8 @@ public sealed class SampleLibraryTests
     }
 
     /// <summary>
-    /// 消息清单是用户定的：删掉不常用的 S1F15–18，S2F41 拆三条命令共用一条 S2F42 应答，
-    /// S12 只留 F5/6/15/16，补 S14F1/2 传 StripMap。改这份清单会先在这里撞到。
+    /// 消息清单是用户定的：删掉不常用的 S1F15–18 与 S2F31/32，S2F41 拆三条命令共用一条 S2F42 应答，
+    /// S7 补 S7F1/2 与 S7F25/26，S12 只留 F5/6/15/16，补 S14F1/2 传 StripMap。改这份清单会先在这里撞到。
     /// </summary>
     [TestMethod]
     public void MessageSetIsTheAgreedOne()
@@ -274,15 +274,59 @@ public sealed class SampleLibraryTests
             new[]
             {
                 "S1F1", "S1F2", "S1F3", "S1F4", "S1F11", "S1F12", "S1F13", "S1F14",
-                "S2F31", "S2F32", "S2F33", "S2F34", "S2F35", "S2F36", "S2F37", "S2F38",
+                "S2F33", "S2F34", "S2F35", "S2F36", "S2F37", "S2F38",
                 "S2F41", "S2F41", "S2F41", "S2F42",
                 "S5F1", "S5F2", "S6F11", "S6F12",
-                "S7F3", "S7F4", "S7F5", "S7F6", "S7F17", "S7F18", "S7F19", "S7F20",
+                "S7F1", "S7F2", "S7F3", "S7F4", "S7F5", "S7F6",
+                "S7F17", "S7F18", "S7F19", "S7F20", "S7F25", "S7F26",
                 "S10F3", "S10F4",
                 "S12F5", "S12F6", "S12F15", "S12F16",
                 "S14F1", "S14F2",
             }.OrderBy(signature => signature, StringComparer.Ordinal).ToList(),
             actual);
+    }
+
+    /// <summary>
+    /// S7F1/S7F2 与 S7F25/S7F26 按 E5：S7F1 是 L2{PPID, LENGTH}，
+    /// S7F25 只有 PPID；S7F26 是 L4{PPID, MDLN, SOFTREV, L{L{CCODE, L{PPARM...}}}}。
+    /// </summary>
+    [TestMethod]
+    public void ProcessProgramLoadAndFormattedMessagesMatchE5()
+    {
+        var library = Sample();
+
+        var inquire = library.Messages.Single(e => e.Name == "ProcessProgramLoadInquire");
+        Assert.AreEqual((7, 1), (inquire.Stream, inquire.Function));
+        Assert.IsTrue(inquire.WBit);
+        Assert.AreEqual("ProcessProgramLoadGrant", inquire.AutoReply);
+        Assert.AreEqual("L", inquire.Structure?.Elements().Single().Name.LocalName);
+        AssertType(library, "ProcessProgramLoadInquire", "PPID", "A");
+        AssertType(library, "ProcessProgramLoadInquire", "LENGTH", "U4");
+        Assert.AreEqual("4", Value(inquire, "LENGTH"));
+
+        AssertType(library, "ProcessProgramLoadGrant", "PPGNT", "B");
+        Assert.AreEqual("00", Value(library.Messages.Single(e => e.Name == "ProcessProgramLoadGrant"), "PPGNT"));
+
+        var request = library.Messages.Single(e => e.Name == "FormattedProcessProgramRequest");
+        Assert.AreEqual((7, 25), (request.Stream, request.Function));
+        Assert.IsTrue(request.WBit);
+        Assert.AreEqual("FormattedProcessProgramData", request.AutoReply);
+        var requestBody = request.Structure?.Elements().Single();
+        Assert.AreEqual("A", requestBody?.Name.LocalName);
+        Assert.AreEqual("PPID", requestBody?.Attribute("Name")?.Value);
+
+        var data = library.Messages.Single(e => e.Name == "FormattedProcessProgramData");
+        Assert.AreEqual((7, 26), (data.Stream, data.Function));
+        var dataBody = data.Structure!.Elements().Single();
+        Assert.AreEqual("L", dataBody.Name.LocalName);
+        Assert.HasCount(4, dataBody.Elements());
+        AssertType(library, "FormattedProcessProgramData", "PPID", "A");
+        AssertType(library, "FormattedProcessProgramData", "MDLN", "A");
+        AssertType(library, "FormattedProcessProgramData", "SOFTREV", "A");
+        AssertType(library, "FormattedProcessProgramData", "CCODE", "A");
+        AssertType(library, "FormattedProcessProgramData", "PPARM", "A");
+        Assert.AreEqual("QODERSECS", Value(data, "MDLN"));
+        Assert.AreEqual("1.0", Value(data, "SOFTREV"));
     }
 
     /// <summary>消息名只写用途，SxFy 由 Stream/Function 字段表示，不再塞进名字前缀。</summary>

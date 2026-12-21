@@ -10,10 +10,12 @@
         MinWidth="1040"
         MinHeight="680"
         UseLayoutRounding="True"
-        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextFormattingMode="Ideal"
+        TextOptions.TextRenderingMode="Grayscale"
         Background="#EDF1F2"
         FontFamily="{DynamicResource UiFontFamily}"
         FontSize="13"
+        Deactivated="WindowDeactivated"
         PreviewKeyDown="WindowPreviewKeyDown"
         PreviewMouseDown="WindowPreviewMouseDown">
     <!-- MinWidth 1040 的来由：三栏下限 230 + 460 + 300、两条分隔条 10、主区左右
@@ -55,13 +57,16 @@
         <CornerRadius x:Key="ControlCornerRadius">5</CornerRadius>
         <CornerRadius x:Key="PanelCornerRadius">8</CornerRadius>
         <CornerRadius x:Key="OverlayCornerRadius">10</CornerRadius>
+        <!-- 内嵌卡片 / 详情框共用的边距与内边距；两侧距面板内沿 12，顶部 8、底部 12。 -->
+        <Thickness x:Key="InsetSurfaceMargin">12,8,12,12</Thickness>
+        <Thickness x:Key="InsetSurfacePadding">10,8</Thickness>
 
-        <!-- 字体三档，各留回退：本机 Win11 有 Segoe UI Variable 和 Cascadia Mono，
-             同事的机器缺字时依次落到 Segoe UI / Consolas，不会变成宋体或方框。
-             图标字体优先 Segoe Fluent Icons（Win11），回退到 MDL2（Win10 也有）。 -->
-        <FontFamily x:Key="UiFontFamily">Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Malgun Gothic</FontFamily>
-        <FontFamily x:Key="DisplayFontFamily">Segoe UI Variable Display, Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Malgun Gothic</FontFamily>
-        <FontFamily x:Key="MonoFontFamily">Cascadia Mono, Consolas, Malgun Gothic, Microsoft YaHei UI</FontFamily>
+        <!-- 字体三档都内嵌进 exe，不从系统拼字体：
+             正文与标题用更纱黑体 UI SC（拉丁与中文同族，Regular + 真实 SemiBold），
+             等宽栏位用 Cascadia Mono；系统回退只兜生僻字、箭头符号与未发布的韩文。 -->
+        <FontFamily x:Key="UiFontFamily">/QoderSecs.App;component/Fonts/#Sarasa UI SC, Microsoft YaHei UI, Segoe UI, Malgun Gothic</FontFamily>
+        <FontFamily x:Key="DisplayFontFamily">/QoderSecs.App;component/Fonts/#Sarasa UI SC, Microsoft YaHei UI, Segoe UI, Malgun Gothic</FontFamily>
+        <FontFamily x:Key="MonoFontFamily">/QoderSecs.App;component/Fonts/#Cascadia Mono, Consolas, Microsoft YaHei UI, Malgun Gothic</FontFamily>
         <FontFamily x:Key="IconFontFamily">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
         <!-- 键盘焦点框：系统那圈黑色虚线是整套界面里最后的旧控件痕迹。
@@ -111,8 +116,8 @@
             <Setter Property="LineHeight" Value="19" />
             <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
         </Style>
-        <!-- 三栏共用的栏头：36 高、单一分隔线。左中右三栏的标题从同一个样式出来，
-             避免再出现「一栏 48 一栏 28」那种各写各的。 -->
+        <!-- 三栏共用的栏头：36 高、单一分隔线、左右各 12 内边距。左中右三栏的标题和
+             栏头动作从同一个样式出来，避免再出现「一栏 48 一栏 28」那种各写各的。 -->
         <Style x:Key="PanelHeaderBorderStyle" TargetType="Border">
             <Setter Property="Height" Value="36" />
             <Setter Property="Padding" Value="12,0" />
@@ -155,6 +160,28 @@
             <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="{StaticResource PanelCornerRadius}" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+        </Style>
+
+        <!-- 浮层与内嵌卡片共用表面：所有浮层用同一套描边、圆角、投影，内嵌浅底区域用同一套描边和圆角。
+             各处只覆盖自身的间距与尺寸，不再各写一份颜色、圆角和阴影数值。 -->
+        <DropShadowEffect x:Key="OverlayShadowEffect"
+                          BlurRadius="18"
+                          Opacity="0.14"
+                          ShadowDepth="3" />
+        <Style x:Key="OverlaySurfaceStyle" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource PanelBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="{StaticResource OverlayCornerRadius}" />
+            <Setter Property="Effect" Value="{StaticResource OverlayShadowEffect}" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+        </Style>
+        <Style x:Key="InsetSurfaceStyle" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource SubtleSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource DividerBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}" />
             <Setter Property="SnapsToDevicePixels" Value="True" />
         </Style>
 
@@ -229,9 +256,12 @@
         </Style>
         <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}" />
 
+        <!-- 实心主按钮不画边框：背景与边框同色时圆角处两层抗锯齿叠加，150% DPI 下会露出一圈浅色细边；
+             圆角由背景自身完成。 -->
         <Style x:Key="PrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
             <Setter Property="Background" Value="{StaticResource PrimaryBrush}" />
             <Setter Property="BorderBrush" Value="{StaticResource PrimaryBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Foreground" Value="White" />
             <Setter Property="Template" Value="{StaticResource PrimaryButtonTemplate}" />
         </Style>
@@ -511,15 +541,7 @@
                                         MaxHeight="{TemplateBinding MaxDropDownHeight}"
                                         Margin="0,0,8,10"
                                         Padding="4,4,4,5"
-                                        Background="{StaticResource PanelBrush}"
-                                        BorderBrush="{StaticResource BorderBrush}"
-                                        BorderThickness="1"
-                                        CornerRadius="{StaticResource OverlayCornerRadius}">
-                                    <Border.Effect>
-                                        <DropShadowEffect BlurRadius="16"
-                                                          Opacity="0.14"
-                                                          ShadowDepth="3" />
-                                    </Border.Effect>
+                                        Style="{StaticResource OverlaySurfaceStyle}">
                                     <ScrollViewer CanContentScroll="True"
                                                   HorizontalScrollBarVisibility="Disabled"
                                                   VerticalScrollBarVisibility="Auto">
@@ -654,15 +676,7 @@
                                    VerticalOffset="-5">
                                 <Border Margin="0,0,12,12"
                                         Padding="4,5"
-                                        Background="{StaticResource PanelBrush}"
-                                        BorderBrush="{StaticResource BorderBrush}"
-                                        BorderThickness="1"
-                                        CornerRadius="{StaticResource OverlayCornerRadius}">
-                                    <Border.Effect>
-                                        <DropShadowEffect BlurRadius="18"
-                                                          Opacity="0.14"
-                                                          ShadowDepth="3" />
-                                    </Border.Effect>
+                                        Style="{StaticResource OverlaySurfaceStyle}">
                                     <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
                                 </Border>
                             </Popup>
@@ -789,15 +803,7 @@
                     <ControlTemplate TargetType="ContextMenu">
                         <Border Margin="0,0,12,12"
                                 Padding="{TemplateBinding Padding}"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{StaticResource BorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="{StaticResource OverlayCornerRadius}">
-                            <Border.Effect>
-                                <DropShadowEffect BlurRadius="18"
-                                                  Opacity="0.14"
-                                                  ShadowDepth="3" />
-                            </Border.Effect>
+                                Style="{StaticResource OverlaySurfaceStyle}">
                             <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
                         </Border>
                     </ControlTemplate>
@@ -1649,6 +1655,7 @@
                                     <Setter Property="Template" Value="{StaticResource PrimaryButtonTemplate}" />
                                     <Setter Property="Background" Value="{StaticResource PrimaryBrush}" />
                                     <Setter Property="BorderBrush" Value="{StaticResource PrimaryBrush}" />
+                                    <Setter Property="BorderThickness" Value="0" />
                                     <Setter Property="Foreground" Value="White" />
                                 </DataTrigger>
                             </Style.Triggers>
@@ -1669,32 +1676,15 @@
                     <Border MaxWidth="940"
                             Margin="10,4,10,18"
                             Padding="16"
-                            Background="{StaticResource PanelBrush}"
-                            BorderBrush="{StaticResource BorderBrush}"
-                            BorderThickness="1"
-                            CornerRadius="{StaticResource OverlayCornerRadius}">
-                        <Border.Effect>
-                            <DropShadowEffect BlurRadius="24"
-                                              Opacity="0.16"
-                                              ShadowDepth="4" />
-                        </Border.Effect>
+                            Style="{StaticResource OverlaySurfaceStyle}">
                         <StackPanel>
-                            <!-- 头部：标题 + 右侧无边框图标按钮 + 一条细分隔线。
-                                 关闭键和标题同为 28 高，分隔线压在主内容上方，层次比原来自带方框的 ✕ 清楚。 -->
                             <Border Margin="0,0,0,12"
                                     Padding="0,0,0,10"
                                     BorderBrush="{StaticResource DividerBrush}"
                                     BorderThickness="0,0,0,1">
-                                <DockPanel>
-                                    <Button DockPanel.Dock="Right"
-                                            Style="{StaticResource IconButtonStyle}"
-                                            Command="{Binding CloseConfigPanelCommand}"
-                                            Content="&#xE8BB;"
-                                            ToolTip="{x:Static loc:AppStrings.CloseTip}" />
-                                    <TextBlock FontSize="15"
-                                               Style="{StaticResource SectionTitleStyle}"
-                                               Text="{x:Static loc:AppStrings.SettingsTitle}" />
-                                </DockPanel>
+                                <TextBlock FontSize="15"
+                                           Style="{StaticResource SectionTitleStyle}"
+                                           Text="{x:Static loc:AppStrings.SettingsTitle}" />
                             </Border>
                             <WrapPanel IsEnabled="{Binding AreParametersEditable}">
                                 <StackPanel Width="145">
@@ -1897,7 +1887,6 @@
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
                     <Border Grid.Row="0"
-                            Padding="12,0,8,0"
                             Style="{StaticResource PanelHeaderBorderStyle}">
                         <DockPanel>
                             <StackPanel DockPanel.Dock="Right"
@@ -2144,6 +2133,10 @@
                                       AutomationProperties.AutomationId="MessageWBit"
                                       AutomationProperties.Name="{x:Static loc:AppStrings.MessageWAuto}"
                                       Content="W"
+                                      FontFamily="{StaticResource MonoFontFamily}"
+                                      FontSize="13"
+                                      FontWeight="SemiBold"
+                                      Foreground="{StaticResource TextPrimaryBrush}"
                                       IsChecked="{Binding MessageWBit}"
                                       ToolTip="{x:Static loc:AppStrings.ReplyRequiredTip}" />
                         </Grid>
@@ -2330,7 +2323,7 @@
                                 <!-- 只读预览给一块浅底，和右栏详情区同一句话：等宽正文放在带底色的
                                      框里，和普通输入框区分开。 -->
                                 <TextBox Margin="0"
-                                         Padding="10,8"
+                                         Padding="{StaticResource InsetSurfacePadding}"
                                          AcceptsReturn="True"
                                          AutomationProperties.Name="{x:Static loc:AppStrings.SmlPreviewAuto}"
                                          Background="{StaticResource SubtleSurfaceBrush}"
@@ -2360,7 +2353,7 @@
                                            TextWrapping="Wrap" />
                                 <TextBox Grid.Row="2"
                                          Margin="0"
-                                         Padding="10,8"
+                                         Padding="{StaticResource InsetSurfacePadding}"
                                          AcceptsReturn="True"
                                          AutomationProperties.Name="{x:Static loc:AppStrings.PasteSmlAuto}"
                                          FontFamily="{StaticResource MonoFontFamily}"
@@ -2432,14 +2425,13 @@
                          （条目名称 + 元素描述）删掉了：条目名称写的就是顶层元素那个 Name 属性，
                          两个框迟早对不上，选中顶层行改「名称」或树上就地改都够。
                          SML 页没有树也没有选中节点，整条收起。 -->
-                    <Border Grid.Row="3"
-                            Margin="12,8,12,0"
-                            Padding="10,8"
-                            Background="{StaticResource SubtleSurfaceBrush}"
-                            BorderBrush="{StaticResource DividerBrush}"
-                            BorderThickness="0,1,0,0">
+                    <Border x:Name="PropertyBar"
+                            Grid.Row="3"
+                            Margin="{StaticResource InsetSurfaceMargin}"
+                            Padding="{StaticResource InsetSurfacePadding}"
+                            AutomationProperties.AutomationId="PropertyBar">
                         <Border.Style>
-                            <Style TargetType="Border">
+                            <Style TargetType="Border" BasedOn="{StaticResource InsetSurfaceStyle}">
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding ShowsPropertyBar}" Value="False">
                                         <Setter Property="Visibility" Value="Collapsed" />
@@ -2698,7 +2690,6 @@
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
                         <Border Grid.Row="0"
-                                Padding="12,0,8,0"
                                 Style="{StaticResource PanelHeaderBorderStyle}">
                             <DockPanel LastChildFill="True">
                                 <!-- 筛选和日志都塞在栏头这一行：表格上方的 36px 是唯一不占
@@ -2984,12 +2975,12 @@
                         <Border Grid.Row="0" Style="{StaticResource PanelHeaderBorderStyle}">
                             <TextBlock Style="{StaticResource SectionTitleStyle}" Text="{x:Static loc:AppStrings.DetailsTitle}" />
                         </Border>
-                        <!-- 和上面那张表用同一套表面：浅底、1px 描边、4 圆角。
+                        <!-- 和上面那张表、中栏属性栏用同一套浅底、1px 描边和 12 DIP 卡片边距；
                              以前这里是零边框的裸文本，和上方的表格格格不入。 -->
                         <TextBox x:Name="RecordDetailBox"
                                  Grid.Row="1"
-                                 Margin="4,4,4,8"
-                                 Padding="10,8"
+                                 Margin="{StaticResource InsetSurfaceMargin}"
+                                 Padding="{StaticResource InsetSurfacePadding}"
                                  AcceptsReturn="True"
                                  Background="{StaticResource SubtleSurfaceBrush}"
                                  BorderBrush="{StaticResource DividerBrush}"

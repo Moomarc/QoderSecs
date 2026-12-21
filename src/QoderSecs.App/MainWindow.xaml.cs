@@ -154,6 +154,38 @@ public partial class MainWindow : Window
 
         // StaysOpen=True 后点触发键不再被 light-dismiss 抢先收起，这里看到的就是开着的
         // 状态：手动收起并吃掉这次点击，免得 ToggleButton 鼠标抬起时又把它翻开。
+        CloseConfigPanel();
+        e.Handled = true;
+    }
+
+    /// <summary>切到别的程序时连接参数弹层跟着收起，和新增参数的类型下拉一样不独立留在前台。</summary>
+    private void WindowDeactivated(object? sender, EventArgs e)
+    {
+        if (DataContext is MainViewModel viewModel && viewModel.IsConfigPanelOpen)
+        {
+            CloseConfigPanel();
+        }
+    }
+
+    /// <summary>
+    /// 连接参数弹层的统一关闭入口：先把还停在输入框里的值写回绑定，再收起并交回焦点。
+    /// 主干、Esc、点窗外、再点触发键和切到后台都走这里，避免关闭时丢掉刚改的参数。
+    /// </summary>
+    private void CloseConfigPanel()
+    {
+        if (ConfigPanelPopup.Child is DependencyObject root)
+        {
+            foreach (var box in EnumerateVisuals<TextBox>(root))
+            {
+                box.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+            }
+
+            if (Keyboard.FocusedElement is DependencyObject focused && IsVisualDescendantOf(focused, root))
+            {
+                Keyboard.ClearFocus();
+            }
+        }
+
         if (DataContext is MainViewModel viewModel)
         {
             viewModel.IsConfigPanelOpen = false;
@@ -162,8 +194,6 @@ public partial class MainWindow : Window
         {
             ConfigPanelPopup.IsOpen = false;
         }
-
-        e.Handled = true;
     }
 
     private bool IsWithinConfigPanel(DependencyObject source)
@@ -173,15 +203,69 @@ public partial class MainWindow : Window
             return false;
         }
 
+        if (IsVisualDescendantOf(source, root))
+        {
+            return true;
+        }
+
+        // 下拉列表展开后的选项挂在独立的 PopupRoot 里，视觉父链到不了弹层。
+        // 点中的若是弹层内控件展开的 Popup，同样按「在弹层里」放过，
+        // 否则选 Role / Mode / Transport 的选项时弹层会被当成点了窗外而收起。
+        var sourceRoot = TopmostVisual(source);
+        if (sourceRoot is null)
+        {
+            return false;
+        }
+
+        return EnumerateVisuals<Popup>(root).Any(popup =>
+            popup.IsOpen
+            && popup.Child is DependencyObject child
+            && ReferenceEquals(TopmostVisual(child), sourceRoot));
+    }
+
+    private static bool IsVisualDescendantOf(DependencyObject source, DependencyObject ancestor)
+    {
         for (DependencyObject? node = source; node is not null; node = VisualTreeHelper.GetParent(node))
         {
-            if (ReferenceEquals(node, root))
+            if (ReferenceEquals(node, ancestor))
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    private static Visual? TopmostVisual(DependencyObject node)
+    {
+        var current = node as Visual;
+        while (current is not null)
+        {
+            if (VisualTreeHelper.GetParent(current) is not Visual parent)
+            {
+                return current;
+            }
+
+            current = parent;
+        }
+
+        return null;
+    }
+
+    private static IEnumerable<T> EnumerateVisuals<T>(DependencyObject root) where T : DependencyObject
+    {
+        if (root is T match)
+        {
+            yield return match;
+        }
+
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            foreach (var found in EnumerateVisuals<T>(VisualTreeHelper.GetChild(root, i)))
+            {
+                yield return found;
+            }
+        }
     }
 
     /// <summary>
@@ -413,7 +497,7 @@ public partial class MainWindow : Window
         // Esc 关连接参数弹层；点窗外由 WindowPreviewMouseDown 收，触发键的再次点击在它的 Preview 里收。
         if (e.Key == Key.Escape && viewModel.IsConfigPanelOpen)
         {
-            viewModel.IsConfigPanelOpen = false;
+            CloseConfigPanel();
             e.Handled = true;
             return;
         }
@@ -577,7 +661,7 @@ public partial class MainWindow : Window
             && !ConfigPanelToggle.IsAncestorOf(clickSource)
             && !IsWithinConfigPanel(clickSource))
         {
-            viewModel.IsConfigPanelOpen = false;
+            CloseConfigPanel();
         }
 
         if (e.OriginalSource is Visual source)
