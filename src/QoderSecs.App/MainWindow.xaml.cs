@@ -173,15 +173,69 @@ public partial class MainWindow : Window
             return false;
         }
 
+        if (IsVisualDescendantOf(source, root))
+        {
+            return true;
+        }
+
+        // 下拉列表展开后的选项挂在独立的 PopupRoot 里，视觉父链到不了弹层。
+        // 点中的若是弹层内控件展开的 Popup，同样按「在弹层里」放过，
+        // 否则选 Role / Mode / Transport 的选项时弹层会被当成点了窗外而收起。
+        var sourceRoot = TopmostVisual(source);
+        if (sourceRoot is null)
+        {
+            return false;
+        }
+
+        return EnumerateVisuals<Popup>(root).Any(popup =>
+            popup.IsOpen
+            && popup.Child is DependencyObject child
+            && ReferenceEquals(TopmostVisual(child), sourceRoot));
+    }
+
+    private static bool IsVisualDescendantOf(DependencyObject source, DependencyObject ancestor)
+    {
         for (DependencyObject? node = source; node is not null; node = VisualTreeHelper.GetParent(node))
         {
-            if (ReferenceEquals(node, root))
+            if (ReferenceEquals(node, ancestor))
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    private static Visual? TopmostVisual(DependencyObject node)
+    {
+        var current = node as Visual;
+        while (current is not null)
+        {
+            if (VisualTreeHelper.GetParent(current) is not Visual parent)
+            {
+                return current;
+            }
+
+            current = parent;
+        }
+
+        return null;
+    }
+
+    private static IEnumerable<T> EnumerateVisuals<T>(DependencyObject root) where T : DependencyObject
+    {
+        if (root is T match)
+        {
+            yield return match;
+        }
+
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            foreach (var found in EnumerateVisuals<T>(VisualTreeHelper.GetChild(root, i)))
+            {
+                yield return found;
+            }
+        }
     }
 
     /// <summary>
