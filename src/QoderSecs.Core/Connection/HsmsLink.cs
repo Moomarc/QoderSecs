@@ -55,6 +55,13 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
     private SecsMessage? _inFlightMessage;
     private int? _inFlightSystemBytes;
 
+    // Secs4Net 先发字节再调 MessageOut，本机回环时回复的 MessageIn 可能先到：
+    // 在途请求的 MessageOut 还没落记录前，先把 Secondary 暂存，等它落完再按顺序补记；
+    // 自动回复发送期间同理，把后续入站 Primary 暂存到自动回复出站记录写完再补记。
+    private readonly Queue<(int SystemBytes, SecsMessage Message)> _deferredSecondaries = new();
+    private readonly Queue<(int SystemBytes, SecsMessage Message)> _deferredPrimaries = new();
+    private bool _autoReplyInFlight;
+
     /// <summary>一次生成的 Secs4Net 连接对象。重连时整代换新，旧代连同它的取消源一起作废。</summary>
     private sealed class Generation
     {
@@ -714,9 +721,21 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
         }
         finally
         {
+            List<(int SystemBytes, SecsMessage Message)>? orphaned = null;
             lock (_gate)
             {
                 _inFlightMessage = null;
+                _inFlightSystemBytes = null;
+                if (_deferredSecondaries.Count > 0)
+                {
+                    orphaned = [.. _deferredSecondaries];
+                    _deferredSecondaries.Clear();
+                }
+            }
+
+            foreach (var (systemBytes, deferred) in orphaned ?? [])
+            {
+                _session.Record(SecsDirection.In, systemBytes, deferred);
             }
 
             DisposePendingSend(sendCancellation);
@@ -1024,11 +1043,37 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
     private async Task ReplyAsync(PrimaryMessageWrapper request, CancellationToken cancellation)
     {
         using var primary = request.PrimaryMessage;
-        await _session.AutoReplyAsync(
-                primary,
-                (reply, token) => request.TryReplyAsync(reply, token),
-                cancellation)
-            .ConfigureAwait(false);
+        lock (_gate)
+        {
+            _autoReplyInFlight = true;
+        }
+
+        try
+        {
+            await _session.AutoReplyAsync(
+                    primary,
+                    (reply, token) => request.TryReplyAsync(reply, token),
+                    cancellation)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            List<(int SystemBytes, SecsMessage Message)>? deferred = null;
+            lock (_gate)
+            {
+                _autoReplyInFlight = false;
+                if (_deferredPrimaries.Count > 0)
+                {
+                    deferred = [.. _deferredPrimaries];
+                    _deferredPrimaries.Clear();
+                }
+            }
+
+            foreach (var (systemBytes, message) in deferred ?? [])
+            {
+                _session.Record(SecsDirection.In, systemBytes, message);
+            }
+        }
     }
 
     /// <summary>
@@ -1038,19 +1083,48 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
     /// </summary>
     private void Record(SecsDirection direction, int systemBytes, SecsMessage message)
     {
-        _session.Record(direction, systemBytes, message);
-
-        if (direction != SecsDirection.Out)
+        if (direction == SecsDirection.In)
         {
+            lock (_gate)
+            {
+                if (message.F % 2 == 0)
+                {
+                    if (_inFlightMessage is not null && _inFlightSystemBytes is null)
+                    {
+                        _deferredSecondaries.Enqueue((systemBytes, message));
+                        return;
+                    }
+                }
+                else if (_autoReplyInFlight)
+                {
+                    _deferredPrimaries.Enqueue((systemBytes, message));
+                    return;
+                }
+            }
+
+            _session.Record(direction, systemBytes, message);
             return;
         }
 
+        _session.Record(direction, systemBytes, message);
+
+        List<(int SystemBytes, SecsMessage Message)>? deferred = null;
         lock (_gate)
         {
             if (ReferenceEquals(message, _inFlightMessage))
             {
                 _inFlightSystemBytes = systemBytes;
+                if (_deferredSecondaries.Count > 0)
+                {
+                    deferred = [.. _deferredSecondaries];
+                    _deferredSecondaries.Clear();
+                }
             }
+        }
+
+        foreach (var (deferredBytes, deferredMessage) in deferred ?? [])
+        {
+            _session.Record(SecsDirection.In, deferredBytes, deferredMessage);
         }
 
         if (FollowPeerDeviceId(message) is { } rejected)
