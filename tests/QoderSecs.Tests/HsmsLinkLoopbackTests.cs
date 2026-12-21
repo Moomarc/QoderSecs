@@ -1612,13 +1612,32 @@ public sealed class HsmsLinkLoopbackTests
         Mode = ConnectionMode.Active
     };
 
+    private static readonly object PortGate = new();
+    private static int _nextPort = 41000;
+
     private static int ReservePort()
     {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
+        lock (PortGate)
+        {
+            for (var attempt = 0; attempt < 200; attempt++)
+            {
+                var port = _nextPort;
+                _nextPort = port >= 49000 ? 41000 : port + 1;
+                try
+                {
+                    var listener = new TcpListener(IPAddress.Loopback, port);
+                    listener.Start();
+                    listener.Stop();
+                    return port;
+                }
+                catch (SocketException)
+                {
+                    // 落在本机已占用的端口上时顺延到下一个。
+                }
+            }
+
+            throw new InvalidOperationException("找不到可用的本机回环测试端口。");
+        }
     }
 
     /// <summary>用 Secs4Net 原语模拟对端机台：能主动发，也能按需回复收到的 Primary。</summary>
