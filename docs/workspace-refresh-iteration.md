@@ -1,8 +1,8 @@
 # QoderSecs 工作台迭代记录
 
 > 实时维护：目标、范围、进度、关键决策、性能数据、验证结果。
-> 最近更新：2026-12-24 20:33（UTC+8）
-> 当前状态：双进程通信与用户人工窗口全量交互均 PASS；425 项提交前回归通过；v2.2.0 本地提交与公开发布执行中。
+> 最近更新：2026-12-24 20:39（UTC+8）
+> 当前状态：全部完成。私有提交 `1f6cd0d`；公开提交 `f056cb2` 已推送到 `bodysecs`；GitHub Release `v2.2.0` 已发布并核验。
 
 ## 1. 目标与边界
 
@@ -14,7 +14,7 @@
 - 性能基准工具：`D:\WorkBuddy\QoderSecs-Perf`。
 - 界面走查工具：`D:\WorkBuddy\QoderSecs-UI`。
 - 不改协议行为、SXML 格式、Secs4Net 用法与 .NET 8 / WPF / MVVM 技术栈。
-- 未新增 NuGet；自测只使用 `127.0.0.1`；未提交、未推送、未删除原文件。
+- 未新增 NuGet；自测只使用 `127.0.0.1`；未删除原文件。提交与推送仅发生在 `D:\WorkBuddy` 的两个工作副本及用户指定的 GitHub 公开远程。
 
 ## 2. 已确认范围与实际产出
 
@@ -120,9 +120,11 @@
 ## 7. 交付物与运行
 
 - 可执行程序：`D:\WorkBuddy\QoderSecs\release\QoderSecs.exe`
-- 当前人工验收候选：v2.2.0，9,761,666 字节（约 9.8 MB）。
-- SHA256：`8d5cfc2687429b5c0b8e1ad932b06bfc0edacfabe795c37be27353fb75aeb614`
-- 调试符号：同目录 `QoderSecs.App.pdb`、`QoderSecs.Core.pdb`。
+- 正式版本：v2.2.0，9,761,666 字节（约 9.8 MB）。
+- 产品版本：`2.2.0+f056cb2a30a244cd0264108081a8edb4afe88732`。
+- SHA256：`4f44ef85a96fdabe6511530ad06ccdf0b24e936188f9869f0a116b84d4add327`
+- GitHub Release：<https://github.com/Moomarc/QoderSecs/releases/tag/v2.2.0>
+- 调试符号：同目录 `QoderSecs.pdb`、`QoderSecs.Core.pdb`。
 - 运行要求：Windows x64 + .NET 8 Windows Desktop Runtime（或按现有 RollForward 规则使用更高主版本）。
 - 直接双击 exe 运行；配置、样本和日志会写在 exe 旁的 `QoderSecsData/`。
 
@@ -150,8 +152,15 @@
 | 公开工作副本 | 完成 | `D:\WorkBuddy\QoderSecs-Public`，从公开远程克隆并建立本地 `bodysecs`；源目录仍不修改 |
 | 双进程通信 | 完成 | `comm-run14` 全流程 PASS：42 条样本双向导入、HSMS Online、S1F1W/S1F2 自动回复、真实点击取消等待、双方断开；四条日志 SystemBytes 均为 `0ED39371` |
 | 真实窗口全量交互 | 完成（用户人工 PASS） | 用户于 2026-12-24 反馈人工测试完毕；自动鼠标工具已停止，不再抢占桌面 |
-| 本地提交 | 执行中 | 私有工作副本 `feature/workspace-refresh`；提交前 Release 全量回归 425/425 通过，0 失败、0 跳过 |
-| 公开版发布 | 待本地提交 | 同步公开目录、更新 README/程序版本 2.2.0；推送 `bodysecs`；标签和 Release v2.2.0 指向该分支 |
+| 本地提交 | 完成 | 私有 `feature/workspace-refresh` 提交 `1f6cd0d9c548f95661b9c8dcd88886545c575dff`；提交前 Release 全量回归 425/425 通过 |
+| 公开版发布 | 完成 | 公开提交 `f056cb2a30a244cd0264108081a8edb4afe88732` 已推送 `bodysecs`；公开版独立回归 425/425 通过；annotated tag 与 Release `v2.2.0` 已创建 |
+
+发布核验：
+
+- 远程 `bodysecs` 与 annotated tag `v2.2.0` 解引用后的提交均为 `f056cb2a30a244cd0264108081a8edb4afe88732`。
+- Release `v2.2.0-net8-win64` 的 target 为 `bodysecs`，不是草稿或预发布，已确认为最新 Release。
+- 附件 `QoderSecs.exe` 为 9,761,666 字节；GitHub 资产 digest 与本地 SHA256 均为 `4f44ef85a96fdabe6511530ad06ccdf0b24e936188f9869f0a116b84d4add327`。
+- 公开版只同步 12 个产品源码、测试、样本及公开文档文件；未包含私有迭代记录、E2E 工具、运行数据或凭据。
 
 测试工具：`D:\WorkBuddy\QoderSecs-E2E`。测试程序与数据使用独立目录，不碰正式 `release/QoderSecsData/`。凭据使用已登录的 GitHub CLI / SSH，不导出、不记录明文。
 
@@ -168,6 +177,6 @@
 - rich 样本总数由 42 增至 46；消息清单、字段、自动回复和 HSMS 回环测试同步覆盖新增两对请求/应答。
 - 2026-12-24 回归：Release 构建与全部测试通过，425/425，0 失败、0 跳过；新增两对消息均通过 HSMS 实发、自动回复与 SystemBytes 配对。
 - `git diff --check` 通过。程序版本已改为 2.2.0，README 和样本规格同步为 46 条。
-- 人工验收 exe：`D:\WorkBuddy\QoderSecs\release\QoderSecs.exe`；产品版本 `2.2.0+4ed596db2ac53c09047f818edad9c4c138b88d21`，SHA256 `8d5cfc2687429b5c0b8e1ad932b06bfc0edacfabe795c37be27353fb75aeb614`。
+- 最终发布 exe：`D:\WorkBuddy\QoderSecs\release\QoderSecs.exe`；产品版本 `2.2.0+f056cb2a30a244cd0264108081a8edb4afe88732`，SHA256 `4f44ef85a96fdabe6511530ad06ccdf0b24e936188f9869f0a116b84d4add327`。
 - 注意：既有 `QoderSecsData/message-set/` 中的旧样本不会被覆盖。人工测试新增消息时须显式导入 `D:\WorkBuddy\QoderSecs\samples\sample-msg-rich.sxml`。
-- 2026-12-24 用户反馈人工窗口测试完毕，按通过处理；开始执行本地提交、公开版 `bodysecs` 推送和 v2.2.0 Release。
+- 2026-12-24 用户确认人工窗口测试完毕；私有本地提交、公开版 `bodysecs` 推送和 v2.2.0 Release 均已完成。
