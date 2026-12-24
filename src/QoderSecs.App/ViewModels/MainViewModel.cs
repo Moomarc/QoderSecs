@@ -34,16 +34,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>结构改动到刷新 SML 预览之间的等待。打字期间不断重建大消息，界面会跟不上手。</summary>
     private const int StructureRefreshDelayMilliseconds = 250;
 
+    /// <summary>小树维持全部展开；超过这个规模只展开根节点，其余层首次展开时再创建。</summary>
+    private const int EagerTreeNodeLimit = 256;
+
     /// <summary>状态点的颜色。冻结过的画刷可以跨线程给绑定用，不用每次新建。</summary>
-    private static readonly Brush OnlineBrush = Frozen("#15803D");
-    private static readonly Brush PeerLostBrush = Frozen("#C8322A");
-    private static readonly Brush OccupiedBrush = Frozen("#B45309");
-    private static readonly Brush BusyBrush = Frozen("#C2710C");
-    private static readonly Brush OfflineBrush = Frozen("#94A3B3");
+    private static readonly Brush OnlineBrush = Frozen("#16865C");
+    private static readonly Brush PeerLostBrush = Frozen("#C93C37");
+    private static readonly Brush OccupiedBrush = Frozen("#B56918");
+    private static readonly Brush BusyBrush = Frozen("#B56918");
+    private static readonly Brush OfflineBrush = Frozen("#98A2B3");
 
     /// <summary>状态栏两种颜色：平时和 XAML 里的 MutedBrush 一致，报错用红。</summary>
-    private static readonly Brush StatusMutedBrush = Frozen("#5F7075");
-    private static readonly Brush StatusErrorBrush = Frozen("#C8322A");
+    private static readonly Brush StatusMutedBrush = Frozen("#667085");
+    private static readonly Brush StatusErrorBrush = Frozen("#C93C37");
 
     private readonly ConnectionSettingsStore _settingsStore;
     private readonly ConnectionLink _link = new();
@@ -86,6 +89,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private XElement? _structureClipboard;
     private CancellationTokenSource? _structureRefresh;
     private string _pasteSmlText = string.Empty;
+    private string _smlPreviewText = string.Empty;
+    private bool _smlPreviewHasError;
     private bool _loadingMessageEditor;
     private bool _refreshingMessages;
     private bool _deferMessageListRefresh;
@@ -157,8 +162,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         // 库里还没有条目时也正好要靠它建第一条。
         NewEntryCommand = new RelayCommand<SecsItemType>(NewEntry);
         DeleteEntryCommand = new RelayCommand(DeleteEntry, () => SelectedDataEntry is not null);
-        ApplySmlCommand = new RelayCommand(
-            ApplyPastedSml,
+        ApplySmlCommand = AsyncCommand(
+            ApplyPastedSmlAsync,
             () => SelectedMessage is not null && PasteSmlText.Trim().Length > 0);
         ConnectCommand = AsyncCommand(ToggleConnectionAsync, () => CanToggleConnection);
         SendCommand = AsyncCommand(SendMessageAsync, () => CanSend);
@@ -224,7 +229,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public RelayCommand PasteNodeCommand { get; }
 
-    public RelayCommand ApplySmlCommand { get; }
+    public AsyncRelayCommand ApplySmlCommand { get; }
 
     public AsyncRelayCommand ConnectCommand { get; }
 
@@ -362,23 +367,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// 值不合法禁止发送这条规则，在发送做出来之前先在这里看得见。
     /// 大 PP body 不生成正文，预览框装不下几十兆文本。
     /// </summary>
-    public string SmlPreviewText
-    {
-        get
-        {
-            if (SelectedMessage is null)
-            {
-                return string.Empty;
-            }
+    public string SmlPreviewText => _smlPreviewText;
 
-            return SmlConverter.TryToPreviewSml(SelectedMessage, SmlPreviewCharacterCap, out var sml, out var error)
-                ? sml
-                : Loc.T($"无法生成 SML，发送已拦截：{error}", $"Cannot generate SML; send blocked: {error}", $"SML을 생성할 수 없어 전송을 막았습니다: {error}");
-        }
-    }
-
-    public bool SmlPreviewHasError =>
-        SelectedMessage is not null && !SmlConverter.TryValidate(SelectedMessage, out _);
+    public bool SmlPreviewHasError => _smlPreviewHasError;
 
     public string PasteSmlText
     {
@@ -2164,7 +2155,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// 用粘贴的一条完整 SML 覆盖当前消息的消息头和结构，Name、AutoReply 等其余内容保留。
     /// 解析失败只报状态不动消息，粘错的文本留在输入框里方便改。
     /// </summary>
-    private void ApplyPastedSml()
+    private async Task ApplyPastedSmlAsync()
     {
         var entry = SelectedMessage;
         if (entry is null)
@@ -2172,14 +2163,39 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        if (!SmlParser.TryParse(PasteSmlText, out var parsed, out var error) || parsed is null)
+        var source = PasteSmlText;
+        StatusMessage = Loc.T(
+            "正在后台解析 SML，完成后更新结构树…",
+            "Parsing SML in the background; the structure tree will update when ready…",
+            "백그라운드에서 SML을 해석하는 중입니다. 완료되면 구조 트리를 업데이트합니다…");
+        var result = await Task.Run(() =>
         {
-            Fail(Loc.T($"SML 解析失败：{error}", $"SML parse failed: {error}", $"SML 해석 실패: {error}"));
+            var success = SmlParser.TryParse(source, out var message, out var parseError) && message is not null;
+            return (success, message, parseError);
+        });
+
+        if (!result.success || result.message is null)
+        {
+            Fail(Loc.T($"SML 解析失败：{result.parseError}", $"SML parse failed: {result.parseError}", $"SML 해석 실패: {result.parseError}"));
             return;
         }
 
-        var updated = _library.ApplySml(entry, parsed);
-        PasteSmlText = string.Empty;
+        if (!ReferenceEquals(SelectedMessage, entry))
+        {
+            StatusMessage = Loc.T(
+                "SML 已解析，但选中消息已改变，本次未覆盖。",
+                "SML was parsed, but the selected message changed; nothing was replaced.",
+                "SML 해석은 완료했지만 선택한 메시지가 바뀌어 덮어쓰지 않았습니다.");
+            return;
+        }
+
+        var updated = _library.ApplySml(entry, result.message);
+        // 解析期间新输入的内容属于下一次操作，不能随本次成功一起清掉。
+        if (string.Equals(PasteSmlText, source, StringComparison.Ordinal))
+        {
+            PasteSmlText = string.Empty;
+        }
+
         RefreshMessages();
         StatusMessage = Loc.T($"已用粘贴的 SML 覆盖 {updated.Signature} 的消息头和结构。", $"Replaced the header and structure of {updated.Signature} with the pasted SML.", $"붙여넣은 SML로 {updated.Signature}의 헤더와 구조를 덮어썼습니다.");
     }
@@ -2284,6 +2300,17 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private void RaiseStructureNotifications()
     {
+        var entry = SelectedMessage;
+        var preview = string.Empty;
+        string? error = null;
+        var succeeded = entry is not null
+            && SmlConverter.TryToPreviewSml(entry, SmlPreviewCharacterCap, out preview, out error);
+        _smlPreviewText = entry is null
+            ? string.Empty
+            : succeeded
+                ? preview
+                : Loc.T($"无法生成 SML，发送已拦截：{error}", $"Cannot generate SML; send blocked: {error}", $"SML을 생성할 수 없어 전송을 막았습니다: {error}");
+        _smlPreviewHasError = entry is not null && !succeeded;
         OnPropertyChanged(nameof(SmlPreviewText));
         OnPropertyChanged(nameof(SmlPreviewHasError));
         SendCommand.RaiseCanExecuteChanged();
@@ -2298,10 +2325,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         // 这里马上就会重新算一遍预览，打字时挂着的那次延迟刷新可以撤掉。
         CancelStructureRefresh();
 
-        var collapsed = _structureNodes
-            .Where(node => !node.IsExpanded)
-            .Select(node => node.Element)
-            .ToHashSet(ReferenceEqualityComparer.Instance);
+        var expansionStates = _structureNodes.ToDictionary<StructureNodeViewModel, XElement, bool>(
+            node => node.Element,
+            node => node.IsExpanded,
+            ReferenceEqualityComparer.Instance);
         // 这里问的是结构那一轨，不能问 SelectedNode：后者跟着页签走，人停在字典页时
         // 换一条消息也会走到这里，拿到的会是字典条目，塞回结构轨之后所有结构命令
         // 都会作用在字典元素上（条目被加子项、结构树看起来「点不动」）。
@@ -2321,12 +2348,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var root = SelectedMessage is null ? null : StructureNode.FromStructure(SelectedMessage.Structure);
         if (root is not null)
         {
-            StructureRootItems.Add(new StructureNodeViewModel(root, null, this));
-        }
-
-        foreach (var node in _structureNodes)
-        {
-            node.IsExpanded = !collapsed.Contains(node.Element);
+            StructureRootItems.Add(new StructureNodeViewModel(
+                root,
+                null,
+                this,
+                expansionStates: expansionStates,
+                expandByDefault: CountSnapshotNodes(root) <= EagerTreeNodeLimit));
         }
 
         if (selected is null || FindNode(selected) is not { } restored)
@@ -2342,6 +2369,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         RaiseStructureNotifications();
         RaiseTreeCommandCanExecute();
     }
+
+    private static int CountSnapshotNodes(StructureNode node) =>
+        1 + node.Children.Sum(CountSnapshotNodes);
 
     /// <summary>把选中消息的属性抄到编辑条上。带 guard，避免加载又反过来触发提交。</summary>
     private void SyncMessageEditor()
@@ -2562,8 +2592,49 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private StructureNodeViewModel? FindNode(XElement element)
     {
-        var registry = SecsSections.Of(element) == SecsSection.Dictionary ? _entryNodes : _structureNodes;
-        return registry.FirstOrDefault(node => ReferenceEquals(node.Element, element));
+        var isEntry = SecsSections.Of(element) == SecsSection.Dictionary;
+        var registry = isEntry ? _entryNodes : _structureNodes;
+        var materialized = registry.FirstOrDefault(node => ReferenceEquals(node.Element, element));
+        if (materialized is not null)
+        {
+            return materialized;
+        }
+
+        // 大树里目标可能还没物化。只沿 XML 祖先路径展开，不扫描创建无关子树。
+        var roots = isEntry ? EntryRootItems : StructureRootItems;
+        foreach (var root in roots)
+        {
+            if (FindNodeBelow(root, element) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    private static StructureNodeViewModel? FindNodeBelow(StructureNodeViewModel node, XElement element)
+    {
+        if (ReferenceEquals(node.Element, element))
+        {
+            return node;
+        }
+
+        if (!node.Element.Descendants().Any(descendant => ReferenceEquals(descendant, element)))
+        {
+            return null;
+        }
+
+        node.IsExpanded = true;
+        foreach (var child in node.Children)
+        {
+            if (FindNodeBelow(child, element) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -2683,10 +2754,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// </summary>
     private void RefreshEntryTree()
     {
-        var collapsed = _entryNodes
-            .Where(node => !node.IsExpanded)
-            .Select(node => node.Element)
-            .ToHashSet(ReferenceEqualityComparer.Instance);
+        var expansionStates = _entryNodes.ToDictionary<StructureNodeViewModel, XElement, bool>(
+            node => node.Element,
+            node => node.IsExpanded,
+            ReferenceEqualityComparer.Instance);
         var selected = _selectedEntryNode?.Element;
 
         _entryNodes.Clear();
@@ -2702,17 +2773,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             // 从活元素重新拍一份，不能用 entry.Node：那份是条目解析时的快照，
             // 之后在字典里加的子项、改的值都不在里面——旧写法就是这么让树上一个字没变的。
+            var snapshot = new StructureNode(DataEntries[i].Element);
             EntryRootItems.Add(new StructureNodeViewModel(
-                new StructureNode(DataEntries[i].Element),
+                snapshot,
                 null,
                 this,
                 hasNextSibling: i < DataEntries.Count - 1,
-                isDictionaryTree: true));
-        }
-
-        foreach (var node in _entryNodes)
-        {
-            node.IsExpanded = !collapsed.Contains(node.Element);
+                isDictionaryTree: true,
+                expansionStates: expansionStates,
+                expandByDefault: CountSnapshotNodes(snapshot) <= EagerTreeNodeLimit));
         }
 
         if (selected is not null && FindNode(selected) is { } restored)

@@ -19,6 +19,9 @@ public sealed class AsyncRelayCommand : ICommand
 
     public event EventHandler? CanExecuteChanged;
 
+    /// <summary>命令是否仍在执行。与 CanExecute 分开：输入清空后按钮可禁用，但收尾未必已经结束。</summary>
+    public bool IsRunning => _isRunning;
+
     public bool CanExecute(object? parameter) =>
         !_isRunning && (_canExecute?.Invoke() ?? true);
 
