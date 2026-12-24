@@ -56,7 +56,7 @@ QoderSecsData/
 ## 5. 消息库与 SXML
 
 - 启动时消息库为空，只保存在内存；导出是唯一持久化方式。
-- 两份样本内嵌在 exe：sample-msg-rich 42 条、sample-msg-raw 12 条。首次启动缺哪份解哪份，解到 `QoderSecsData/message-set/`；版本升级时把仍在 `QoderSecsData/` 根下的旧样本移到 `message-set/`（目标已存在则都不动）。解出来后是普通文件，改、删、换都不再管。解出来不等于加载。
+- 两份样本内嵌在 exe：sample-msg-rich 46 条（含 S2F13/14/15/16 设备常量流程）、sample-msg-raw 12 条。首次启动缺哪份解哪份，解到 `QoderSecsData/message-set/`；版本升级时把仍在 `QoderSecsData/` 根下的旧样本移到 `message-set/`（目标已存在则都不动）。解出来后是普通文件，改、删、换都不再管。解出来不等于加载。
 - 导入／导出对话框默认指向 `message-set/`（已有库导出时优先当前库所在目录）；新建或修改的消息不自动保存到 `message-set/`。
 - S2F41 远程命令按命令名命名（`START`、`STOP`、`PP_SELECT`）；三种远程命令的应答合并为一条 `HostCommandAck`（`HCACK` 为 `00`，空 `CPList`）。
 - 导入 `.sxml` 或拖入 `.sxml`／`.xml` 会替换当前库；非空时先确认。

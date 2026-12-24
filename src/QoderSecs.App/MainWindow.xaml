@@ -12,7 +12,7 @@
         UseLayoutRounding="True"
         TextOptions.TextFormattingMode="Ideal"
         TextOptions.TextRenderingMode="Grayscale"
-        Background="#EDF1F2"
+        Background="#F3F5F8"
         FontFamily="{DynamicResource UiFontFamily}"
         FontSize="13"
         Deactivated="WindowDeactivated"
@@ -27,36 +27,34 @@
         <!-- ============================================================
              设计 Token
              数值取自 lepoco/WPF UI 与 Kinnara/ModernWpf 的 Fluent token：
-             控件圆角 4、浮层圆角 8、卡片静止态无阴影、描边走深色的低透明度、
-             正文近黑、次要文字 62% 黑。强调色改用深青 #0B6E75，与墨青 logo 同一色系，
-             比原来的亮蓝沉一些，不抢内容。
+             控件圆角 6、浮层圆角 12、卡片静止态无阴影、描边低对比。
+             正文用墨青近黑，强调色用低饱和靛蓝；状态色只表达连接、方向和异常。
              要调整观感只改这一段，下面所有模板都引用这些 key。
              ============================================================ -->
-        <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#EDF1F2" />
+        <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#F3F5F8" />
         <SolidColorBrush x:Key="PanelBrush" Color="#FFFFFF" />
-        <SolidColorBrush x:Key="SubtleSurfaceBrush" Color="#F5F8F8" />
-        <SolidColorBrush x:Key="BorderBrush" Color="#DCE4E6" />
-        <SolidColorBrush x:Key="DividerBrush" Color="#E8EEF0" />
-        <SolidColorBrush x:Key="ControlBorderBrush" Color="#CBD7DA" />
-        <SolidColorBrush x:Key="ControlHoverBorderBrush" Color="#AEC0C4" />
-        <SolidColorBrush x:Key="HoverBrush" Color="#F1F5F6" />
-        <SolidColorBrush x:Key="SelectedBrush" Color="#DEF0EF" />
-        <SolidColorBrush x:Key="TextPrimaryBrush" Color="#162429" />
-        <SolidColorBrush x:Key="MutedBrush" Color="#5F7075" />
-        <SolidColorBrush x:Key="PrimaryBrush" Color="#0B6E75" />
-        <SolidColorBrush x:Key="PrimaryHoverBrush" Color="#095D63" />
-        <SolidColorBrush x:Key="PrimaryPressedBrush" Color="#074C52" />
-        <SolidColorBrush x:Key="DangerBrush" Color="#C8322A" />
-        <!-- 成功色目前只给「收到」那个方向点：发出用深青，收到用绿，一眼分左右。 -->
-        <SolidColorBrush x:Key="SuccessBrush" Color="#15803D" />
-        <SolidColorBrush x:Key="ScrollThumbBrush" Color="#C2CED1" />
-        <SolidColorBrush x:Key="ScrollThumbHoverBrush" Color="#A0B2B6" />
-        <SolidColorBrush x:Key="WarningBrush" Color="#B45309" />
-        <!-- 结构树的层级连接线：比 DividerBrush 深一档才看得出纵向脉络，又不至于压过类型色块。 -->
-        <SolidColorBrush x:Key="TreeGuideBrush" Color="#C8D6D9" />
-        <CornerRadius x:Key="ControlCornerRadius">5</CornerRadius>
-        <CornerRadius x:Key="PanelCornerRadius">8</CornerRadius>
-        <CornerRadius x:Key="OverlayCornerRadius">10</CornerRadius>
+        <SolidColorBrush x:Key="SubtleSurfaceBrush" Color="#F7F8FC" />
+        <SolidColorBrush x:Key="BorderBrush" Color="#DEE2EB" />
+        <SolidColorBrush x:Key="DividerBrush" Color="#E9ECF3" />
+        <SolidColorBrush x:Key="ControlBorderBrush" Color="#D4D9E5" />
+        <SolidColorBrush x:Key="ControlHoverBorderBrush" Color="#B7C0D4" />
+        <SolidColorBrush x:Key="HoverBrush" Color="#F0F2F8" />
+        <SolidColorBrush x:Key="SelectedBrush" Color="#E7EBFA" />
+        <SolidColorBrush x:Key="TextPrimaryBrush" Color="#182230" />
+        <SolidColorBrush x:Key="MutedBrush" Color="#667085" />
+        <SolidColorBrush x:Key="PrimaryBrush" Color="#4656A6" />
+        <SolidColorBrush x:Key="PrimaryHoverBrush" Color="#3B498F" />
+        <SolidColorBrush x:Key="PrimaryPressedBrush" Color="#303C78" />
+        <SolidColorBrush x:Key="DangerBrush" Color="#C93C37" />
+        <!-- 发出用靛蓝，收到用绿；颜色只标记语义，不大面积铺底。 -->
+        <SolidColorBrush x:Key="SuccessBrush" Color="#16865C" />
+        <SolidColorBrush x:Key="ScrollThumbBrush" Color="#C5CBD8" />
+        <SolidColorBrush x:Key="ScrollThumbHoverBrush" Color="#A6AFC2" />
+        <SolidColorBrush x:Key="WarningBrush" Color="#B56918" />
+        <SolidColorBrush x:Key="TreeGuideBrush" Color="#D6DBE7" />
+        <CornerRadius x:Key="ControlCornerRadius">6</CornerRadius>
+        <CornerRadius x:Key="PanelCornerRadius">10</CornerRadius>
+        <CornerRadius x:Key="OverlayCornerRadius">12</CornerRadius>
         <!-- 内嵌卡片 / 详情框共用的边距与内边距；两侧距面板内沿 12，顶部 8、底部 12。 -->
         <Thickness x:Key="InsetSurfaceMargin">12,8,12,12</Thickness>
         <Thickness x:Key="InsetSurfacePadding">10,8</Thickness>
@@ -87,7 +85,7 @@
         <!-- ============================ 排版 ============================ -->
         <Style x:Key="SectionTitleStyle" TargetType="TextBlock">
             <Setter Property="FontFamily" Value="{StaticResource DisplayFontFamily}" />
-            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontSize" Value="13.5" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
             <Setter Property="VerticalAlignment" Value="Center" />
@@ -119,8 +117,8 @@
         <!-- 三栏共用的栏头：36 高、单一分隔线、左右各 12 内边距。左中右三栏的标题和
              栏头动作从同一个样式出来，避免再出现「一栏 48 一栏 28」那种各写各的。 -->
         <Style x:Key="PanelHeaderBorderStyle" TargetType="Border">
-            <Setter Property="Height" Value="36" />
-            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="Height" Value="44" />
+            <Setter Property="Padding" Value="14,0" />
             <Setter Property="Background" Value="{StaticResource PanelBrush}" />
             <Setter Property="BorderBrush" Value="{StaticResource DividerBrush}" />
             <Setter Property="BorderThickness" Value="0,0,0,1" />
@@ -856,8 +854,8 @@
         <Style TargetType="TabItem">
             <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
             <Setter Property="FontSize" Value="13" />
-            <Setter Property="MinHeight" Value="32" />
-            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="MinHeight" Value="36" />
+            <Setter Property="Padding" Value="14,0" />
             <Setter Property="FocusVisualStyle" Value="{StaticResource FocusOutlineStyle}" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -881,7 +879,7 @@
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="Bar" Property="Visibility" Value="Visible" />
-                                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                                <Setter Property="Foreground" Value="{StaticResource PrimaryBrush}" />
                                 <Setter Property="FontWeight" Value="SemiBold" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
@@ -926,7 +924,7 @@
              左栏消息列表用这个模板；右栏是 GridView，行模板另有 GridViewRowTemplate，
              但选中竖条与配色从这两个模板同一套色值出，观感还是一致的。 -->
         <ControlTemplate x:Key="SelectorRowTemplate" TargetType="ListBoxItem">
-            <!-- 背景从 TemplateBinding 取：左栏按 SxFy 着浅色由外层样式给。
+            <!-- 背景从 TemplateBinding 取：消息行透明、通信记录使用浅斑马纹。
                  悬停、选中两支触发器仍然直接改 Chrome，优先级高于这一层。 -->
             <Border x:Name="Chrome"
                     Background="{TemplateBinding Background}"
@@ -1205,10 +1203,15 @@
                       Command="{Binding Owner.PasteNodeCommand}" />
         </ContextMenu>
 
+        <ItemsPanelTemplate x:Key="VirtualizingTreeItemsPanel">
+            <VirtualizingStackPanel IsVirtualizing="True" VirtualizationMode="Recycling" />
+        </ItemsPanelTemplate>
+
         <!-- 两棵树共用同一套行样式：结构页那棵和字典页那棵都是 SECS-II 子树，
              一行上要看的东西一模一样（类型色块、名字、值预览、就地那两个框）。
              写两份迟早会漂移成「字典那棵不能双击改名」这一类毛病。 -->
         <Style x:Key="StructureNodeItemStyle" TargetType="TreeViewItem">
+            <Setter Property="ItemsPanel" Value="{StaticResource VirtualizingTreeItemsPanel}" />
             <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
             <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
             <Setter Property="ContextMenu" Value="{StaticResource NodeContextMenu}" />
@@ -1216,6 +1219,8 @@
                  走查和读屏都读不出这一行是什么，必须显式给。 -->
             <Setter Property="AutomationProperties.Name" Value="{Binding AutomationName}" />
             <Setter Property="MinHeight" Value="26" />
+            <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
+            <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" />
             <Setter Property="FocusVisualStyle" Value="{StaticResource FocusOutlineStyle}" />
             <!-- 右键先选中这一行：菜单命令都作用在 SelectedNode 上，不选就等于改别的行。 -->
             <EventSetter Event="PreviewMouseRightButtonDown" Handler="NodeItemPreviewMouseRightButtonDown" />
@@ -1553,8 +1558,8 @@
 
         <Border x:Name="TopBar"
                 Grid.Row="0"
-                Height="52"
-                Padding="14,0"
+                Height="64"
+                Padding="18,0"
                 Background="{StaticResource PanelBrush}"
                 BorderBrush="{StaticResource BorderBrush}"
                 BorderThickness="0,0,0,1">
@@ -1567,39 +1572,44 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <StackPanel Margin="0,0,16,0"
+                <StackPanel Margin="0,0,20,0"
                             VerticalAlignment="Center"
                             AutomationProperties.AutomationId="AppBrand"
                             Orientation="Horizontal">
-                    <Viewbox Width="28" Height="28" SnapsToDevicePixels="True">
+                    <Viewbox Width="32" Height="32" SnapsToDevicePixels="True">
                         <Canvas Width="256" Height="256">
                             <Rectangle Canvas.Left="8"
                                        Canvas.Top="8"
                                        Width="240"
                                        Height="240"
-                                       Fill="#0F292E"
-                                       RadiusX="54"
-                                       RadiusY="54" />
+                                       Fill="#142D35"
+                                       RadiusX="58"
+                                       RadiusY="58" />
                             <Path Data="M 132,68 L 82,128 L 132,188"
-                                  Stroke="#EAF3F1"
+                                  Stroke="#F3F6F8"
                                   StrokeThickness="24"
                                   StrokeStartLineCap="Flat"
                                   StrokeEndLineCap="Flat"
                                   StrokeLineJoin="Miter" />
                             <Path Data="M 124,68 L 174,128 L 124,188"
-                                  Stroke="#57BEB4"
+                                  Stroke="#8C97E0"
                                   StrokeThickness="24"
                                   StrokeStartLineCap="Flat"
                                   StrokeEndLineCap="Flat"
                                   StrokeLineJoin="Miter" />
                         </Canvas>
                     </Viewbox>
-                    <TextBlock Margin="8,0,0,0"
-                               VerticalAlignment="Center"
-                               FontFamily="{StaticResource DisplayFontFamily}"
-                               FontSize="16"
-                               FontWeight="SemiBold"
-                               Foreground="{StaticResource TextPrimaryBrush}"><Run Foreground="{StaticResource TextPrimaryBrush}">Qoder</Run><Run Foreground="{StaticResource PrimaryBrush}">Secs</Run></TextBlock>
+                    <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                        <TextBlock FontFamily="{StaticResource DisplayFontFamily}"
+                                   FontSize="17"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextPrimaryBrush}"><Run Foreground="{StaticResource TextPrimaryBrush}">Qoder</Run><Run Foreground="{StaticResource PrimaryBrush}">Secs</Run></TextBlock>
+                        <TextBlock Margin="0,1,0,0"
+                                   FontFamily="{StaticResource MonoFontFamily}"
+                                   FontSize="8.5"
+                                   Foreground="{StaticResource MutedBrush}"
+                                   Text="SECS/GEM WORKBENCH" />
+                    </StackPanel>
                 </StackPanel>
 
                 <TextBlock Grid.Column="1"
@@ -1614,35 +1624,48 @@
 
                 <ToggleButton x:Name="ConfigPanelToggle"
                               Grid.Column="2"
+                              MinHeight="34"
                               VerticalAlignment="Center"
                               IsChecked="{Binding IsConfigPanelOpen, Mode=TwoWay}"
                               PreviewMouseLeftButtonDown="ConfigPanelTogglePreviewMouseLeftButtonDown"
-                              Style="{StaticResource TopBarButtonStyle}"
-                              Content="{x:Static loc:AppStrings.SettingsButton}" />
+                              Style="{StaticResource TopBarButtonStyle}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Margin="0,0,7,0"
+                                   VerticalAlignment="Center"
+                                   FontFamily="{StaticResource IconFontFamily}"
+                                   FontSize="13"
+                                   Text="&#xE713;" />
+                        <TextBlock VerticalAlignment="Center" Text="{x:Static loc:AppStrings.SettingsButton}" />
+                    </StackPanel>
+                </ToggleButton>
 
                 <Border Grid.Column="3"
-                        Margin="8,0"
-                        Padding="10,4"
+                        Margin="10,0"
+                        Padding="11,6"
                         VerticalAlignment="Center"
                         Background="{StaticResource SubtleSurfaceBrush}"
-                        CornerRadius="10">
+                        BorderBrush="{StaticResource DividerBrush}"
+                        BorderThickness="1"
+                        CornerRadius="12">
                     <StackPanel Orientation="Horizontal">
-                        <Ellipse Width="7"
-                                 Height="7"
+                        <Ellipse Width="8"
+                                 Height="8"
                                  VerticalAlignment="Center"
                                  Fill="{Binding PhaseBrush}" />
                         <TextBlock x:Name="PhasePill"
-                                   Margin="6,0,0,0"
+                                   Margin="7,0,0,0"
                                    VerticalAlignment="Center"
                                    FontSize="12"
-                                   Foreground="{StaticResource MutedBrush}"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextPrimaryBrush}"
                                    Text="{Binding PhaseText}" />
                     </StackPanel>
                 </Border>
 
                 <Button x:Name="ConnectButton"
                         Grid.Column="4"
-                        MinWidth="88"
+                        MinWidth="92"
+                        MinHeight="34"
                         VerticalAlignment="Center"
                         Command="{Binding ConnectCommand}"
                         Content="{Binding ConnectButtonText}">
@@ -1851,7 +1874,7 @@
             </Grid>
         </Border>
 
-        <Grid Grid.Row="1" Margin="10,8,10,8">
+        <Grid Grid.Row="1" Margin="12,10,12,10">
             <Grid.ColumnDefinitions>
                 <!-- 三栏下限之和加上两条分隔条、主区外边距和窗口边框，才是窗口 MinWidth
                      的真正下界（见 Window 上的注释）；想让窗口更窄必须先降这里。
@@ -1866,9 +1889,9 @@
                      份数在 1130 DIP 以上的窗口里按 2.2 : 3 : 4.6 分；中栏被 460 兜住，
                      再窄就开始挤左栏和右栏，所以调份数之前先看中栏是不是已经贴到下限。 -->
                 <ColumnDefinition Width="2.2*" MinWidth="230" />
-                <ColumnDefinition Width="5" />
+                <ColumnDefinition Width="6" />
                 <ColumnDefinition Width="3*" MinWidth="460" />
-                <ColumnDefinition Width="5" />
+                <ColumnDefinition Width="6" />
                 <!-- 右栏比中栏多给 1.6 份：通信记录是五列表格，中栏只有几个输入框。
                      按 4 份分时表格在 1360 DIP 的默认窗口里也会横向滚动，最后一列被挡掉。 -->
                 <ColumnDefinition Width="4.6*" MinWidth="300" />
@@ -1923,10 +1946,18 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBox Margin="0"
+                                 Padding="30,5,9,5"
                                  AutomationProperties.Name="{x:Static loc:AppStrings.SearchMessagesName}"
                                  Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
                                  ToolTip="{x:Static loc:AppStrings.SearchTooltip}" />
-                        <TextBlock Margin="10,0,10,0"
+                        <TextBlock Margin="10,0,0,0"
+                                   VerticalAlignment="Center"
+                                   FontFamily="{StaticResource IconFontFamily}"
+                                   FontSize="12"
+                                   Foreground="{StaticResource MutedBrush}"
+                                   IsHitTestVisible="False"
+                                   Text="&#xE721;" />
+                        <TextBlock Margin="30,0,10,0"
                                    VerticalAlignment="Center"
                                    FontSize="12"
                                    Foreground="{StaticResource MutedBrush}"
@@ -1966,12 +1997,15 @@
                     </Grid>
                     <ListBox x:Name="MessageList"
                              Grid.Row="2"
-                             Margin="0,0,0,6"
+                             Margin="0,4,0,8"
                              Background="Transparent"
                              BorderThickness="0"
                              ItemsSource="{Binding Messages}"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              SelectedItem="{Binding SelectedMessage, Mode=TwoWay}"
+                             ScrollViewer.IsDeferredScrollingEnabled="True"
+                             VirtualizingPanel.IsVirtualizing="True"
+                             VirtualizingPanel.VirtualizationMode="Recycling"
                              PreviewKeyDown="MessageListPreviewKeyDown">
                         <!-- 删除和复制的入口都在右键菜单（删除另外还绑 Delete 键，工具条那里已经满了）。
                              菜单挂在列表而不是行上，PlacementTarget 就是 ListBox，
@@ -1985,13 +2019,11 @@
                         </ListBox.ContextMenu>
                         <ListBox.ItemContainerStyle>
                             <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
-                                <!-- 同一个 SxFy 共用一种极浅底色；按 F 奇偶分两组色系，同奇偶内不同 SxFy 交替：
-                                     奇数 F 浅蓝/浅绿，偶数 F 浅紫/浅橙，和右栏的浅底分组同一种思路。 -->
-                                <Setter Property="Background">
-                                    <Setter.Value>
-                                        <Binding Converter="{StaticResource SignatureBackgroundConverter}" />
-                                    </Setter.Value>
-                                </Setter>
+                                <Setter Property="MinHeight" Value="36" />
+                                <Setter Property="Margin" Value="5,1" />
+                                <!-- 行底保持中性，SxFy 的奇偶/交替配色收缩到签名徽标，
+                                     不再让整片消息库变成彩色表格。 -->
+                                <Setter Property="Background" Value="Transparent" />
                                 <!-- 不加这个，行的 UIA 名字就是 MessageEntry 的 ToString()，
                                      读屏软件会把整段 XML 念一遍，自动化测试也没法精确断言。 -->
                                 <Setter Property="AutomationProperties.Name">
@@ -2027,11 +2059,19 @@
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Width="62"
-                                               Margin="0,0,7,0"
-                                               FontFamily="{StaticResource MonoFontFamily}"
-                                               Foreground="{StaticResource PrimaryBrush}"
-                                               Text="{Binding Signature}" />
+                                    <Border Width="68"
+                                            Margin="0,0,8,0"
+                                            Padding="5,2"
+                                            VerticalAlignment="Center"
+                                            Background="{Binding Converter={StaticResource SignatureBackgroundConverter}}"
+                                            CornerRadius="4">
+                                        <TextBlock HorizontalAlignment="Center"
+                                                   FontFamily="{StaticResource MonoFontFamily}"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{StaticResource TextPrimaryBrush}"
+                                                   Text="{Binding Signature}" />
+                                    </Border>
                                     <TextBlock Grid.Column="1"
                                                Width="14"
                                                Margin="0,0,7,0"
@@ -2242,7 +2282,16 @@
                                     Margin="8,0,0,0"
                                     VerticalAlignment="Bottom"
                                     Command="{Binding SendCommand}"
-                                    Content="{x:Static loc:AppStrings.Send}" />
+                                    Style="{StaticResource PrimaryButtonStyle}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Margin="0,0,7,0"
+                                               VerticalAlignment="Center"
+                                               FontFamily="{StaticResource IconFontFamily}"
+                                               FontSize="12"
+                                               Text="&#xE724;" />
+                                    <TextBlock VerticalAlignment="Center" Text="{x:Static loc:AppStrings.Send}" />
+                                </StackPanel>
+                            </Button>
                         </Grid>
                     </Grid>
                     <TabControl Grid.Row="2"
@@ -2288,6 +2337,7 @@
                                           BorderThickness="0"
                                           AllowDrop="True"
                                           ItemContainerStyle="{StaticResource StructureNodeItemStyle}"
+                                          ItemsPanel="{StaticResource VirtualizingTreeItemsPanel}"
                                           ItemTemplate="{StaticResource StructureNodeRowTemplate}"
                                           ItemsSource="{Binding StructureRootItems}"
                                           PreviewMouseLeftButtonDown="NodeTreePreviewMouseLeftButtonDown"
@@ -2297,7 +2347,11 @@
                                           Drop="NodeTreeDrop"
                                           MouseDoubleClick="NodeTreeMouseDoubleClick"
                                           PreviewKeyDown="NodeTreePreviewKeyDown"
-                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                          ScrollViewer.CanContentScroll="True"
+                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                          ScrollViewer.IsDeferredScrollingEnabled="True"
+                                          VirtualizingPanel.IsVirtualizing="True"
+                                          VirtualizingPanel.VirtualizationMode="Recycling">
                                 </TreeView>
                                 <TextBlock Grid.Row="1" Text="{Binding StructureHint}">
                                     <TextBlock.Style>
@@ -2363,11 +2417,12 @@
                                          TextWrapping="NoWrap"
                                          VerticalScrollBarVisibility="Auto" />
                                 <Button Grid.Row="3"
-                                        Width="120"
-                                        Margin="0,8,0,0"
+                                        Width="128"
+                                        Margin="0,10,0,0"
                                         HorizontalAlignment="Right"
                                         Command="{Binding ApplySmlCommand}"
-                                        Content="{x:Static loc:AppStrings.OverwriteMessage}" />
+                                        Content="{x:Static loc:AppStrings.OverwriteMessage}"
+                                        Style="{StaticResource PrimaryButtonStyle}" />
                             </Grid>
                         </TabItem>
                         <!-- 数据字典：单独存起来的 data 和 list，给别的消息当素材。
@@ -2404,6 +2459,7 @@
                                               BorderThickness="0"
                                               AllowDrop="True"
                                               ItemContainerStyle="{StaticResource StructureNodeItemStyle}"
+                                          ItemsPanel="{StaticResource VirtualizingTreeItemsPanel}"
                                               ItemTemplate="{StaticResource StructureNodeRowTemplate}"
                                               ItemsSource="{Binding EntryRootItems}"
                                               PreviewMouseLeftButtonDown="NodeTreePreviewMouseLeftButtonDown"
@@ -2413,7 +2469,11 @@
                                               Drop="NodeTreeDrop"
                                               MouseDoubleClick="NodeTreeMouseDoubleClick"
                                               PreviewKeyDown="NodeTreePreviewKeyDown"
-                                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+                                              ScrollViewer.CanContentScroll="True"
+                                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                              ScrollViewer.IsDeferredScrollingEnabled="True"
+                                              VirtualizingPanel.IsVirtualizing="True"
+                                              VirtualizingPanel.VirtualizationMode="Recycling" />
                                     <TextBlock Style="{StaticResource EmptyHintStyle}"
                                                Text="{Binding EntryHint}" />
                                 </Grid>
@@ -2818,6 +2878,8 @@
                                       SelectedItem="{Binding SelectedRecord, Mode=TwoWay}"
                                       ScrollViewer.HorizontalScrollBarVisibility="Auto"
                                       ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                      ScrollViewer.CanContentScroll="True"
+                                      ScrollViewer.IsDeferredScrollingEnabled="True"
                                       VirtualizingPanel.IsVirtualizing="True"
                                       VirtualizingPanel.VirtualizationMode="Recycling">
                                 <ListView.ItemContainerStyle>
@@ -3017,19 +3079,25 @@
         </Grid>
 
         <Border Grid.Row="2"
-                Height="30"
-                Padding="12,0"
+                Height="32"
+                Padding="14,0"
                 Background="{StaticResource PanelBrush}"
                 BorderBrush="{StaticResource BorderBrush}"
                 BorderThickness="0,1,0,0">
             <!-- 出错时变红：状态栏一句话要能区分「刚才那句是报错了」还是「已保存」这类提示。 -->
-            <TextBlock VerticalAlignment="Center"
-                       AutomationProperties.AutomationId="StatusBar"
-                       FontSize="12"
-                       Foreground="{Binding StatusBrush}"
-                       Text="{Binding StatusMessage}"
-                       TextTrimming="CharacterEllipsis"
-                       ToolTip="{Binding StatusMessage}" />
+            <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
+                <Ellipse Width="6"
+                         Height="6"
+                         Margin="0,0,8,0"
+                         Fill="{Binding StatusBrush}" />
+                <TextBlock VerticalAlignment="Center"
+                           AutomationProperties.AutomationId="StatusBar"
+                           FontSize="12"
+                           Foreground="{Binding StatusBrush}"
+                           Text="{Binding StatusMessage}"
+                           TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding StatusMessage}" />
+            </StackPanel>
         </Border>
     </Grid>
 </Window>

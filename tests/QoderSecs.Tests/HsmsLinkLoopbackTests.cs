@@ -238,7 +238,7 @@ public sealed class HsmsLinkLoopbackTests
 
     /// <summary>
     /// 两份样本库都填成即用。这里拿新的 sample-msg-rich 走一遍新增和改过的命令：
-    /// S2F41 三条、S7F1/2、S7F25/26、S12F5/6、S14F1/2，验证结构真能发出去、应答按 SystemBytes 配上、
+    /// S2F13/14/15/16、S2F41 三条、S7F1/2、S7F25/26、S12F5/6、S14F1/2，验证结构真能发出去、应答按 SystemBytes 配上、
     /// 应答码是填好的 00 而不是空。
     /// </summary>
     [TestMethod]
@@ -254,6 +254,8 @@ public sealed class HsmsLinkLoopbackTests
         var library = CommonCommands();
         (string Name, string Reply)[] round =
         [
+            ("EquipmentConstantRequest", "S2F14"),
+            ("NewEquipmentConstantSend", "S2F16"),
             ("START", "S2F42"),
             ("STOP", "S2F42"),
             ("PP_SELECT", "S2F42"),
@@ -290,7 +292,7 @@ public sealed class HsmsLinkLoopbackTests
             received.Select(record => record.SystemBytes).ToList());
 
         // 应答码填的是 00，空着发出去对面解析不到结果。
-        foreach (var ack in received.Where(record => record.Signature is "S2F42" or "S7F2" or "S12F6"))
+        foreach (var ack in received.Where(record => record.Signature is "S2F16" or "S2F42" or "S7F2" or "S12F6"))
         {
             StringAssert.Contains(ack.Sml!, "0x00");
         }

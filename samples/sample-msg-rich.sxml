@@ -115,6 +115,73 @@
                 </L>
             </Structure>
         </Message>
+        <Message Name="EquipmentConstantRequest">
+            <Stream>2</Stream>
+            <Function>13</Function>
+            <WBit>1</WBit>
+            <AutoReply>EquipmentConstantData</AutoReply>
+            <Structure>
+                <L>
+                    <U4 Name="ECID">
+                        <Value>1 2</Value>
+                        <Maps Type="64">
+                        </Maps>
+                    </U4>
+                </L>
+            </Structure>
+        </Message>
+        <Message Name="EquipmentConstantData">
+            <Stream>2</Stream>
+            <Function>14</Function>
+            <Structure>
+                <L>
+                    <F4 Name="ECV">
+                        <Value>25 50</Value>
+                    </F4>
+                </L>
+            </Structure>
+        </Message>
+        <Message Name="NewEquipmentConstantSend">
+            <Stream>2</Stream>
+            <Function>15</Function>
+            <WBit>1</WBit>
+            <AutoReply>NewEquipmentConstantAck</AutoReply>
+            <Structure>
+                <L>
+                    <L>
+                        <U4 Name="ECID">
+                            <Value>1</Value>
+                            <Maps Type="64">
+                            </Maps>
+                        </U4>
+                        <F4 Name="ECV">
+                            <Value>25</Value>
+                        </F4>
+                    </L>
+                    <L>
+                        <U4 Name="ECID">
+                            <Value>2</Value>
+                            <Maps Type="64">
+                            </Maps>
+                        </U4>
+                        <F4 Name="ECV">
+                            <Value>50</Value>
+                        </F4>
+                    </L>
+                </L>
+            </Structure>
+        </Message>
+        <Message Name="NewEquipmentConstantAck">
+            <Stream>2</Stream>
+            <Function>16</Function>
+            <Structure>
+                <B Name="EAC">
+                    <Value>00</Value>
+                    <Maps Type="1024">
+                    </Maps>
+                </B>
+            </Structure>
+        </Message>
         <Message Name="DefineReport">
             <Stream>2</Stream>
             <Function>33</Function>

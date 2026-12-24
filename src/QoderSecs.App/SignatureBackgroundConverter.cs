@@ -6,10 +6,10 @@ using QoderSecs.Core.Messages;
 namespace QoderSecs.App;
 
 /// <summary>
-/// 左栏每条消息的底色：按 Function 奇偶性分组，每组两种浅色。
+/// 左栏消息签名徽标的底色：按 Function 奇偶性分组，每组两种浅色。
 /// 奇数 F 用浅蓝/浅绿，偶数 F 用浅紫/浅橙；
 /// 同一 SxFy 永远同一色，同奇偶内不同 SxFy 按消息库顺序在两种颜色间交替。
-/// 选中与悬停仍由行模板的触发器盖掉。
+/// 行背景保持中性，颜色只留在小徽标上，降低大面积色块造成的视觉噪音。
 /// </summary>
 public sealed class SignatureBackgroundConverter : IValueConverter
 {

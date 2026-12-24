@@ -56,6 +56,7 @@ public sealed class SampleLibraryTests
         AssertAckBody(library, 2, 34, "DRACK");
         AssertAckBody(library, 2, 36, "LRACK");
         AssertAckBody(library, 2, 38, "ERACK");
+        AssertAckBody(library, 2, 16, "EAC");
         AssertAckBody(library, 5, 2, "ACKC5");
         AssertAckBody(library, 6, 12, "ACKC6");
         AssertAckBody(library, 7, 4, "ACKC7");
@@ -147,7 +148,7 @@ public sealed class SampleLibraryTests
     {
         string[] codes =
         [
-            "COMMACK", "DRACK", "LRACK", "ERACK", "HCACK", "CPACK", "PPGNT",
+            "COMMACK", "DRACK", "LRACK", "ERACK", "EAC", "HCACK", "CPACK", "PPGNT",
             "ACKC5", "ACKC6", "ACKC7", "ACKC10", "GRNT1",
         ];
 
@@ -259,8 +260,8 @@ public sealed class SampleLibraryTests
     }
 
     /// <summary>
-    /// 消息清单是用户定的：删掉不常用的 S1F15–18 与 S2F31/32，S2F41 拆三条命令共用一条 S2F42 应答，
-    /// S7 补 S7F1/2 与 S7F25/26，S12 只留 F5/6/15/16，补 S14F1/2 传 StripMap。改这份清单会先在这里撞到。
+    /// 消息清单是用户定的：删掉不常用的 S1F15–18 与 S2F31/32，补 S2F13/14/15/16 设备常量流程，
+    /// S2F41 拆三条命令共用一条 S2F42 应答；S7 补 S7F1/2 与 S7F25/26，S12 只留 F5/6/15/16，补 S14F1/2 传 StripMap。
     /// </summary>
     [TestMethod]
     public void MessageSetIsTheAgreedOne()
@@ -274,6 +275,7 @@ public sealed class SampleLibraryTests
             new[]
             {
                 "S1F1", "S1F2", "S1F3", "S1F4", "S1F11", "S1F12", "S1F13", "S1F14",
+                "S2F13", "S2F14", "S2F15", "S2F16",
                 "S2F33", "S2F34", "S2F35", "S2F36", "S2F37", "S2F38",
                 "S2F41", "S2F41", "S2F41", "S2F42",
                 "S5F1", "S5F2", "S6F11", "S6F12",
@@ -284,6 +286,34 @@ public sealed class SampleLibraryTests
                 "S14F1", "S14F2",
             }.OrderBy(signature => signature, StringComparer.Ordinal).ToList(),
             actual);
+    }
+
+    /// <summary>S2F13/14 查询设备常量，S2F15/16 成对修改设备常量；编号和值都预填，导入即可联调。</summary>
+    [TestMethod]
+    public void EquipmentConstantMessagesMatchE5()
+    {
+        var library = Sample();
+        var request = library.Messages.Single(entry => entry.Name == "EquipmentConstantRequest");
+        var data = library.Messages.Single(entry => entry.Name == "EquipmentConstantData");
+        var update = library.Messages.Single(entry => entry.Name == "NewEquipmentConstantSend");
+        var ack = library.Messages.Single(entry => entry.Name == "NewEquipmentConstantAck");
+
+        Assert.AreEqual((2, 13), (request.Stream, request.Function));
+        Assert.AreEqual((2, 14), (data.Stream, data.Function));
+        Assert.AreEqual((2, 15), (update.Stream, update.Function));
+        Assert.AreEqual((2, 16), (ack.Stream, ack.Function));
+        Assert.IsTrue(request.WBit);
+        Assert.IsTrue(update.WBit);
+        Assert.AreEqual("EquipmentConstantData", request.AutoReply);
+        Assert.AreEqual("NewEquipmentConstantAck", update.AutoReply);
+        Assert.AreEqual("1 2", Value(request, "ECID"));
+        Assert.AreEqual("25 50", Value(data, "ECV"));
+        AssertType(library, "EquipmentConstantRequest", "ECID", "U4");
+        AssertType(library, "EquipmentConstantData", "ECV", "F4");
+        AssertType(library, "NewEquipmentConstantSend", "ECID", "U4");
+        AssertType(library, "NewEquipmentConstantSend", "ECV", "F4");
+        Assert.HasCount(2, update.Structure!.Elements().Single().Elements());
+        Assert.AreEqual("00", Value(ack, "EAC"));
     }
 
     /// <summary>

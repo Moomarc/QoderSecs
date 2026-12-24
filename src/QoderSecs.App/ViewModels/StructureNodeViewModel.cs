@@ -50,7 +50,10 @@ public sealed record ItemTypeOption(SecsItemType Type, string Header)
 /// </summary>
 public sealed class StructureNodeViewModel : ObservableObject
 {
-    private bool _isExpanded = true;
+    private readonly IReadOnlyDictionary<XElement, bool>? _expansionStates;
+    private readonly bool _expandByDefault;
+    private bool _childrenMaterialized;
+    private bool _isExpanded;
     private bool _isSelected;
     private bool _isEditing;
 
@@ -60,7 +63,9 @@ public sealed class StructureNodeViewModel : ObservableObject
         MainViewModel owner,
         bool hasNextSibling = false,
         bool nextSiblingIsList = false,
-        bool isDictionaryTree = false)
+        bool isDictionaryTree = false,
+        IReadOnlyDictionary<XElement, bool>? expansionStates = null,
+        bool expandByDefault = true)
     {
         Node = node;
         Element = node.Element;
@@ -72,20 +77,52 @@ public sealed class StructureNodeViewModel : ObservableObject
                 || nextSiblingIsList);
         IsDictionaryTree = isDictionaryTree;
         Owner = owner;
+        _expansionStates = expansionStates;
+        _expandByDefault = expandByDefault;
+        _isExpanded = expansionStates is not null && expansionStates.TryGetValue(Element, out var expanded)
+            ? expanded
+            : parent is null || expandByDefault;
         owner.RegisterNode(this);
 
-        for (var i = 0; i < node.Children.Count; i++)
+        if (_isExpanded)
         {
-            Children.Add(new StructureNodeViewModel(
-                node.Children[i],
-                this,
-                owner,
-                hasNextSibling: i < node.Children.Count - 1,
-                nextSiblingIsList: i < node.Children.Count - 1
-                    && node.Children[i + 1].ItemType == SecsItemType.List,
-                isDictionaryTree: isDictionaryTree));
+            EnsureChildren();
+        }
+        else if (node.Children.Count > 0)
+        {
+            // 只占位、不创建真正的子行。TreeView 由此知道这一层可以展开；
+            // 首次展开时 EnsureChildren 会立刻用真实节点替换占位项。
+            Children.Add(null!);
         }
     }
+
+    private void EnsureChildren()
+    {
+        if (_childrenMaterialized)
+        {
+            return;
+        }
+
+        _childrenMaterialized = true;
+        Children.Clear();
+        for (var i = 0; i < Node.Children.Count; i++)
+        {
+            Children.Add(new StructureNodeViewModel(
+                Node.Children[i],
+                this,
+                Owner,
+                hasNextSibling: i < Node.Children.Count - 1,
+                nextSiblingIsList: i < Node.Children.Count - 1
+                    && Node.Children[i + 1].ItemType == SecsItemType.List,
+                isDictionaryTree: IsDictionaryTree,
+                expansionStates: _expansionStates,
+                expandByDefault: _expandByDefault));
+        }
+    }
+
+    /// <summary>已创建的界面节点数；折叠占位项不计入。给性能走查使用。</summary>
+    public int MaterializedNodeCount =>
+        1 + (_childrenMaterialized ? Children.Sum(child => child.MaterializedNodeCount) : 0);
 
     public StructureNode Node { get; private set; }
 
@@ -116,7 +153,15 @@ public sealed class StructureNodeViewModel : ObservableObject
     public bool IsExpanded
     {
         get => _isExpanded;
-        set => SetProperty(ref _isExpanded, value);
+        set
+        {
+            if (value)
+            {
+                EnsureChildren();
+            }
+
+            SetProperty(ref _isExpanded, value);
+        }
     }
 
     /// <summary>
