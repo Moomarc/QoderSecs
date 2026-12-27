@@ -16,15 +16,18 @@ public sealed class StructureNode
     private string? _valueSizeText;
 
     public StructureNode(XElement element)
+        : this(element, CreateChildren(element))
+    {
+    }
+
+    private StructureNode(XElement element, IReadOnlyList<StructureNode> children)
     {
         Element = element;
         ElementName = element.Name.LocalName;
         HasKnownType = SecsItemTypes.TryParse(ElementName, out var type);
         ItemType = HasKnownType ? type : null;
-        Children = element.Elements()
-            .Where(child => child.Name != "Value" && child.Name != "Maps")
-            .Select(child => new StructureNode(child))
-            .ToList();
+        Children = children;
+        SubtreeNodeCount = 1 + children.Sum(child => child.SubtreeNodeCount);
 
         // 多个 <Value> 子元素并不存在这个模型里：SecsExpress 自己的四份 sxml 一个例子都没有，
         // 数组一律写成单个 <Value>、各个值之间用空白分开（照 SecsExpress 的存法）。
@@ -36,6 +39,18 @@ public sealed class StructureNode
             ? ValueText.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
             : [];
     }
+
+    private static IReadOnlyList<StructureNode> CreateChildren(XElement element) =>
+        element.Elements()
+            .Where(child => child.Name != "Value" && child.Name != "Maps")
+            .Select(child => new StructureNode(child))
+            .ToList();
+
+    /// <summary>
+    /// 名称、描述或值编辑后重拍当前节点。此类编辑不会替换子元素，
+    /// 因此直接复用子快照，避免为一个输入框的变更递归重建整段子树。
+    /// </summary>
+    public StructureNode CreateShallowSnapshot() => new(Element, Children);
 
     public XElement Element { get; }
 
@@ -60,6 +75,9 @@ public sealed class StructureNode
     public bool HasDescription => !string.IsNullOrWhiteSpace(Description);
 
     public IReadOnlyList<StructureNode> Children { get; }
+
+    /// <summary>包含自身在内的快照节点数；构造时算好，树规模判断不再重复遍历。</summary>
+    public int SubtreeNodeCount { get; }
 
     /// <summary>&lt;Value&gt; 里的原文，多个值就是空格分隔的那一段。没有 Value 子元素时是空串。</summary>
     public string ValueText { get; }

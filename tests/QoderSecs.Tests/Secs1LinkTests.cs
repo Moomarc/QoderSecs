@@ -58,7 +58,8 @@ public sealed class Secs1LinkTests
             using var request = new SecsMessage(1, 1, replyExpected: true);
             var outcome = await host.SendAsync(request, TestTimeout());
 
-            StringAssert.StartsWith(outcome, "已发出 S1F1W，收到 S1F2");
+            Assert.AreEqual(SendStatus.Sent, outcome.Status);
+            StringAssert.StartsWith(outcome.Text, "已发出 S1F1W，收到 S1F2");
 
             var outbound = host.Transcript.Records.Single(record => record.Direction == SecsDirection.Out);
             var inbound = host.Transcript.Records.Single(record => record.Direction == SecsDirection.In);
@@ -110,7 +111,8 @@ public sealed class Secs1LinkTests
             var started = DateTimeOffset.Now;
             var outcome = await host.SendAsync(request, TestTimeout());
 
-            StringAssert.Contains(outcome, "等待回复超时（T3 1 秒）");
+            Assert.AreEqual(SendStatus.Failed, outcome.Status);
+            StringAssert.Contains(outcome.Text, "等待回复超时（T3 1 秒）");
             Assert.IsGreaterThanOrEqualTo(900.0, (DateTimeOffset.Now - started).TotalMilliseconds);
             Assert.AreEqual(RecordStatus.TimedOut, host.Transcript.Records.Last().Status);
         }
@@ -149,7 +151,8 @@ public sealed class Secs1LinkTests
             Assert.IsTrue(host.CancelPendingSend(), "这条发送应该正等着回复");
             var outcome = await sending;
 
-            StringAssert.Contains(outcome, "已取消等待回复");
+            Assert.AreEqual(SendStatus.Sent, outcome.Status);
+            StringAssert.Contains(outcome.Text, "已取消等待回复");
             var sent = hostRecords.Single(record => record.Direction == SecsDirection.Out);
             Assert.AreEqual(RecordStatus.WaitAbandoned, sent.Status);
         }
@@ -190,7 +193,9 @@ public sealed class Secs1LinkTests
                 "两端没上线");
 
             using var request = new SecsMessage(1, 1, replyExpected: true);
-            StringAssert.StartsWith(await host.SendAsync(request, TestTimeout()), ConnectionLink.SentPrefix);
+            var outcome = await host.SendAsync(request, TestTimeout());
+            Assert.AreEqual(SendStatus.Sent, outcome.Status);
+            StringAssert.StartsWith(outcome.Text, ConnectionLink.SentPrefix);
             Assert.HasCount(2, host.Transcript.Records);
             Assert.AreEqual("S1F2", host.Transcript.Records[1].Signature);
         }

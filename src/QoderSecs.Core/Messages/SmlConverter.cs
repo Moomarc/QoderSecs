@@ -29,9 +29,11 @@ public static class SmlConverter
     /// 发送按钮的可用性每敲一下都要判一次，大 PP body 不能为这个攒出几十兆数据。
     /// 走结构树逐项校验，不构造 SecsItem——构造一次五兆的 B 会临时吃掉上百兆。
     /// </summary>
-    public static bool TryValidate(MessageEntry entry, [NotNullWhen(false)] out string? error)
+    public static bool TryValidate(MessageEntry entry, [NotNullWhen(false)] out string? error) =>
+        TryValidateRoot(StructureNode.FromStructure(entry.Structure), out error);
+
+    private static bool TryValidateRoot(StructureNode? root, [NotNullWhen(false)] out string? error)
     {
-        var root = StructureNode.FromStructure(entry.Structure);
         if (root is null)
         {
             error = null;
@@ -73,12 +75,15 @@ public static class SmlConverter
     public static bool TryToPreviewSml(MessageEntry entry, int characterCap, out string sml, out string? error)
     {
         sml = string.Empty;
-        if (!TryValidate(entry, out error))
+        // 校验、估算和转消息共享同一份快照。大结构不能只省界面行 VM，
+        // 却在这里为同一次预览反复物化整棵 StructureNode。
+        var root = StructureNode.FromStructure(entry.Structure);
+        if (!TryValidateRoot(root, out error))
         {
             return false;
         }
 
-        var estimate = EstimatePreviewTextBytes(StructureNode.FromStructure(entry.Structure));
+        var estimate = EstimatePreviewTextBytes(root);
         if (estimate > characterCap)
         {
             sml = Loc.T(
@@ -92,7 +97,7 @@ public static class SmlConverter
             return true;
         }
 
-        if (!TryToMessage(entry, out var message, out error))
+        if (!TryToMessage(entry, entry.WBit, root, out var message, out error))
         {
             return false;
         }
@@ -217,13 +222,20 @@ public static class SmlConverter
         MessageEntry entry,
         bool replyExpected,
         [NotNullWhen(true)] out SecsMessage? message,
+        [NotNullWhen(false)] out string? error) =>
+        TryToMessage(entry, replyExpected, StructureNode.FromStructure(entry.Structure), out message, out error);
+
+    private static bool TryToMessage(
+        MessageEntry entry,
+        bool replyExpected,
+        StructureNode? root,
+        [NotNullWhen(true)] out SecsMessage? message,
         [NotNullWhen(false)] out string? error)
     {
         message = null;
         error = null;
 
         Item? item = null;
-        var root = StructureNode.FromStructure(entry.Structure);
         if (root is not null && !TryToItem(root, out item, out error))
         {
             return false;

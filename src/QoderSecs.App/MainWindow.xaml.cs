@@ -399,15 +399,6 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>WPF 的 TreeViewItem 右键不会自动选中，不补这一步右键菜单就会作用在旧选中项上。</summary>
-    private void SelectNodeOnRightClick(object sender, MouseButtonEventArgs e)
-    {
-        if (sender is TreeViewItem item)
-        {
-            item.IsSelected = true;
-        }
-    }
-
     /// <summary>同上一条理由，左栏也一样：右键不先选中，删除就会落到之前选中的那条上。</summary>
     private void SelectMessageOnRightClick(object sender, MouseButtonEventArgs e)
     {
@@ -814,14 +805,11 @@ public partial class MainWindow : Window
 
         // 输入框不在这里挡：小文本要保留 TextBox 自己的落点光标和插入行为，
         // 大文本到 Drop 时再整段替换。两种都由 Drop 里的长度判断收口。
-        if (sender is TextBox)
-        {
-            e.Effects = DragDropEffects.Copy;
-            return;
-        }
-
         e.Effects = DragDropEffects.Copy;
-        e.Handled = true;
+        if (sender is not TextBox)
+        {
+            e.Handled = true;
+        }
     }
 
     /// <summary>大文本松手整段替换，不走 TextBox 的默认插入；大值摘要区没有输入框，任何文本都按整段替换。</summary>

@@ -14,10 +14,7 @@ namespace QoderSecs.Core.Connection;
 /// </summary>
 public sealed class SecsSession
 {
-    /// <summary>
-    /// 发送成功的状态文本一律以这个词开头，其余（超时、发送失败）都是坏消息。
-    /// 界面靠它决定状态栏要不要标红，所以措辞要改就改这一处，别两边各写一遍。
-    /// </summary>
+    /// <summary>两种传输共用的成功文案前缀；业务状态由 <see cref="SendResult.Status"/> 表达。</summary>
     public static readonly string SentPrefix = Loc.T("已发出", "Sent", "송신 완료");
 
     private readonly object _gate = new();

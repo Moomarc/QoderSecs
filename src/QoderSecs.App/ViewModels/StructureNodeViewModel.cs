@@ -45,8 +45,8 @@ public sealed record ItemTypeOption(SecsItemType Type, string Header)
 }
 
 /// <summary>
-/// 结构树的一行。包的是 StructureNode 的快照，树每次改动后整体重建，
-/// 所以这里不需要监听 XElement 的变化——重建比增量同步简单也不会漏。
+/// 结构树的一行。包的是 StructureNode 的快照：结构增删、移动后整棵树重建，
+/// 名称、描述和值编辑只浅刷新当前行，因此不需要监听 XElement 的变化。
 /// </summary>
 public sealed class StructureNodeViewModel : ObservableObject
 {
@@ -461,7 +461,7 @@ public sealed class StructureNodeViewModel : ObservableObject
     /// </summary>
     public void RefreshSnapshot()
     {
-        Node = new StructureNode(Element);
+        Node = Node.CreateShallowSnapshot();
         OnPropertyChanged(nameof(DisplayName));
         OnPropertyChanged(nameof(Description));
         OnPropertyChanged(nameof(HasDescription));

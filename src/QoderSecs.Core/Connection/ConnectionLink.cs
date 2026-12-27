@@ -13,7 +13,7 @@ namespace QoderSecs.Core.Connection;
 /// </summary>
 public sealed class ConnectionLink : IAsyncDisposable
 {
-    /// <summary>和 HsmsLink 同一个词：界面靠它区分「发出去了」和「没发出去」。</summary>
+    /// <summary>两种传输共用的成功文案前缀；业务状态由 <see cref="SendResult.Status"/> 表达。</summary>
     public static readonly string SentPrefix = SecsSession.SentPrefix;
 
     private readonly object _gate = new();
@@ -22,6 +22,9 @@ public sealed class ConnectionLink : IAsyncDisposable
 
     /// <summary>测试替身：SECS-I 不打开串口，直接用内存管道。</summary>
     internal Func<ConnectionProfile, Stream>? Secs1StreamFactory { get; init; }
+
+    /// <summary>测试替身：验证传输选择与收尾次数，不启动真实连接。</summary>
+    internal Func<ConnectionProfile, ISecsTransportLink>? TransportLinkFactory { get; init; }
 
     public TranscriptCorrelator Transcript => _session.Transcript;
 
@@ -90,11 +93,11 @@ public sealed class ConnectionLink : IAsyncDisposable
                     "이미 연결이 하나 있습니다. 먼저 연결을 끊으세요."));
             }
 
-            link = profile.Transport switch
+            link = TransportLinkFactory?.Invoke(profile) ?? (profile.Transport switch
             {
                 TransportKind.Secs1 => new Secs1Link(_session) { StreamFactory = Secs1StreamFactory },
                 _ => new HsmsLink(_session)
-            };
+            });
             _active = link;
             Profile = profile;
         }
@@ -134,19 +137,14 @@ public sealed class ConnectionLink : IAsyncDisposable
             return;
         }
 
-        try
-        {
-            await link.DisconnectAsync().ConfigureAwait(false);
-        }
-        finally
-        {
-            await link.DisposeAsync().ConfigureAwait(false);
-        }
+        // 两种实现的 DisposeAsync 都等价于 DisconnectAsync；这里只走一次，
+        // 避免先 Disconnect 再 Dispose 把会话收尾重复执行。
+        await link.DisposeAsync().ConfigureAwait(false);
     }
 
     public ValueTask DisposeAsync() => DisconnectAsync();
 
-    public Task<string> SendAsync(SecsMessage message, CancellationToken cancellation = default)
+    public Task<SendResult> SendAsync(SecsMessage message, CancellationToken cancellation = default)
     {
         ArgumentNullException.ThrowIfNull(message);
 
@@ -186,7 +184,7 @@ internal interface ISecsTransportLink : IAsyncDisposable
 
     ValueTask DisconnectAsync();
 
-    Task<string> SendAsync(SecsMessage message, CancellationToken cancellation = default);
+    Task<SendResult> SendAsync(SecsMessage message, CancellationToken cancellation = default);
 
     bool CancelPendingSend();
 }

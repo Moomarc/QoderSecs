@@ -7,7 +7,6 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Windows;
-using System.Windows.Data;
 using System.Windows.Media;
 using System.Xml;
 using System.Xml.Linq;
@@ -55,12 +54,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private Task? _connectInFlight;
     private LinkPhase _phase = LinkPhase.Offline;
     private CommunicationRecord? _selectedRecord;
-    private readonly ListCollectionView _recordsView;
-    private string _recordFilterText = string.Empty;
-    private bool _recordFilterHasError;
-    private int? _filterStream;
-    private int? _filterFunction;
-    private int _visibleRecordCount;
+    private readonly RecordFilterCoordinator _recordFilter;
     private readonly SemaphoreSlim _saveGate = new(1, 1);
     private CancellationTokenSource? _saveDebounce;
     private ConnectionProfile _profile = ConnectionProfile.CreateDefault();
@@ -73,8 +67,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// 两棵树各自的节点登记。条目那一档和消息体那一档的元素永远是两批不同的 XElement，
     /// 分段靠 Core 的 SecsSections，界面上不写第二份判断。
     /// </summary>
-    private readonly List<StructureNodeViewModel> _structureNodes = [];
-    private readonly List<StructureNodeViewModel> _entryNodes = [];
+    private readonly StructureTreeIndex _treeIndex = new();
 
     /// <summary>每棵树自己的选中项。字典页和结构页各自记一份，切页签不会把选中串到另一棵树上去。</summary>
     private StructureNodeViewModel? _selectedStructureNode;
@@ -91,17 +84,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _pasteSmlText = string.Empty;
     private string _smlPreviewText = string.Empty;
     private bool _smlPreviewHasError;
-    private bool _loadingMessageEditor;
+    private readonly MessageEditorState _messageEditor;
     private bool _refreshingMessages;
     private bool _deferMessageListRefresh;
     private int? _deferredMessageIndex;
-    private string _messageName = string.Empty;
-    private string _messageDescription = string.Empty;
-    private string _streamText = string.Empty;
-    private string _functionText = string.Empty;
-    private bool _messageWBit;
-    private AutoReplyOption _messageAutoReply = AutoReplyOptions.None;
-    private IReadOnlyList<AutoReplyOption> _autoReplyCandidates = [AutoReplyOptions.None];
     private EndpointRole _role;
     private ConnectionMode _mode;
     private TransportKind _transport;
@@ -131,6 +117,21 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public MainViewModel(ConnectionSettingsStore settingsStore)
     {
         _settingsStore = settingsStore;
+        _recordFilter = new RecordFilterCoordinator(message => StatusMessage = message, Fail);
+        _recordFilter.PropertyChanged += (_, e) => OnPropertyChanged(e.PropertyName);
+        _messageEditor = new MessageEditorState(
+            CommitMessageName,
+            CommitDescription,
+            CommitHeader,
+            CommitAutoReply);
+        _messageEditor.PropertyChanged += (_, e) =>
+        {
+            OnPropertyChanged(e.PropertyName);
+            if (e.PropertyName == nameof(AutoReplyCandidates))
+            {
+                OnPropertyChanged(nameof(AutoReplyFieldLabel));
+            }
+        };
         ImportLibraryCommand = AsyncCommand(ImportLibraryAsync);
         ExportLibraryCommand = AsyncCommand(ExportLibraryAsync);
         ClearLibraryCommand = AsyncCommand(() =>
@@ -169,15 +170,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         SendCommand = AsyncCommand(SendMessageAsync, () => CanSend);
         CancelSendCommand = new RelayCommand(CancelPendingWait, () => _isSendWaiting);
         OpenLogFolderCommand = new RelayCommand(OpenLogFolder, () => LogFolderPath is not null);
-        ApplyRecordFilterCommand = new RelayCommand(ApplyRecordFilter, () => RecordFilterText.Trim().Length > 0);
-        ClearRecordFilterCommand = new RelayCommand(
-            () => ClearRecordFilter(announce: true),
-            () => IsRecordFilterActive);
         ClearSearchCommand = new RelayCommand(
             () => SearchText = string.Empty,
             () => SearchText.Length > 0);
-        _recordsView = new ListCollectionView(Records);
-        RecordsView = _recordsView;
         _link.PhaseChanged += OnLinkPhaseChanged;
         _link.DeviceIdFollowed += OnDeviceIdFollowed;
         _link.Transcript.RecordAdded += OnRecordAdded;
@@ -239,9 +234,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public RelayCommand OpenLogFolderCommand { get; }
 
-    public RelayCommand ApplyRecordFilterCommand { get; }
+    public RelayCommand ApplyRecordFilterCommand => _recordFilter.ApplyRecordFilterCommand;
 
-    public RelayCommand ClearRecordFilterCommand { get; }
+    public RelayCommand ClearRecordFilterCommand => _recordFilter.ClearRecordFilterCommand;
 
     public RelayCommand ClearSearchCommand { get; }
 
@@ -351,7 +346,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     /// <summary>节点属于字典段还是消息段，判断只有一条：Core 的 SecsSections。</summary>
     private static bool IsEntryNode(StructureNodeViewModel node) =>
-        SecsSections.Of(node.Element) == SecsSection.Dictionary;
+        StructureTreeIndex.IsEntry(node.Element);
 
     public bool HasSelectedNode => SelectedNode is not null;
 
@@ -389,51 +384,24 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         set => SetProperty(ref _isConfigPanelOpen, value);
     }
 
-    public ObservableCollection<CommunicationRecord> Records { get; } = [];
+    public ObservableCollection<CommunicationRecord> Records => _recordFilter.Records;
 
-    /// <summary>
-    /// 列表实际绑的是这一层视图，不是 <see cref="Records"/> 本身：筛选只换视图，
-    /// 记录照常进集合，取消筛选时被藏起来的那些原样回来。
-    /// </summary>
-    public ICollectionView RecordsView { get; }
+    /// <summary>记录筛选由独立协调器维护；这里保留原有 XAML 绑定契约。</summary>
+    public ICollectionView RecordsView => _recordFilter.RecordsView;
 
-    /// <summary>筛选框里的字。回车才应用，光改字不动当前筛选。</summary>
     public string RecordFilterText
     {
-        get => _recordFilterText;
-        set
-        {
-            if (SetProperty(ref _recordFilterText, value))
-            {
-                // 一改字就把红框撤掉：红框只标记「刚才回车那一版写法不对」，
-                // 留着不放会让人以为新输入也还没生效。
-                RecordFilterHasError = false;
-                ApplyRecordFilterCommand.RaiseCanExecuteChanged();
-            }
-        }
+        get => _recordFilter.RecordFilterText;
+        set => _recordFilter.RecordFilterText = value;
     }
 
-    /// <summary>筛选框刚被回车校验拒绝。视图据此描红并改提示条文案。</summary>
-    public bool RecordFilterHasError
-    {
-        get => _recordFilterHasError;
-        private set => SetProperty(ref _recordFilterHasError, value);
-    }
+    public bool RecordFilterHasError => _recordFilter.RecordFilterHasError;
 
-    /// <summary>只给 Stream 的筛选（S6 / 6）时 Function 为 null，视图按「整个 Stream」过滤。</summary>
-    public bool IsRecordFilterActive => _filterStream is not null;
+    public bool IsRecordFilterActive => _recordFilter.IsRecordFilterActive;
 
-    /// <summary>应用到列表上的那一条，按界面写法补回 S 前缀，例如 S6 或 S6F11。</summary>
-    public string ActiveRecordFilterText => _filterStream is { } stream
-        ? _filterFunction is { } function ? $"S{stream}F{function}" : $"S{stream}"
-        : string.Empty;
+    public string ActiveRecordFilterText => _recordFilter.ActiveRecordFilterText;
 
-    /// <summary>通信记录面板空着时的提示语；有记录时是空串，XAML 靠它把提示隐藏掉。</summary>
-    public string RecordsHint => Records.Count == 0
-        ? Loc.T("尚无通信记录", "No communication records yet", "통신 기록이 아직 없습니다")
-        : IsRecordFilterActive && _visibleRecordCount == 0
-            ? Loc.T($"没有 {ActiveRecordFilterText} 的记录", $"No records for {ActiveRecordFilterText}", $"{ActiveRecordFilterText} 기록이 없습니다")
-            : string.Empty;
+    public string RecordsHint => _recordFilter.RecordsHint;
 
     /// <summary>
     /// 本次连接的日志目录；断开后回落到本进程最后一次会话的目录。
@@ -878,86 +846,42 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public string MessageName
     {
-        get => _messageName;
-        set
-        {
-            if (SetProperty(ref _messageName, value) && !_loadingMessageEditor)
-            {
-                CommitMessageName();
-            }
-        }
+        get => _messageEditor.MessageName;
+        set => _messageEditor.MessageName = value;
     }
 
     public string MessageDescription
     {
-        get => _messageDescription;
-        set
-        {
-            if (SetProperty(ref _messageDescription, value) && !_loadingMessageEditor)
-            {
-                CommitDescription();
-            }
-        }
+        get => _messageEditor.MessageDescription;
+        set => _messageEditor.MessageDescription = value;
     }
 
     public string StreamText
     {
-        get => _streamText;
-        set
-        {
-            if (SetProperty(ref _streamText, value) && !_loadingMessageEditor)
-            {
-                CommitHeader();
-            }
-        }
+        get => _messageEditor.StreamText;
+        set => _messageEditor.StreamText = value;
     }
 
     public string FunctionText
     {
-        get => _functionText;
-        set
-        {
-            if (SetProperty(ref _functionText, value) && !_loadingMessageEditor)
-            {
-                CommitHeader();
-            }
-        }
+        get => _messageEditor.FunctionText;
+        set => _messageEditor.FunctionText = value;
     }
 
     public bool MessageWBit
     {
-        get => _messageWBit;
-        set
-        {
-            if (SetProperty(ref _messageWBit, value) && !_loadingMessageEditor)
-            {
-                CommitHeader();
-            }
-        }
+        get => _messageEditor.MessageWBit;
+        set => _messageEditor.MessageWBit = value;
     }
 
-    /// <summary>下拉框选中的一项。存进库的还是名字（TargetName），界面上看的是 Display。</summary>
     public AutoReplyOption MessageAutoReply
     {
-        get => _messageAutoReply;
-        set
-        {
-            // 换候选列表时 ComboBox 会先把选中项清成 null，那一下不是用户操作，不能拿去改写库。
-            if (value is null)
-            {
-                return;
-            }
-
-            if (SetProperty(ref _messageAutoReply, value) && !_loadingMessageEditor)
-            {
-                CommitAutoReply();
-            }
-        }
+        get => _messageEditor.MessageAutoReply;
+        set => _messageEditor.MessageAutoReply = value;
     }
 
-    public IReadOnlyList<AutoReplyOption> AutoReplyCandidates => _autoReplyCandidates;
+    public IReadOnlyList<AutoReplyOption> AutoReplyCandidates => _messageEditor.AutoReplyCandidates;
 
-    /// <summary>字段标题带上本条的 SxF（和 W），用户不用回左栏去核对这条是几号。</summary>
     /// <summary>
     /// 标签只写字段名。带上「本条 S1F2 W」在中栏 3* 的宽度里会被截成「本条 S1F…」，
     /// 而 SxFy 和 W 就在旁边那几格，标签里再写一遍只是挤占下拉框的宽度。
@@ -1056,10 +980,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             await SaveProfileAsync(profile);
 
             // 新连接从「不筛选」开始：否则重连后可能一条都看不见，像没收到消息。
-            ClearRecordFilter(announce: false);
-            Records.Clear();
-            _visibleRecordCount = 0;
-            OnPropertyChanged(nameof(RecordsHint));
+            _recordFilter.Clear(announce: false);
+            _recordFilter.ClearRecords();
             OnPropertyChanged(nameof(RecordsTitle));
 
             // 这句要在 Connect 之前写：SECS-I 打开串口是同步的，连上以后阶段事件会把
@@ -1180,14 +1102,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             var outcome = await _link.SendAsync(message);
 
-            // 发出去了和没发出去（T3 超时、发送失败）都是这一句返回值，靠开头那个词分开。
-            if (outcome.StartsWith(ConnectionLink.SentPrefix, StringComparison.Ordinal))
+            // 业务状态由 Core 明确返回；显示文案不参与成功/失败判断。
+            if (outcome.Status == SendStatus.Sent)
             {
-                StatusMessage = outcome;
+                StatusMessage = outcome.Text;
             }
             else
             {
-                Fail(outcome);
+                Fail(outcome.Text);
             }
         }
         catch (InvalidOperationException exception)
@@ -1236,13 +1158,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnUiThread(() =>
         {
             record.SetInferredName(_library.FindName(record.Header.Stream, record.Header.Function));
-            Records.Add(record);
-            if (RecordMatchesFilter(record))
-            {
-                _visibleRecordCount++;
-            }
-
-            OnPropertyChanged(nameof(RecordsHint));
+            _recordFilter.Add(record);
         });
     }
 
@@ -1271,79 +1187,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         OnUiThread(() =>
         {
-            Records.Remove(record);
-            if (RecordMatchesFilter(record))
-            {
-                _visibleRecordCount--;
-            }
-
-            OnPropertyChanged(nameof(RecordsHint));
+            _recordFilter.Remove(record);
             OnPropertyChanged(nameof(RecordsTitle));
         });
-    }
-
-    /// <summary>没开筛选时任何一条都算「可见」，计数在两种状态下走同一套加减。</summary>
-    private bool RecordMatchesFilter(CommunicationRecord record) =>
-        _filterStream is not { } stream
-        || (record.Header.Stream == stream
-            && (_filterFunction is not { } function || record.Header.Function == function));
-
-    /// <summary>
-    /// 只换列表视图，不动 <see cref="Records"/>：筛选期间到达的消息照样进集合，
-    /// 取消筛选时全部回来，不会缺一段。
-    /// </summary>
-    private void ApplyRecordFilter()
-    {
-        var text = RecordFilterText.Trim();
-        if (!MessageLibrary.TryParseSignatureOrStream(text, out var stream, out var function))
-        {
-            RecordFilterHasError = true;
-            Fail(Loc.T("筛选写法不对，例如 S6 或 S6F11。", "Invalid filter; try S6 or S6F11.", "필터 형식이 잘못되었습니다. 예: S6 또는 S6F11."));
-            return;
-        }
-
-        RecordFilterHasError = false;
-        _filterStream = stream;
-        _filterFunction = function;
-        RecordFilterText = function is { } f ? $"S{stream}F{f}" : $"S{stream}";
-        _recordsView.Filter = item => item is CommunicationRecord record && RecordMatchesFilter(record);
-        _recordsView.Refresh();
-        _visibleRecordCount = Records.Count(RecordMatchesFilter);
-        OnPropertyChanged(nameof(IsRecordFilterActive));
-        OnPropertyChanged(nameof(ActiveRecordFilterText));
-        OnPropertyChanged(nameof(RecordsHint));
-        ClearRecordFilterCommand.RaiseCanExecuteChanged();
-        StatusMessage = _visibleRecordCount == 0
-            ? Loc.T($"筛选已开启：只看 {ActiveRecordFilterText}，当前没有匹配记录（共 {Records.Count} 条）。", $"Filter on: {ActiveRecordFilterText} only, no matches ({Records.Count} total).", $"필터 켜짐: {ActiveRecordFilterText}만 표시, 일치 기록 없음(전체 {Records.Count}개).")
-            : Loc.T($"筛选已开启：只看 {ActiveRecordFilterText}（共 {Records.Count} 条，显示 {_visibleRecordCount} 条）。", $"Filter on: {ActiveRecordFilterText} only ({Records.Count} total, showing {_visibleRecordCount}).", $"필터 켜짐: {ActiveRecordFilterText}만 표시(전체 {Records.Count}개 중 {_visibleRecordCount}개).");
-    }
-
-    /// <summary>
-    /// 取消筛选时把框里的字也清掉，否则框里还写着 S6F11、列表却已经全回来了，看着像没生效。
-    /// 新连接前也走这里，只是不报状态栏那句话。
-    /// </summary>
-    private void ClearRecordFilter(bool announce)
-    {
-        var wasActive = IsRecordFilterActive;
-        RecordFilterHasError = false;
-        _filterStream = null;
-        _filterFunction = null;
-        _recordsView.Filter = null;
-        _recordsView.Refresh();
-        RecordFilterText = string.Empty;
-        _visibleRecordCount = Records.Count;
-        if (wasActive)
-        {
-            OnPropertyChanged(nameof(IsRecordFilterActive));
-            OnPropertyChanged(nameof(ActiveRecordFilterText));
-            OnPropertyChanged(nameof(RecordsHint));
-        }
-
-        ClearRecordFilterCommand.RaiseCanExecuteChanged();
-        if (announce && wasActive)
-        {
-            StatusMessage = Loc.T($"已取消筛选，恢复显示 {Records.Count} 条记录。", $"Filter cleared; showing all {Records.Count} records.", $"필터를 해제했습니다. 기록 {Records.Count}개를 모두 표시합니다.");
-        }
     }
 
     /// <summary>
@@ -2201,11 +2047,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// 改一个节点的名字或值都要重建整条消息的 SML 预览和校验。
-    /// 实测 1MB 的 B 值一次要 40ms（预览）加 100ms（校验），还分配 17MB；
-    /// 边打字边重建界面就跟不上手了，所以停下来一会儿再刷一次。
-    /// </summary>
-    /// <summary>
     /// 进就地编辑。同时只承认一行在编辑，否则两行的框都在、改的却是同一个 SelectedNode，
     /// 看着就是「明明点的是这一行，写进去的是另一行」。
     /// </summary>
@@ -2325,16 +2166,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         // 这里马上就会重新算一遍预览，打字时挂着的那次延迟刷新可以撤掉。
         CancelStructureRefresh();
 
-        var expansionStates = _structureNodes.ToDictionary<StructureNodeViewModel, XElement, bool>(
-            node => node.Element,
-            node => node.IsExpanded,
-            ReferenceEqualityComparer.Instance);
+        var expansionStates = _treeIndex.CaptureExpansionStates(entryTree: false);
         // 这里问的是结构那一轨，不能问 SelectedNode：后者跟着页签走，人停在字典页时
         // 换一条消息也会走到这里，拿到的会是字典条目，塞回结构轨之后所有结构命令
         // 都会作用在字典元素上（条目被加子项、结构树看起来「点不动」）。
         var selected = _selectedStructureNode?.Element;
 
-        _structureNodes.Clear();
+        _treeIndex.Clear(entryTree: false);
         StructureRootItems.Clear();
         // 这一棵的旧 VM 全部作废，编辑态跟着结束（新 VM 的 IsEditing 默认就是 false）。
         // 正在编辑的要是字典那棵树上的行，不能顺手一起清：字典树没重建，那一行的框还开着，
@@ -2353,7 +2191,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 null,
                 this,
                 expansionStates: expansionStates,
-                expandByDefault: CountSnapshotNodes(root) <= EagerTreeNodeLimit));
+                expandByDefault: root.SubtreeNodeCount <= EagerTreeNodeLimit));
         }
 
         if (selected is null || FindNode(selected) is not { } restored)
@@ -2370,30 +2208,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         RaiseTreeCommandCanExecute();
     }
 
-    private static int CountSnapshotNodes(StructureNode node) =>
-        1 + node.Children.Sum(CountSnapshotNodes);
-
-    /// <summary>把选中消息的属性抄到编辑条上。带 guard，避免加载又反过来触发提交。</summary>
+    /// <summary>把选中消息的属性抄到独立编辑状态；加载不会反向提交到消息库。</summary>
     private void SyncMessageEditor()
     {
-        _loadingMessageEditor = true;
-        try
-        {
-            var entry = SelectedMessage;
-            MessageName = entry?.Name ?? string.Empty;
-            MessageDescription = entry?.Description ?? string.Empty;
-            StreamText = entry?.Stream.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
-            FunctionText = entry?.Function.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
-            MessageWBit = entry?.WBit ?? false;
-            _autoReplyCandidates = AutoReplyOptions.Build(_library, entry);
-            OnPropertyChanged(nameof(AutoReplyCandidates));
-            OnPropertyChanged(nameof(AutoReplyFieldLabel));
-            MessageAutoReply = AutoReplyOptions.Find(_autoReplyCandidates, entry?.AutoReply);
-        }
-        finally
-        {
-            _loadingMessageEditor = false;
-        }
+        var entry = SelectedMessage;
+        _messageEditor.Load(entry, AutoReplyOptions.Build(_library, entry));
     }
 
     private void CommitMessageName()
@@ -2578,64 +2397,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value)
         && value is >= 1 and <= 255;
 
-    /// <summary>
-    /// 行 VM 造出来就按自己所在的段登记：字典段的进条目那一本，其余进消息结构那一本。
-    /// 两本分开，重建一棵树才不会把另一棵的展开和选中一起丢掉。
-    /// </summary>
-    internal void RegisterNode(StructureNodeViewModel node)
-    {
-        ArgumentNullException.ThrowIfNull(node);
+    internal void RegisterNode(StructureNodeViewModel node) => _treeIndex.Register(node);
 
-        var registry = IsEntryNode(node) ? _entryNodes : _structureNodes;
-        registry.Add(node);
-    }
-
-    private StructureNodeViewModel? FindNode(XElement element)
-    {
-        var isEntry = SecsSections.Of(element) == SecsSection.Dictionary;
-        var registry = isEntry ? _entryNodes : _structureNodes;
-        var materialized = registry.FirstOrDefault(node => ReferenceEquals(node.Element, element));
-        if (materialized is not null)
-        {
-            return materialized;
-        }
-
-        // 大树里目标可能还没物化。只沿 XML 祖先路径展开，不扫描创建无关子树。
-        var roots = isEntry ? EntryRootItems : StructureRootItems;
-        foreach (var root in roots)
-        {
-            if (FindNodeBelow(root, element) is { } found)
-            {
-                return found;
-            }
-        }
-
-        return null;
-    }
-
-    private static StructureNodeViewModel? FindNodeBelow(StructureNodeViewModel node, XElement element)
-    {
-        if (ReferenceEquals(node.Element, element))
-        {
-            return node;
-        }
-
-        if (!node.Element.Descendants().Any(descendant => ReferenceEquals(descendant, element)))
-        {
-            return null;
-        }
-
-        node.IsExpanded = true;
-        foreach (var child in node.Children)
-        {
-            if (FindNodeBelow(child, element) is { } found)
-            {
-                return found;
-            }
-        }
-
-        return null;
-    }
+    internal StructureNodeViewModel? FindNode(XElement element) => _treeIndex.Find(element);
 
     /// <summary>
     /// 命令只改了其中一棵树，就只重建那一棵。
@@ -2754,13 +2518,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// </summary>
     private void RefreshEntryTree()
     {
-        var expansionStates = _entryNodes.ToDictionary<StructureNodeViewModel, XElement, bool>(
-            node => node.Element,
-            node => node.IsExpanded,
-            ReferenceEqualityComparer.Instance);
+        var expansionStates = _treeIndex.CaptureExpansionStates(entryTree: true);
         var selected = _selectedEntryNode?.Element;
 
-        _entryNodes.Clear();
+        _treeIndex.Clear(entryTree: true);
         EntryRootItems.Clear();
 
         // 条目正在就地编辑时重建，那一行的框就没了；结构页那棵树没动，它的编辑态要留着。
@@ -2781,7 +2542,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 hasNextSibling: i < DataEntries.Count - 1,
                 isDictionaryTree: true,
                 expansionStates: expansionStates,
-                expandByDefault: CountSnapshotNodes(snapshot) <= EagerTreeNodeLimit));
+                expandByDefault: snapshot.SubtreeNodeCount <= EagerTreeNodeLimit));
         }
 
         if (selected is not null && FindNode(selected) is { } restored)

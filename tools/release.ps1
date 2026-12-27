@@ -108,15 +108,15 @@ Set-Location $publicRoot
 if (git status --porcelain) { Fail 'Public worktree is not clean. Commit or discard changes first.' }
 
 $branch = git rev-parse --abbrev-ref HEAD
-if ($branch -ne 'main') { Fail "Current branch is $branch; release from main." }
+if ($branch -ne 'bodysecs') { Fail "Current branch is $branch; release from bodysecs." }
 
 git fetch origin --quiet
 if ($LASTEXITCODE -ne 0) { Fail 'git fetch failed.' }
 
 $behind = [int](git rev-list --count 'HEAD..@{u}')
 $ahead = [int](git rev-list --count '@{u}..HEAD')
-if ($behind -ne 0) { Fail "main is $behind commits behind origin. Pull first." }
-if ($ahead -ne 0) { Fail "main has $ahead unpushed commits. Push first." }
+if ($behind -ne 0) { Fail "bodysecs is $behind commits behind origin. Pull first." }
+if ($ahead -ne 0) { Fail "bodysecs has $ahead unpushed commits. Push first." }
 
 if (git tag --list $Version) { Fail "Tag $Version already exists locally." }
 $remoteTag = git ls-remote --tags origin "refs/tags/$Version"
@@ -126,7 +126,7 @@ if ($remoteTag) { Fail "Tag $Version already exists on origin." }
 dotnet build QoderSecs.sln -c Release
 if ($LASTEXITCODE -ne 0) { Fail 'Build failed.' }
 
-dotnet test tests/QoderSecs.Tests/QoderSecs.Tests.csproj -c Release --no-build
+dotnet test QoderSecs.sln -c Release --no-build
 if ($LASTEXITCODE -ne 0) { Fail 'Tests failed.' }
 
 $publicRelease = Join-Path $publicRoot 'release'

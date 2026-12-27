@@ -272,7 +272,7 @@ public sealed class HsmsLinkLoopbackTests
             Assert.IsTrue(SmlConverter.TryToMessage(entry, out var message, out var error), error);
             using (message)
             {
-                StringAssert.Contains(await host.SendAsync(message), reply);
+                StringAssert.Contains((await host.SendAsync(message)).Text, reply);
             }
         }
 
@@ -327,7 +327,7 @@ public sealed class HsmsLinkLoopbackTests
         using (request)
         {
             var outcome = await host.SendAsync(request);
-            StringAssert.Contains(outcome, "收到 S10F4");
+            StringAssert.Contains(outcome.Text, "收到 S10F4");
         }
 
         var sent = host.Transcript.Records.Single(record => record.Direction == SecsDirection.Out);
@@ -459,14 +459,14 @@ public sealed class HsmsLinkLoopbackTests
 
             using (mapMessage)
             {
-                StringAssert.Contains(await host.SendAsync(mapMessage), "S12F10");
+                StringAssert.Contains((await host.SendAsync(mapMessage)).Text, "S12F10");
             }
 
             Assert.IsTrue(SmlConverter.TryToMessage(request, out var dataMessage, out error), error);
 
             using (dataMessage)
             {
-                StringAssert.Contains(await host.SendAsync(dataMessage), "S12F16");
+                StringAssert.Contains((await host.SendAsync(dataMessage)).Text, "S12F16");
             }
         }
 
@@ -548,7 +548,7 @@ public sealed class HsmsLinkLoopbackTests
         Assert.AreEqual((byte)2, autoReply.F);
 
         var outcome = await inFlight;
-        StringAssert.Contains(outcome, "超时");
+        StringAssert.Contains(outcome.Text, "超时");
 
         var timedOut = server.Transcript.Records.Single(entry => entry.Signature == "S2F41W");
         Assert.AreEqual(RecordStatus.TimedOut, timedOut.Status);
@@ -603,7 +603,8 @@ public sealed class HsmsLinkLoopbackTests
         };
         var outcome = await client.SendAsync(request);
 
-        StringAssert.Contains(outcome, "已发出 S2F41");
+        Assert.AreEqual(SendStatus.Sent, outcome.Status);
+        StringAssert.Contains(outcome.Text, "已发出 S2F41");
         var outbound = client.Transcript.Records.Single();
         Assert.AreEqual(SecsDirection.Out, outbound.Direction);
         Assert.AreEqual("已发送", outbound.StatusText);
@@ -637,8 +638,9 @@ public sealed class HsmsLinkLoopbackTests
         };
         var outcome = await client.SendAsync(request);
 
-        StringAssert.Contains(outcome, "超时");
-        StringAssert.Contains(outcome, "T3");
+        Assert.AreEqual(SendStatus.Failed, outcome.Status);
+        StringAssert.Contains(outcome.Text, "超时");
+        StringAssert.Contains(outcome.Text, "T3");
         var outbound = client.Transcript.Records.Single();
         Assert.AreEqual(RecordStatus.TimedOut, outbound.Status);
         Assert.IsGreaterThanOrEqualTo(800, outbound.ElapsedMilliseconds ?? 0);
@@ -667,8 +669,9 @@ public sealed class HsmsLinkLoopbackTests
         };
         var outcome = await server.SendAsync(request);
 
-        StringAssert.Contains(outcome, "已发出 S1F1W");
-        StringAssert.Contains(outcome, "收到 S1F2");
+        Assert.AreEqual(SendStatus.Sent, outcome.Status);
+        StringAssert.Contains(outcome.Text, "已发出 S1F1W");
+        StringAssert.Contains(outcome.Text, "收到 S1F2");
 
         var outbound = server.Transcript.Records.Single(record => record.Direction == SecsDirection.Out);
         var inbound = server.Transcript.Records.Single(record => record.Direction == SecsDirection.In);
@@ -715,7 +718,7 @@ public sealed class HsmsLinkLoopbackTests
 
             using (var message = new SecsMessage(6, 11, replyExpected: false) { Name = "大数据", SecsItem = Item.B(payload) })
             {
-                StringAssert.Contains(await server.SendAsync(message), "已发出 S6F11");
+                StringAssert.Contains((await server.SendAsync(message)).Text, "已发出 S6F11");
             }
 
             var outbound = await TakeAsync(records, 120_000);
@@ -767,7 +770,7 @@ public sealed class HsmsLinkLoopbackTests
 
             using (var message = new SecsMessage(6, 11, replyExpected: false) { SecsItem = Item.B(payload) })
             {
-                StringAssert.Contains(await server.SendAsync(message), "已发出 S6F11");
+                StringAssert.Contains((await server.SendAsync(message)).Text, "已发出 S6F11");
             }
 
             var outbound = await TakeAsync(records, 300_000);
@@ -817,9 +820,10 @@ public sealed class HsmsLinkLoopbackTests
         cancellation.Cancel();
         var outcome = await sendTask;
 
-        Assert.IsFalse(string.IsNullOrEmpty(outcome), "取消也要给界面一句话");
-        Assert.IsTrue(outcome.StartsWith(HsmsLink.SentPrefix, StringComparison.Ordinal),
-            $"取消等待得说成「已发出…」，界面才不会把它写成红色报错：{outcome}");
+        Assert.IsFalse(string.IsNullOrEmpty(outcome.Text), "取消也要给界面一句话");
+        Assert.AreEqual(SendStatus.Sent, outcome.Status,
+            $"取消等待得保持「已发出」状态，界面才不会把它写成红色报错：{outcome.Text}");
+        StringAssert.StartsWith(outcome.Text, HsmsLink.SentPrefix);
 
         // 闸门已经放开：紧接着再发一条不等回复的消息，几秒内就该返回。
         using var next = new SecsMessage(2, 41, replyExpected: false)
@@ -862,9 +866,10 @@ public sealed class HsmsLinkLoopbackTests
         Assert.AreSame(sendTask, finished, "断开之后在途发送没落定，发送按键会一直灰着");
 
         var outcome = await sendTask;
-        Assert.IsTrue(outcome.StartsWith(HsmsLink.SentPrefix, StringComparison.Ordinal),
-            $"断开时消息已经上线，说法要按「已发出」开头，界面才不会报成红色：{outcome}");
-        StringAssert.Contains(outcome, "没等到回复", "要说清是没等到回复，不是没发出去");
+        Assert.AreEqual(SendStatus.Sent, outcome.Status,
+            $"断开时消息已经上线，状态要是「已发出」，界面才不会报成红色：{outcome.Text}");
+        StringAssert.StartsWith(outcome.Text, HsmsLink.SentPrefix);
+        StringAssert.Contains(outcome.Text, "没等到回复", "要说清是没等到回复，不是没发出去");
         Assert.AreEqual(RecordStatus.LinkClosed, client.Transcript.Records[0].Status);
     }
 
@@ -1114,7 +1119,7 @@ public sealed class HsmsLinkLoopbackTests
             // 本端当 Host 发 W：对端是严格校验的 Secs4Net，外发不跟随就会被它回 S9F1。
             using (var request = new SecsMessage(1, 1, replyExpected: true))
             {
-                StringAssert.Contains(await equipment.SendAsync(request), "收到 S1F2");
+                StringAssert.Contains((await equipment.SendAsync(request)).Text, "收到 S1F2");
             }
 
             // 对端当 Host 发 W：本端入站不再被拒，自动回复要真的回出去。
@@ -1177,15 +1182,16 @@ public sealed class HsmsLinkLoopbackTests
             await WaitFor("两端就绪", () => host.Phase == LinkPhase.Online && equipment.Phase == LinkPhase.Online);
 
             var stopwatch = Stopwatch.StartNew();
-            string outcome;
+            SendResult outcome;
             using (var request = new SecsMessage(1, 1, replyExpected: true))
             {
                 outcome = await equipment.SendAsync(request);
             }
 
             stopwatch.Stop();
-            StringAssert.Contains(outcome, "回复被协议层丢弃");
-            StringAssert.Contains(outcome, "请重发");
+            Assert.AreEqual(SendStatus.Failed, outcome.Status);
+            StringAssert.Contains(outcome.Text, "回复被协议层丢弃");
+            StringAssert.Contains(outcome.Text, "请重发");
             Assert.IsLessThan(
                 10_000, stopwatch.ElapsedMilliseconds,
                 $"首发挂了 {stopwatch.ElapsedMilliseconds} ms，T3 是 30 秒，说明还在空等。");
@@ -1210,7 +1216,7 @@ public sealed class HsmsLinkLoopbackTests
             // 跟随之后重发就落定，不再出现 S9。
             using (var retry = new SecsMessage(1, 1, replyExpected: true))
             {
-                StringAssert.Contains(await equipment.SendAsync(retry), "收到 S1F2");
+                StringAssert.Contains((await equipment.SendAsync(retry)).Text, "收到 S1F2");
             }
 
             Assert.HasCount(1, equipment.Transcript.Records.Where(record => record.Signature == "S9F1").ToList());

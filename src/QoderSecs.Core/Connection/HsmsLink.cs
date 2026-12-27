@@ -14,10 +14,7 @@ namespace QoderSecs.Core.Connection;
 /// </summary>
 public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
 {
-    /// <summary>
-    /// 发送成功的状态文本一律以这个词开头，其余（超时、发送失败）都是坏消息。
-    /// 界面靠它决定状态栏要不要标红，所以措辞要改就改这一处，别两边各写一遍。
-    /// </summary>
+    /// <summary>成功文案前缀；是否已发送由 <see cref="SendResult.Status"/> 独立表达。</summary>
     public static readonly string SentPrefix = SecsSession.SentPrefix;
 
     private readonly object _gate = new();
@@ -548,7 +545,7 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
     /// 发送一条消息。带 W 位时等对方回复，T3 到点、本端断开或取消等待都会叫停，
     /// 三种落定的说法不一样，所以返回值直接写进界面状态栏。
     /// </summary>
-    public async Task<string> SendAsync(SecsMessage message, CancellationToken cancellation = default)
+    public async Task<SendResult> SendAsync(SecsMessage message, CancellationToken cancellation = default)
     {
         ArgumentNullException.ThrowIfNull(message);
 
@@ -631,7 +628,7 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
                         $"T3 超时 {header.Signature} sys={timedOut:X8}：等待回复超过 {Profile?.T3Seconds ?? 0} 秒",
                         $"T3 timeout {header.Signature} sys={timedOut:X8}: waited over {Profile?.T3Seconds ?? 0}s for reply",
                         $"T3 타임아웃 {header.Signature} sys={timedOut:X8}: 응답 대기 {Profile?.T3Seconds ?? 0}초 초과"));
-                    return Loc.T(
+                    return SendResult.Failed(
                         $"{header.Signature} 等待回复超时（T3 {Profile?.T3Seconds ?? 0} 秒）。",
                         $"{header.Signature} reply timed out (T3 {Profile?.T3Seconds ?? 0}s).",
                         $"{header.Signature} 응답 대기 시간 초과(T3 {Profile?.T3Seconds ?? 0}초).");
@@ -651,7 +648,7 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
                                 "对端 DeviceId 不符，协议层没把回复交给这次发送；已跟随对端，重发这一条即可",
                                 "peer DeviceId mismatch; the protocol layer did not deliver the reply to this send. Peer DeviceId is now followed; resend this message.",
                                 "상대 DeviceId 불일치로 프로토콜 계층이 이 응답을 전달하지 않았습니다. 상대 DeviceId를 따르도록 바꿨으니 이 메시지를 다시 보내세요."));
-                            return Loc.T(
+                            return SendResult.Failed(
                                 $"{header.Signature} 的回复被协议层丢弃（DeviceId 不符），已跟随对端，请重发。",
                                 $"{header.Signature} reply was dropped by the protocol layer (DeviceId mismatch); peer DeviceId is now followed, please resend.",
                                 $"{header.Signature} 응답이 프로토콜 계층에서 폐기되었습니다(DeviceId 불일치). 상대 DeviceId를 따랐으니 다시 보내세요.");
@@ -663,13 +660,13 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
                                 $"连接中断，不再等 {header.Signature} sys={abandoned:X8} 的回复",
                                 $"Connection interrupted; no longer waiting for reply to {header.Signature} sys={abandoned:X8}",
                                 $"연결 중단으로 {header.Signature} sys={abandoned:X8} 응답 대기를 중단합니다"));
-                            return Loc.T(
+                            return SendResult.Sent(
                                 $"{SentPrefix} {header.Signature}，连接中断，没等到回复。",
                                 $"{SentPrefix} {header.Signature}, connection interrupted before reply.",
                                 $"{SentPrefix} {header.Signature}, 연결이 중단되어 응답을 받지 못했습니다.");
                         }
 
-                        return AbandonWaitText(header, abandoned, linkCancellation);
+                        return AbandonWaitResult(header, abandoned, linkCancellation);
                     }
 
                     // 还没上线就被叫停（排在闸门后面、或断开正好赶在发送之前）。
@@ -686,7 +683,7 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
                         $"连接中断 {header.Signature}：{exception.Message}",
                         $"Connection interrupted {header.Signature}: {exception.Message}",
                         $"연결 중단 {header.Signature}: {exception.Message}"));
-                    return Loc.T(
+                    return SendResult.Failed(
                         $"{header.Signature} 发送中断：连接已换了一代。",
                         $"{header.Signature} send interrupted: the connection generation changed.",
                         $"{header.Signature} 전송 중단: 연결 세대가 바뀌었습니다.");
@@ -696,7 +693,7 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
                     $"发送失败 {header.Signature}：{exception.Message}",
                     $"Send failed {header.Signature}: {exception.Message}",
                     $"전송 실패 {header.Signature}: {exception.Message}"));
-                return Loc.T(
+                return SendResult.Failed(
                     $"{header.Signature} 发送失败：{exception.Message}",
                     $"{header.Signature} send failed: {exception.Message}",
                     $"{header.Signature} 전송 실패: {exception.Message}");
@@ -704,7 +701,7 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
 
             if (reply is null)
             {
-                return Loc.T(
+                return SendResult.Sent(
                     $"{SentPrefix} {header.Signature}。",
                     $"{SentPrefix} {header.Signature}.",
                     $"{SentPrefix} {header.Signature}.");
@@ -713,7 +710,7 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
             using (reply)
             {
                 var replyHeader = new SecsHeader(reply.S, reply.F, reply.ReplyExpected);
-                return Loc.T(
+                return SendResult.Sent(
                     $"{SentPrefix} {header.Signature}，收到 {replyHeader.Signature}。",
                     $"{SentPrefix} {header.Signature}, received {replyHeader.Signature}.",
                     $"{SentPrefix} {header.Signature}, {replyHeader.Signature} 수신.");
@@ -775,9 +772,10 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
         }
     }
 
-    private string AbandonWaitText(SecsHeader header, int systemBytes, CancellationTokenSource linkCancellation)
+    private SendResult AbandonWaitResult(SecsHeader header, int systemBytes, CancellationTokenSource linkCancellation)
     {
-        // 两种叫停都以「已发出」开头：消息确实上线了，界面据此不写成红色报错。
+        // 两种叫停都返回 SendStatus.Sent：消息确实上线了，界面不写成红色报错。
+        // 原文仍保留「已发出」前缀，确保三种语言的状态栏文案不变。
         // 断开叫停的不改写记录：DisconnectAsync 收尾时统一落到「连接已断开」。
         if (linkCancellation.IsCancellationRequested)
         {
@@ -785,7 +783,7 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
                 $"连接已断开，不再等 {header.Signature} sys={systemBytes:X8} 的回复",
                 $"Disconnected; no longer waiting for reply to {header.Signature} sys={systemBytes:X8}",
                 $"연결이 끊겨 {header.Signature} sys={systemBytes:X8} 응답 대기를 중단합니다"));
-            return Loc.T(
+            return SendResult.Sent(
                 $"{SentPrefix} {header.Signature}，连接已断开，没等到回复。",
                 $"{SentPrefix} {header.Signature}, disconnected before reply.",
                 $"{SentPrefix} {header.Signature}, 연결이 끊겨 응답을 받지 못했습니다.");
@@ -796,14 +794,14 @@ public sealed class HsmsLink : IAsyncDisposable, ISecsTransportLink
                 $"取消等待 {header.Signature} sys={systemBytes:X8} 的回复",
                 $"Wait cancelled for reply to {header.Signature} sys={systemBytes:X8}",
                 $"{header.Signature} sys={systemBytes:X8} 응답 대기 취소"));
-        return Loc.T(
+        return SendResult.Sent(
                 $"{SentPrefix} {header.Signature}，已取消等待回复。",
                 $"{SentPrefix} {header.Signature}, wait for reply cancelled.",
                 $"{SentPrefix} {header.Signature}, 응답 대기를 취소했습니다.");
     }
 
-    private static string NotSentText(SecsHeader header, CancellationTokenSource linkCancellation) =>
-        Loc.T(
+    private static SendResult NotSentText(SecsHeader header, CancellationTokenSource linkCancellation) =>
+        SendResult.Failed(
             $"{header.Signature} 未发出：{StopReason(linkCancellation)}。",
             $"{header.Signature} not sent: {StopReason(linkCancellation)}.",
             $"{header.Signature} 미송신: {StopReason(linkCancellation)}.");

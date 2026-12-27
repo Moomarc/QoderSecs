@@ -276,7 +276,7 @@ public sealed class Secs1Link : IAsyncDisposable, ISecsTransportLink
     /// 发送一条消息。带 W 位时等同 SystemBytes 的 Secondary，T3 到点、断开或取消等待
     /// 都会叫停，三种落定的说法和 HSMS 一致，界面不用知道底下是哪条传输。
     /// </summary>
-    public async Task<string> SendAsync(SecsMessage message, CancellationToken cancellation = default)
+    public async Task<SendResult> SendAsync(SecsMessage message, CancellationToken cancellation = default)
     {
         ArgumentNullException.ThrowIfNull(message);
 
@@ -341,7 +341,7 @@ public sealed class Secs1Link : IAsyncDisposable, ISecsTransportLink
                     $"未发出 {header.Signature} sys={systemBytes:X8}：{outcome.Detail}",
                     $"Not sent {header.Signature} sys={systemBytes:X8}: {outcome.Detail}",
                     $"미송신 {header.Signature} sys={systemBytes:X8}: {outcome.Detail}"));
-                return Loc.T(
+                return SendResult.Failed(
                     $"{header.Signature} 发送失败：{outcome.Detail}",
                     $"{header.Signature} send failed: {outcome.Detail}",
                     $"{header.Signature} 전송 실패: {outcome.Detail}");
@@ -349,7 +349,7 @@ public sealed class Secs1Link : IAsyncDisposable, ISecsTransportLink
 
             if (waiter is null)
             {
-                return Loc.T(
+                return SendResult.Sent(
                     $"{SecsSession.SentPrefix} {header.Signature}。",
                     $"{SecsSession.SentPrefix} {header.Signature}.",
                     $"{SecsSession.SentPrefix} {header.Signature}.");
@@ -360,7 +360,7 @@ public sealed class Secs1Link : IAsyncDisposable, ISecsTransportLink
             try
             {
                 var replyHeader = await waiter.Task.WaitAsync(waitCancellation.Token).ConfigureAwait(false);
-                return Loc.T(
+                return SendResult.Sent(
                     $"{SecsSession.SentPrefix} {header.Signature}，收到 {replyHeader.Signature}。",
                     $"{SecsSession.SentPrefix} {header.Signature}, received {replyHeader.Signature}.",
                     $"{SecsSession.SentPrefix} {header.Signature}, {replyHeader.Signature} 수신.");
@@ -374,7 +374,7 @@ public sealed class Secs1Link : IAsyncDisposable, ISecsTransportLink
                         $"T3 超时 {header.Signature} sys={systemBytes:X8}：等待回复超过 {profile.T3Seconds} 秒",
                         $"T3 timeout {header.Signature} sys={systemBytes:X8}: waited over {profile.T3Seconds}s for reply",
                         $"T3 타임아웃 {header.Signature} sys={systemBytes:X8}: 응답 대기 {profile.T3Seconds}초 초과"));
-                return Loc.T(
+                return SendResult.Failed(
                     $"{header.Signature} 等待回复超时（T3 {profile.T3Seconds} 秒）。",
                     $"{header.Signature} reply timed out (T3 {profile.T3Seconds}s).",
                     $"{header.Signature} 응답 대기 시간 초과(T3 {profile.T3Seconds}초).");
@@ -382,7 +382,7 @@ public sealed class Secs1Link : IAsyncDisposable, ISecsTransportLink
             catch (OperationCanceledException)
             {
                 RemoveWaiter(systemBytes, waiter);
-                return AbandonWaitText(header, systemBytes, linkCancellation);
+                return AbandonWaitResult(header, systemBytes, linkCancellation);
             }
         }
         finally
@@ -416,7 +416,7 @@ public sealed class Secs1Link : IAsyncDisposable, ISecsTransportLink
         }
     }
 
-    private string AbandonWaitText(SecsHeader header, int systemBytes, CancellationTokenSource linkCancellation)
+    private SendResult AbandonWaitResult(SecsHeader header, int systemBytes, CancellationTokenSource linkCancellation)
     {
         if (linkCancellation.IsCancellationRequested)
         {
@@ -424,7 +424,7 @@ public sealed class Secs1Link : IAsyncDisposable, ISecsTransportLink
                 $"连接已断开，不再等 {header.Signature} sys={systemBytes:X8} 的回复",
                 $"Disconnected; no longer waiting for reply to {header.Signature} sys={systemBytes:X8}",
                 $"연결이 끊겨 {header.Signature} sys={systemBytes:X8} 응답 대기를 중단합니다"));
-            return Loc.T(
+            return SendResult.Sent(
                 $"{SecsSession.SentPrefix} {header.Signature}，连接已断开，没等到回复。",
                 $"{SecsSession.SentPrefix} {header.Signature}, disconnected before reply.",
                 $"{SecsSession.SentPrefix} {header.Signature}, 연결이 끊겨 응답을 받지 못했습니다.");
@@ -435,18 +435,18 @@ public sealed class Secs1Link : IAsyncDisposable, ISecsTransportLink
                 $"取消等待 {header.Signature} sys={systemBytes:X8} 的回复",
                 $"Wait cancelled for reply to {header.Signature} sys={systemBytes:X8}",
                 $"{header.Signature} sys={systemBytes:X8} 응답 대기 취소"));
-        return Loc.T(
+        return SendResult.Sent(
                 $"{SecsSession.SentPrefix} {header.Signature}，已取消等待回复。",
                 $"{SecsSession.SentPrefix} {header.Signature}, wait for reply cancelled.",
                 $"{SecsSession.SentPrefix} {header.Signature}, 응답 대기를 취소했습니다.");
     }
 
-    private static string NotSentText(SecsHeader header, CancellationTokenSource linkCancellation)
+    private static SendResult NotSentText(SecsHeader header, CancellationTokenSource linkCancellation)
     {
         var reason = linkCancellation.IsCancellationRequested
             ? Loc.T("连接已断开", "Disconnected", "연결 끊김")
             : Loc.T("已取消等待", "Wait cancelled", "대기 취소");
-        return Loc.T(
+        return SendResult.Failed(
             $"{header.Signature} 未发出：{reason}。",
             $"{header.Signature} not sent: {reason}.",
             $"{header.Signature} 미송신: {reason}.");
