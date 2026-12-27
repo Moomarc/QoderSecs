@@ -1,6 +1,6 @@
 # QoderSecs 产品规格
 
-当前发布版本：v2.1.0（2026-12-21，仅中文 `QoderSecs.exe`）；v2.0.0 的中文、英文、韩文三份附件为历史版本（2026-12-21 已替换为修复版）。本文写**当前实现与不变量**；安装和操作看根目录 README，验证证据与设计取舍见开发仓库中的「验收记录」「设计决策」。
+当前发布版本：v2.3.0（2026-12-27，仅中文 `QoderSecs.exe`）；v2.0.0 的中文、英文、韩文三份附件为历史版本（2026-12-21 已替换为修复版）。本文写**当前实现与不变量**；安装和操作看根目录 README，验证证据与设计取舍见 [验收记录](agent/验收记录.md) 和 [设计决策](agent/设计决策.md)。
 
 ## 1. 产品目标
 
@@ -18,12 +18,14 @@
 
 ```text
 QoderSecs.sln
-src/QoderSecs.Core/    协议、消息库、自动回复、配置、日志
-src/QoderSecs.App/     WPF 界面与 ViewModel
-tests/QoderSecs.Tests/ 单元、契约与回环集成测试
+src/QoderSecs.Core/           协议、消息库、自动回复、配置、日志
+src/QoderSecs.App/            WPF 界面与 ViewModel
+tests/QoderSecs.Tests/        Core 单元、契约与回环集成测试
+tests/QoderSecs.App.Tests/    App 状态、结构树、离屏渲染与交互测试
 
 QoderSecs.App → QoderSecs.Core → Secs4Net / Secs4Net.Sml
 QoderSecs.Tests → QoderSecs.Core
+QoderSecs.App.Tests → QoderSecs.App + QoderSecs.Core
 ```
 
 ## 4. 连接

@@ -6,7 +6,7 @@
 
 ## 获取与运行
 
-- 下载 [v2.2.0](https://github.com/Moomarc/QoderSecs/releases/tag/v2.2.0) 的 `QoderSecs.exe`（中文版）。旧版 [v2.0.0](https://github.com/Moomarc/QoderSecs/releases/tag/v2.0.0) 仍保留 `QoderSecs-zh.exe`、`QoderSecs-en.exe`、`QoderSecs-ko.exe` 三语附件（2026-12-21 已更新为修复版）；自 v2.1.0 起英文、韩文不再更新。
+- 下载 [v2.3.0](https://github.com/Moomarc/QoderSecs/releases/tag/v2.3.0) 的 `QoderSecs.exe`（中文版）。旧版 [v2.0.0](https://github.com/Moomarc/QoderSecs/releases/tag/v2.0.0) 仍保留 `QoderSecs-zh.exe`、`QoderSecs-en.exe`、`QoderSecs-ko.exe` 三语附件（2026-12-21 已更新为修复版）；自 v2.1.0 起英文、韩文不再更新。
 - 目标机需要 .NET 8 Windows Desktop Runtime（x64）；只装了更高主版本运行时（如 .NET 10）也能启动，两者都在时优先使用 .NET 8。exe 为框架依赖单文件，不包含运行时。
 - exe 所在目录必须可写，配置、样本和日志都保存在旁边的 `QoderSecsData/`；同目录下的多个实例共用这份数据。
 - 一个进程运行一条连接；需要多条连接时打开多个实例。
@@ -99,7 +99,17 @@ dotnet publish src/QoderSecs.App/QoderSecs.App.csproj \
   -p:UiLanguage=zh
 ```
 
-产物在仓库根的 `release/QoderSecs.exe`；自 v2.1.0 起只构建和发布中文版，旧的多语言与韩文自包含产物不再保留。界面字体随 exe 内嵌：`src/QoderSecs.App/Fonts/` 下是更纱黑体 UI SC 子集与 Cascadia Mono，许可原文同目录。项目分为不依赖 WPF 的 `QoderSecs.Core`、WPF 界面 `QoderSecs.App` 和测试项目 `QoderSecs.Tests`。完整产品约束见 [产品规格](docs/v1-spec.md)。
+产物在仓库根的 `release/QoderSecs.exe`；自 v2.1.0 起只构建和发布中文版，旧的多语言与韩文自包含产物不再保留。界面字体随 exe 内嵌：`src/QoderSecs.App/Fonts/` 下是更纱黑体 UI SC 子集与 Cascadia Mono，许可原文同目录。项目分为不依赖 WPF 的 `QoderSecs.Core`、WPF 界面 `QoderSecs.App`，以及 Core 测试 `QoderSecs.Tests` 和 App/WPF 测试 `QoderSecs.App.Tests`。完整产品约束见 [产品规格](docs/v1-spec.md)。
+
+### 仓库结构与 Agent 文档
+
+- `src/`：Core 与 WPF App；`tests/`：Core、App/WPF 两套测试。
+- `docs/v1-spec.md`：当前产品规格；`docs/design/`：界面设计资源。
+- `docs/agent/`：需求、设计决策、验收和进度报告；已闭合过程归入 `docs/agent/history/`。
+- `docs/releases/`：版本发布说明；`docs/发布流程.md`：单仓库发布步骤。
+- 根目录 `AGENTS.md` 是项目守则，`交接.md` 是当前短交接。长期 Agent 文档正常进入仓库，临时分析、运行数据和凭据仍保持忽略。
+
+文档导航见 [Agent 工作文档](docs/agent/README.md)。
 
 ## 范围边界
 

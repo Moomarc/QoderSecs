@@ -4,21 +4,17 @@
     Build, test and publish QoderSecs, then create a GitHub Release.
 
 .DESCRIPTION
-    Runs from the private workspace; operates on the sibling QoderSecs-Public
-    repository, which is the only source that has a GitHub remote.
-
-    From v2.1.0 on only the Chinese build is shipped, as QoderSecs.exe. The
-    public worktree must be clean and identical to origin/main. The script
-    builds, runs all tests, publishes the framework-dependent single-file exe,
-    mirrors the exe and symbols into the private workspace's release folder for
-    local testing, creates an annotated tag, pushes the tag, and uploads the
-    exe with gh.
+    Runs from the single QoderSecs repository on main. The script verifies the
+    worktree and remote state, builds and tests the full solution, publishes the
+    Chinese framework-dependent single-file exe, updates the local release
+    folder, creates an annotated tag, pushes it, and uploads the exe with gh.
 
 .PARAMETER Version
-    Release tag, for example v2.1.0.
+    Release tag, for example v2.3.0.
 
 .PARAMETER Notes
-    Release notes. Defaults to runtime requirement, SHA256 and size.
+    Release notes. Defaults to the runtime requirement. SHA256 and size are
+    always appended after the notes.
 
 .PARAMETER NotesFile
     UTF-8 file with release notes. Overrides -Notes.
@@ -27,11 +23,10 @@
     Release title. Defaults to <Version>-net8-win64.
 
 .PARAMETER DryRun
-    Build, test and publish, mirror the local release, print the release details,
-    do not tag or upload.
+    Build, test, publish and update the local release, but do not tag or upload.
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File tools\release.ps1 -Version v2.1.0 -DryRun
+    powershell -ExecutionPolicy Bypass -File tools\release.ps1 -Version v2.3.0 -DryRun
 #>
 [CmdletBinding()]
 param(
@@ -92,10 +87,9 @@ if ($LASTEXITCODE -ne 0) {
     Fail 'gh is not logged in. Run: gh auth login --hostname github.com --git-protocol ssh --web'
 }
 
-$privateRoot = Split-Path -Parent $PSScriptRoot
-$publicRoot = Join-Path (Split-Path -Parent $privateRoot) 'QoderSecs-Public'
-if (-not (Test-Path $publicRoot)) { Fail "Public repository not found: $publicRoot" }
-$localRelease = Join-Path $privateRoot 'release'
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$releaseRoot = Join-Path $repoRoot 'release'
+Set-Location $repoRoot
 
 if ($NotesFile) {
     $NotesFile = (Resolve-Path $NotesFile).Path
@@ -103,20 +97,18 @@ if ($NotesFile) {
 }
 if (-not $Title) { $Title = "$Version-net8-win64" }
 
-Set-Location $publicRoot
-
-if (git status --porcelain) { Fail 'Public worktree is not clean. Commit or discard changes first.' }
+if (git status --porcelain) { Fail 'Worktree is not clean. Commit or discard changes first.' }
 
 $branch = git rev-parse --abbrev-ref HEAD
-if ($branch -ne 'bodysecs') { Fail "Current branch is $branch; release from bodysecs." }
+if ($branch -ne 'main') { Fail "Current branch is $branch; release from main." }
 
 git fetch origin --quiet
 if ($LASTEXITCODE -ne 0) { Fail 'git fetch failed.' }
 
 $behind = [int](git rev-list --count 'HEAD..@{u}')
 $ahead = [int](git rev-list --count '@{u}..HEAD')
-if ($behind -ne 0) { Fail "bodysecs is $behind commits behind origin. Pull first." }
-if ($ahead -ne 0) { Fail "bodysecs has $ahead unpushed commits. Push first." }
+if ($behind -ne 0) { Fail "main is $behind commits behind origin. Pull first." }
+if ($ahead -ne 0) { Fail "main has $ahead unpushed commits. Push first." }
 
 if (git tag --list $Version) { Fail "Tag $Version already exists locally." }
 $remoteTag = git ls-remote --tags origin "refs/tags/$Version"
@@ -129,8 +121,7 @@ if ($LASTEXITCODE -ne 0) { Fail 'Build failed.' }
 dotnet test QoderSecs.sln -c Release --no-build
 if ($LASTEXITCODE -ne 0) { Fail 'Tests failed.' }
 
-$publicRelease = Join-Path $publicRoot 'release'
-$stageRoot = Join-Path $localRelease ".publish-$Version"
+$stageRoot = Join-Path $releaseRoot ".publish-$Version"
 if (Test-Path $stageRoot) { Remove-Item -Path $stageRoot -Recurse -Force -ErrorAction Stop }
 New-Item -ItemType Directory -Force -Path $stageRoot | Out-Null
 dotnet publish src/QoderSecs.App/QoderSecs.App.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:UiLanguage=zh -o $stageRoot
@@ -138,59 +129,50 @@ if ($LASTEXITCODE -ne 0) { Fail 'Publish failed.' }
 $built = Join-Path $stageRoot 'QoderSecs.App.exe'
 if (-not (Test-Path $built)) { Fail "Publish output missing: $built" }
 
-# Rebuild the public release folder from scratch so old multi-language artifacts
-# cannot pile up next to the current Chinese exe.
-if (Test-Path $publicRelease) { Remove-Item -Path $publicRelease -Recurse -Force -ErrorAction Stop }
-New-Item -ItemType Directory -Force -Path $publicRelease | Out-Null
-$publicExe = Join-Path $publicRelease 'QoderSecs.exe'
-Copy-Item -Path $built -Destination $publicExe -Force -ErrorAction Stop
-$hash = (Get-FileHash $publicExe -Algorithm SHA256).Hash.ToLowerInvariant()
-$size = (Get-Item $publicExe).Length
-Write-Host "Published Chinese exe: $publicExe ($size bytes, SHA256 $hash)"
-
-# The public build is the one we upload; mirror the same bytes into the private
-# workspace so the exe the user double-clicks for local testing is never stale.
-# Remove the retired multi-language and Korean self-contained artifacts so only
-# the current Chinese build remains in release\.
+# Update only known build artifacts. QoderSecsData and other runtime files stay
+# untouched. The staging directory is removed before any tag is created.
 try {
-    New-Item -ItemType Directory -Force -Path $localRelease | Out-Null
+    New-Item -ItemType Directory -Force -Path $releaseRoot | Out-Null
     foreach ($legacy in @(
         'QoderSecs-zh.exe', 'QoderSecs-en.exe', 'QoderSecs-ko.exe',
         'QoderSecs-zh.pdb', 'QoderSecs-en.pdb', 'QoderSecs-ko.pdb',
         'QoderSecs-zh.Core.pdb', 'QoderSecs-en.Core.pdb', 'QoderSecs-ko.Core.pdb',
-        'QoderSecs-ko-selfcontained.exe'
+        'QoderSecs-ko-selfcontained.exe', 'QoderSecs.App.pdb'
     )) {
-        $legacyPath = Join-Path $localRelease $legacy
+        $legacyPath = Join-Path $releaseRoot $legacy
         if (Test-Path $legacyPath) { Remove-Item -Path $legacyPath -Force -ErrorAction Stop }
     }
-    $localExe = Join-Path $localRelease 'QoderSecs.exe'
-    Copy-Item -Path $publicExe -Destination $localExe -Force -ErrorAction Stop
+    $releaseExe = Join-Path $releaseRoot 'QoderSecs.exe'
+    Copy-Item -Path $built -Destination $releaseExe -Force -ErrorAction Stop
     foreach ($pdbName in @('QoderSecs.App.pdb', 'QoderSecs.Core.pdb')) {
         $pdb = Join-Path $stageRoot $pdbName
         if (Test-Path $pdb) {
             $targetPdb = if ($pdbName -eq 'QoderSecs.App.pdb') { 'QoderSecs.pdb' } else { 'QoderSecs.Core.pdb' }
-            Copy-Item -Path $pdb -Destination (Join-Path $localRelease $targetPdb) -Force -ErrorAction Stop
+            Copy-Item -Path $pdb -Destination (Join-Path $releaseRoot $targetPdb) -Force -ErrorAction Stop
         }
     }
 } catch {
     Remove-Item -Path $stageRoot -Recurse -Force -ErrorAction SilentlyContinue
-    Fail "Local release copy failed (close the running QoderSecs exe and retry): $($_.Exception.Message)"
+    Fail "Local release update failed (close the running QoderSecs exe and retry): $($_.Exception.Message)"
 }
-$localExe = Join-Path $localRelease 'QoderSecs.exe'
-$localHash = (Get-FileHash $localExe -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($localHash -ne $hash) { Fail 'Local release copy does not match the published artifact.' }
+
+$releaseExe = Join-Path $releaseRoot 'QoderSecs.exe'
+$hash = (Get-FileHash $releaseExe -Algorithm SHA256).Hash.ToLowerInvariant()
+$builtHash = (Get-FileHash $built -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($builtHash -ne $hash) { Fail 'Local release copy does not match the publish output.' }
+$size = (Get-Item $releaseExe).Length
 Remove-Item -Path $stageRoot -Recurse -Force -ErrorAction SilentlyContinue
-Write-Host "Local release updated: $localRelease (QoderSecs.exe)"
+Write-Host "Published Chinese exe: $releaseExe ($size bytes, SHA256 $hash)"
 
 if (-not $Notes) {
-    $Notes = "Framework-dependent single-file exe (win-x64), Chinese build. Requires .NET 8 Windows Desktop Runtime (or a newer major runtime when 8 is absent).`n`nQoderSecs.exe  SHA256: $hash  Size: $size bytes"
+    $Notes = "QoderSecs $Version - Chinese build. Requires .NET 8 Windows Desktop Runtime (or a newer major runtime when 8 is absent). Framework-dependent single-file exe for win-x64."
 }
+$Notes = "$Notes`n`n**SHA256 / Size**`n- QoderSecs.exe  SHA256: $hash  Size: $size bytes"
 
 if ($DryRun) {
     Write-Host 'Dry run OK.'
     Write-Host "  tag:     $Version"
-    Write-Host "  exe:     $publicExe"
-    Write-Host "  local:   $localExe"
+    Write-Host "  exe:     $releaseExe"
     Write-Host "  sha256:  $hash"
     Write-Host "  size:    $size bytes"
     Write-Host "  release: gh release create $Version QoderSecs.exe --repo Moomarc/QoderSecs --title $Title"
@@ -203,7 +185,7 @@ if ($LASTEXITCODE -ne 0) { Fail 'Tag creation failed.' }
 git push origin $Version
 if ($LASTEXITCODE -ne 0) { Fail 'Tag push failed.' }
 
-& $gh release create $Version $publicExe --repo Moomarc/QoderSecs --title $Title --notes $Notes
+& $gh release create $Version $releaseExe --repo Moomarc/QoderSecs --title $Title --notes $Notes
 if ($LASTEXITCODE -ne 0) { Fail 'Release creation failed; the tag is already pushed.' }
 
 Write-Host "Released $Version"

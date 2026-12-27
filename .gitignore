@@ -30,6 +30,9 @@ mono_crash.*
 [Dd]ebugPublic/
 [Rr]elease/
 [Rr]eleases/
+# Long-term release notes are source documents, not build output
+!docs/releases/
+!docs/releases/*.md
 x64/
 x86/
 [Ww][Ii][Nn]32/
@@ -485,9 +488,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
-
-# QoderSecs local notes
-交接.md
 
 # Local request archives
 QoderSECS修改建议.zip
